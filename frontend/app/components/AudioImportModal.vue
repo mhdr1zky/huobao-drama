@@ -34,10 +34,11 @@
               </div>
               <p class="guide-text">Untuk suara ucapan karakter agar gerakan bibir (Lip-Sync) otomatis sinkron di video.</p>
               <div class="guide-examples font-mono">
+                <span class="ex-chip">audio1.wav</span>
+                <span class="ex-chip">audio 2.mp3</span>
                 <span class="ex-chip">shot_01.mp3</span>
-                <span class="ex-chip">JiangChen_01.mp3</span>
-                <span class="ex-chip">dialog_02.wav</span>
                 <span class="ex-chip">01.mp3</span>
+                <span class="ex-chip">cola_kaleng.mp3</span>
               </div>
               <div class="guide-result">Dipetakan ke: <strong>Trek Dialog Shot Terkait</strong></div>
             </div>
@@ -127,17 +128,26 @@
 
                 <!-- Dropdown Pemetaan Manual jika AI salah tebak -->
                 <div class="aim-mapping-target">
-                  <label class="target-label">Target Alokasi:</label>
+                  <div class="target-head">
+                    <label class="target-label">Target Alokasi:</label>
+                    <span v-if="getSelectedDialogue(item)" class="target-cue truncate">
+                      {{ getSelectedDialogue(item) }}
+                    </span>
+                  </div>
                   <select v-model="item.targetKey" class="aim-select font-mono" @change="onTargetChanged(item)">
                     <!-- Opsi Dialog -->
                     <optgroup label="🎙️ Dialog & Lip-Sync per Shot">
                       <option v-for="(sb, sIdx) in storyboards" :key="'d_' + sIdx" :value="'dialog:' + sIdx">
-                        Dialog Shot #{{ sIdx + 1 }}: {{ sb.title || `Shot ${sIdx + 1}` }}
+                        Shot #{{ sIdx + 1 }}: "{{ truncateText(sb.dialogue || sb.result || sb.description || `Shot ${sIdx + 1}`, 36) }}"
                       </option>
+                    </optgroup>
+                    <!-- Opsi Voiceover Utuh 1 Episode -->
+                    <optgroup label="🎙️ Voiceover Utuh 1 Episode (ElevenLabs)">
+                      <option value="voice:main">⭐ 1 File Voiceover Lengkap Seluruh Episode</option>
                     </optgroup>
                     <!-- Opsi BGM -->
                     <optgroup label="🎵 Musik Latar (BGM) Utama Episode">
-                      <option value="bgm:main">1 Lagu BGM Utama Episode</option>
+                      <option value="bgm:main">🎵 1 Lagu BGM Utama Episode</option>
                     </optgroup>
                     <!-- Opsi Skip -->
                     <option value="ignore">❌ Jangan Impor File Ini</option>
@@ -202,8 +212,8 @@ import { uploadAPI, storyboardAPI, episodeAPI } from '~/composables/useApi'
 interface AudioQueueItem {
   file: File
   previewUrl: string
-  type: 'dialog' | 'bgm' | 'ignore'
-  targetKey: string // e.g. "dialog:0", "bgm:main", "ignore"
+  type: 'dialog' | 'bgm' | 'voice' | 'ignore'
+  targetKey: string // e.g. "dialog:0", "bgm:main", "voice:main", "ignore"
   targetIndex: number
 }
 
@@ -228,8 +238,24 @@ const validItemsCount = computed(() => {
   return queuedItems.value.filter(i => i.targetKey !== 'ignore').length
 })
 
-function countByType(type: 'dialog' | 'bgm') {
+function countByType(type: 'dialog' | 'bgm' | 'voice') {
   return queuedItems.value.filter(i => i.type === type && i.targetKey !== 'ignore').length
+}
+
+function truncateText(text?: string, max = 35) {
+  if (!text) return ''
+  const clean = text.replace(/[\r\n\t]+/g, ' ').trim()
+  return clean.length > max ? clean.slice(0, max) + '...' : clean
+}
+
+function getSelectedDialogue(item: AudioQueueItem): string {
+  if (item.targetKey === 'voice:main') return '⭐ Voiceover Master: Naskah Lengkap Seluruh Episode'
+  if (item.targetKey === 'bgm:main') return '🎵 BGM Instrumental Pengiring Seluruh Episode'
+  if (item.type === 'dialog' && item.targetIndex >= 0) {
+    const sb = props.storyboards[item.targetIndex]
+    return sb?.dialogue || sb?.result || sb?.description || ''
+  }
+  return ''
 }
 
 function handleFileInput(e: Event) {
@@ -270,23 +296,62 @@ function addFiles(files: File[]) {
   toast.success(`${audioFiles.length} file audio ditambahkan ke antrean pemetaan.`)
 }
 
-function detectAudioTarget(filename: string, totalShots: number): { type: 'dialog' | 'bgm' | 'ignore'; targetKey: string; targetIndex: number } {
+function findBestShotMatchByText(filename: string): number {
+  const cleanName = filename.toLowerCase().replace(/[^a-z0-9\u4e00-\u9fa5]/gi, ' ')
+  const words = cleanName.split(/\s+/).filter(w => w.length >= 3 && !['audio', 'sound', 'voice', 'shot', 'elevenlabs', 'mp3', 'wav', 'track', 'dialog'].includes(w))
+  if (!words.length) return -1
+
+  let bestIndex = -1
+  let maxMatches = 0
+
+  props.storyboards.forEach((sb, sIdx) => {
+    const text = (sb.dialogue || sb.result || sb.description || '').toLowerCase()
+    let matches = 0
+    for (const w of words) {
+      if (text.includes(w)) matches++
+    }
+    if (matches > maxMatches) {
+      maxMatches = matches
+      bestIndex = sIdx
+    }
+  })
+
+  return maxMatches > 0 ? bestIndex : -1
+}
+
+function detectAudioTarget(filename: string, totalShots: number): { type: 'dialog' | 'bgm' | 'voice' | 'ignore'; targetKey: string; targetIndex: number } {
   const clean = filename.toLowerCase()
 
-  // 1. Deteksi BGM
+  // 1. Deteksi Voiceover Utuh 1 Episode
+  if (/voiceover_full|naskah_lengkap|master_voice|episode_voice|full_audio|master_audio|audio_lengkap/i.test(clean)) {
+    return { type: 'voice', targetKey: 'voice:main', targetIndex: 0 }
+  }
+
+  // 2. Deteksi BGM
   if (/bgm|soundtrack|music|musik|suno|theme|score/i.test(clean)) {
     return { type: 'bgm', targetKey: 'bgm:main', targetIndex: 0 }
   }
 
-  // 2. Default: Voiceover / Dialog Karakter
+  // 3. Pencocokan Cerdas Dialog Shot:
+  // a. Cek nomor shot di nama file (misal audio1.wav, audio (1).wav, shot_02.mp3, 03.wav)
   const num = extractShotNumber(clean, totalShots)
   if (num >= 0) {
     return { type: 'dialog', targetKey: `dialog:${num}`, targetIndex: num }
   }
 
-  // Jika nama file berisi nama karakter atau kata dialog
-  if (/dialog|dialogue|vo|voice|speak|tts/i.test(clean)) {
-    return { type: 'dialog', targetKey: 'dialog:0', targetIndex: 0 }
+  // b. Cek kemiripan kata di naskah dialog shot (misal nama file mengandung kata dalam dialog)
+  const textMatch = findBestShotMatchByText(clean)
+  if (textMatch >= 0) {
+    return { type: 'dialog', targetKey: `dialog:${textMatch}`, targetIndex: textMatch }
+  }
+
+  // c. Jika nama file berisi nama karakter
+  for (let sIdx = 0; sIdx < props.storyboards.length; sIdx++) {
+    const sb = props.storyboards[sIdx]
+    const charName = (sb.character || sb.charName || '').toLowerCase()
+    if (charName && clean.includes(charName)) {
+      return { type: 'dialog', targetKey: `dialog:${sIdx}`, targetIndex: sIdx }
+    }
   }
 
   return { type: 'dialog', targetKey: 'dialog:0', targetIndex: 0 }
@@ -295,7 +360,8 @@ function detectAudioTarget(filename: string, totalShots: number): { type: 'dialo
 function extractShotNumber(clean: string, totalShots: number): number {
   if (/ending|anchor|cliffhanger|final/i.test(clean)) return totalShots - 1
   const patterns = [
-    /(?:shot|scene|sc|sh|dialog|dialogue|audio)[_-]?0*(\d+)/i,
+    /(?:shot|scene|sc|sh|dialog|dialogue|audio|track|vo)[\s_-]*\(?0*(\d+)\)?/i,
+    /\(0*(\d+)\)/i,
     /(?:^|[^\d])0*(\d+)(?:\.mp3|\.wav|\.m4a|\.aac|\.ogg|$)/i,
   ]
   for (const p of patterns) {
@@ -317,6 +383,9 @@ function onTargetChanged(item: AudioQueueItem) {
     item.targetIndex = parseInt(item.targetKey.replace('dialog:', ''), 10)
   } else if (item.targetKey === 'bgm:main') {
     item.type = 'bgm'
+    item.targetIndex = 0
+  } else if (item.targetKey === 'voice:main') {
+    item.type = 'voice'
     item.targetIndex = 0
   }
 }
@@ -361,6 +430,12 @@ async function applyAudioImport() {
         await episodeAPI.update(props.episodeId, {
           bgm_audio_url: cleanUrl,
           bgm_audio_name: item.file.name,
+        })
+        successCount++
+      } else if (item.type === 'voice' && props.episodeId) {
+        await episodeAPI.update(props.episodeId, {
+          voice_audio_url: cleanUrl,
+          voice_audio_name: item.file.name,
         })
         successCount++
       }
@@ -634,6 +709,10 @@ async function applyAudioImport() {
   background: rgba(168, 85, 247, 0.15);
   color: #c084fc;
 }
+.aim-type-pill.voice {
+  background: rgba(52, 211, 153, 0.15);
+  color: #34d399;
+}
 .aim-type-pill.ignore {
   background: rgba(239, 68, 68, 0.15);
   color: #ef4444;
@@ -655,10 +734,24 @@ async function applyAudioImport() {
   display: flex;
   flex-direction: column;
   gap: 3px;
+  min-width: 0;
+}
+.target-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
 }
 .target-label {
   font-size: 10px;
   color: #94a3b8;
+  flex-shrink: 0;
+}
+.target-cue {
+  font-size: 10px;
+  color: #38bdf8;
+  font-style: italic;
+  max-width: 200px;
 }
 .aim-select {
   background: #0f172a;

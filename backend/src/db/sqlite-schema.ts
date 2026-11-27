@@ -43,6 +43,8 @@ export const sqliteSchemaStatements = [
     bgm_audio_url TEXT,
     bgm_audio_name TEXT,
     bgm_tracks TEXT,
+    voice_audio_url TEXT,
+    voice_audio_name TEXT,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     deleted_at TEXT
@@ -402,9 +404,9 @@ export function initSqliteSchema(sqlite: Database.Database) {
   for (const name of ['audio_url', 'audio_name', 'sfx_audio_url', 'sfx_audio_name']) {
     if (!storyboardColumns.has(name)) sqlite.exec(`ALTER TABLE storyboards ADD COLUMN ${name} TEXT`)
   }
-  // 剧集背景音乐 (BGM) 与多阶段音轨
+  // 剧集背景音乐 (BGM) 与全集独立配音音轨
   const episodeColumns = new Set((sqlite.prepare('PRAGMA table_info(episodes)').all() as { name: string }[]).map(c => c.name))
-  for (const name of ['bgm_audio_url', 'bgm_audio_name', 'bgm_tracks']) {
+  for (const name of ['bgm_audio_url', 'bgm_audio_name', 'bgm_tracks', 'voice_audio_url', 'voice_audio_name']) {
     if (!episodeColumns.has(name)) sqlite.exec(`ALTER TABLE episodes ADD COLUMN ${name} TEXT`)
   }
   const insertSeed = sqlite.prepare(SEED_SQL)

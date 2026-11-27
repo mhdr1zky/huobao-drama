@@ -1017,6 +1017,9 @@
               <span class="tag mono" :class="{ ready: episodeHasBgm }">
                 {{ episodeHasBgm ? '✓ 1 BGM Terpasang' : 'Belum Ada BGM' }}
               </span>
+              <span class="tag mono" :class="{ ready: episodeHasVoice }">
+                {{ episodeHasVoice ? '✓ 1 Voiceover Episode Siap' : 'Opsional: 1 Voiceover Utuh' }}
+              </span>
 
               <div class="ml-auto flex gap-1 audio-bar-actions">
                 <button class="btn btn-sm btn-primary" :disabled="!sbs.length" @click="showAudioBatchModal = true" title="Unggah Banyak Audio Dialog ElevenLabs Sekaligus">
@@ -1068,10 +1071,23 @@
                     Belum ada storyboard. Buat atau impor storyboard di tab Produksi Video.
                   </div>
 
-                  <div v-for="(sb, idx) in sbs" :key="sb.id || idx" class="as-shot-audio-card">
+                  <div
+                    v-for="(sb, idx) in sbs"
+                    :key="sb.id || idx"
+                    class="as-shot-audio-card"
+                    :class="{ 'is-drop-active': dragOverSbId === sb.id }"
+                    @dragover.prevent="dragOverSbId = sb.id"
+                    @dragleave="dragOverSbId = null"
+                    @drop.prevent="handleDropShotAudio(sb, $event)"
+                  >
                     <div class="as-shot-top">
                       <span class="as-shot-num font-mono">Shot #{{ idx + 1 }}</span>
                       <strong class="as-shot-title truncate">{{ sb.title || `Shot ${idx + 1}` }}</strong>
+                      
+                      <span class="as-file-hint font-mono" title="Beri nama file ElevenLabs dengan nama ini agar otomatis cocok">
+                        File: {{ String(idx + 1).padStart(2, '0') }}.mp3
+                      </span>
+
                       <span v-if="sb.audio_url || sb.audioUrl" class="as-status-chip ready">✓ Siap Lip-Sync</span>
                       <span v-else class="as-status-chip pending">Menunggu Audio</span>
                     </div>
@@ -1080,8 +1096,13 @@
                       "{{ sb.dialogue || sb.result || sb.description || 'Tidak ada teks dialog' }}"
                     </div>
 
+                    <!-- Indikator Drag Over -->
+                    <div v-if="dragOverSbId === sb.id" class="as-card-dropzone-active">
+                      <span>⬇️ Lepaskan file audio di sini untuk Shot #{{ idx + 1 }}</span>
+                    </div>
+
                     <!-- Jika Audio Sudah Diunggah -->
-                    <div v-if="sb.audio_url || sb.audioUrl" class="as-audio-playback">
+                    <div v-else-if="sb.audio_url || sb.audioUrl" class="as-audio-playback">
                       <div class="as-audio-filename font-mono truncate">
                         🎵 {{ sb.audio_name || sb.audioName || 'audio-dialog.mp3' }}
                       </div>
@@ -1096,11 +1117,14 @@
                     <!-- Jika Belum Ada Audio -->
                     <div v-else class="as-audio-upload-action">
                       <label class="btn btn-xs btn-primary cursor-pointer">
-                        <Upload :size="11" /> Unggah Audio Dialog (.mp3/.wav)
+                        <Upload :size="11" /> Unggah / Drop File
                         <input type="file" accept="audio/*" class="sr-only" @change="uploadShotAudio(sb, $event)" />
                       </label>
                       <button class="btn btn-xs btn-ghost" @click="copyText(sb.dialogue || sb.result || sb.description, `Dialog Shot #${idx + 1}`)">
                         <Copy :size="11" /> Salin Teks
+                      </button>
+                      <button class="btn btn-xs btn-ghost" @click="copyText(`${String(idx + 1).padStart(2, '0')}.mp3`, 'Saran Nama File')" title="Salin saran nama file">
+                        <Copy :size="11" /> Salin Nama ({{ String(idx + 1).padStart(2, '0') }}.mp3)
                       </button>
                     </div>
                   </div>
@@ -1109,6 +1133,47 @@
 
               <!-- Kolom Samping (Kanan): BGM 1 Episode & Profil Suara Karakter -->
               <aside class="ac-col ac-col-side">
+                <!-- Panel 0: Voiceover Lengkap 1 Episode (ElevenLabs - Alternatif Praktis Cukup 1 File!) -->
+                <div class="ac-card ac-voice-full-card">
+                  <div class="ac-card-head">
+                    <div class="flex items-center gap-2">
+                      <Mic :size="15" class="text-primary" />
+                      <strong>Voiceover Utuh 1 Episode (ElevenLabs)</strong>
+                    </div>
+                    <span v-if="episodeHasVoice" class="as-status-chip ready">✓ Voiceover Terpasang</span>
+                    <span v-else class="as-status-chip pending">Opsional 1 File</span>
+                  </div>
+
+                  <p class="ac-card-desc">
+                    Tidak ingin repot memotong audio dialog per shot? Salin seluruh naskah episode, generate <strong>1 file audio utuh (1-2 menit)</strong> di ElevenLabs, lalu pasang di sini untuk mengiringi video episode.
+                  </p>
+
+                  <div class="flex gap-2">
+                    <button class="btn btn-xs btn-secondary flex-1 justify-center" @click="copyAllAudioDialogue">
+                      <Copy :size="11" /> Salin Seluruh Naskah Episode
+                    </button>
+                  </div>
+
+                  <!-- Slot Upload & Player Voiceover Utuh Episode -->
+                  <div v-if="episodeHasVoice" class="ac-voice-player-wrap mt-2">
+                    <div class="font-mono text-xs text-primary truncate mb-1">
+                      🎙️ {{ episode?.voice_audio_name || episode?.voiceAudioName || 'voiceover-episode.mp3' }}
+                    </div>
+                    <div class="flex items-center gap-2">
+                      <audio controls :src="'/' + (episode?.voice_audio_url || episode?.voiceAudioUrl)" class="as-native-audio"></audio>
+                      <button class="btn btn-xs btn-ghost text-danger" @click="removeEpisodeVoice" title="Hapus Voiceover">
+                        <Trash2 :size="12" />
+                      </button>
+                    </div>
+                  </div>
+                  <div v-else class="mt-2">
+                    <label class="btn btn-sm btn-primary w-full cursor-pointer justify-center">
+                      <Upload :size="12" /> Unggah Voiceover Lengkap (.mp3/.wav)
+                      <input type="file" accept="audio/*" class="sr-only" @change="uploadEpisodeVoice" />
+                    </label>
+                  </div>
+                </div>
+
                 <!-- Panel 1: Musik Latar Utama Episode (BGM Suno AI - Cukup 1 Lagu!) -->
                 <div class="ac-card ac-bgm-card">
                   <div class="ac-card-head">
@@ -4330,10 +4395,46 @@ async function copyAllAudioDialogue() {
 }
 
 const episodeHasBgm = computed(() => !!(episode.value?.bgm_audio_url || episode.value?.bgmAudioUrl))
+const episodeHasVoice = computed(() => !!(episode.value?.voice_audio_url || episode.value?.voiceAudioUrl))
 
 const episodeBgmPrompt = computed(() => {
   return '[Instrumental] Cinematic post-apocalyptic dark suspense, deep sub-bass drones, tense acoustic guitar and cello melody, mysterious atmospheric synth pads, steady heartbeat pulse, 78 BPM, film score quality, ready for 90s short drama.'
 })
+
+async function uploadEpisodeVoice(event) {
+  const file = event?.target?.files?.[0]
+  if (!file || !epId.value) return
+  const toastId = toast.loading('Mengunggah voiceover lengkap 1 episode...')
+  try {
+    const res = await uploadAPI.audio(file)
+    const cleanUrl = res.url.replace(/^\/+/, '')
+    await episodeAPI.update(epId.value, {
+      voice_audio_url: cleanUrl,
+      voice_audio_name: file.name,
+    })
+    await refresh()
+    toast.success('Voiceover Lengkap 1 Episode berhasil diunggah!', { id: toastId })
+  } catch (err) {
+    toast.error('Gagal mengunggah voiceover: ' + (err.message || 'Error'), { id: toastId })
+  } finally {
+    if (event?.target) event.target.value = ''
+  }
+}
+
+async function removeEpisodeVoice() {
+  if (!epId.value) return
+  if (!window.confirm('Hapus voiceover lengkap episode ini?')) return
+  try {
+    await episodeAPI.update(epId.value, {
+      voice_audio_url: '',
+      voice_audio_name: '',
+    })
+    await refresh()
+    toast.success('Voiceover episode telah dihapus.')
+  } catch {
+    toast.error('Gagal menghapus voiceover.')
+  }
+}
 
 async function uploadEpisodeBgm(event) {
   const file = event?.target?.files?.[0]
@@ -4380,23 +4481,40 @@ async function copyAllBgmPrompts() {
   await copyText(parts.join('\n\n'), 'Semua Prompt Soundtrack BGM')
 }
 
+const dragOverSbId = ref(null)
+
+async function handleDropShotAudio(sb, event) {
+  dragOverSbId.value = null
+  const file = event?.dataTransfer?.files?.[0]
+  if (!file || !sb) return
+  if (!/\.(mp3|wav|m4a|aac|ogg)$/i.test(file.name) && !file.type.startsWith('audio/')) {
+    toast.error('File yang dijatuhkan harus berupa file audio (.mp3, .wav, .m4a).')
+    return
+  }
+  await processShotAudioUpload(sb, file)
+}
+
 async function uploadShotAudio(sb, event) {
   const file = event?.target?.files?.[0]
   if (!file || !sb) return
+  await processShotAudioUpload(sb, file)
+  if (event?.target) event.target.value = ''
+}
+
+async function processShotAudioUpload(sb, file) {
   const shotNum = sbs.value.indexOf(sb) + 1
   const toastId = toast.loading(`Mengunggah trek audio dialog Shot #${shotNum}...`)
   try {
     const res = await uploadAPI.audio(file)
+    const cleanUrl = res.url.replace(/^\/+/, '')
     await storyboardAPI.update(sb.id, {
-      audio_url: res.url,
+      audio_url: cleanUrl,
       audio_name: file.name,
     })
     await refresh()
-    toast.success(`Audio dialog Shot #${shotNum} berhasil diunggah! Siap untuk Lip-Sync video.`, { id: toastId })
+    toast.success(`Audio dialog Shot #${shotNum} berhasil dipasangkan! (${file.name})`, { id: toastId })
   } catch (err) {
     toast.error('Gagal mengunggah audio: ' + (err.message || 'Error'), { id: toastId })
-  } finally {
-    if (event?.target) event.target.value = ''
   }
 }
 
@@ -4801,6 +4919,9 @@ function dataURLtoFile(dataurl, filename) {
 .ac-card-desc strong {
   color: var(--text-0, #17181a);
 }
+.ac-voice-full-card {
+  border-left: 4px solid #0284c7;
+}
 .ac-bgm-card {
   border-left: 4px solid #a855f7;
 }
@@ -4886,6 +5007,29 @@ function dataURLtoFile(dataurl, filename) {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  transition: all 0.2s ease;
+}
+.as-shot-audio-card.is-drop-active {
+  border: 2px dashed #0284c7;
+  background: rgba(2, 132, 199, 0.05);
+}
+.as-card-dropzone-active {
+  border: 2px dashed #0284c7;
+  background: rgba(2, 132, 199, 0.1);
+  border-radius: 8px;
+  padding: 16px;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 600;
+  color: #0284c7;
+}
+.as-file-hint {
+  font-size: 10px;
+  color: var(--text-2, #5c6370);
+  background: var(--bg-2, #f1f3f6);
+  padding: 2px 6px;
+  border-radius: 4px;
+  border: 1px solid var(--border, #e7e9ee);
 }
 .as-shot-top {
   display: flex;

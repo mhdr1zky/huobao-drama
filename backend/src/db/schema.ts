@@ -41,6 +41,8 @@ export const episodes = sqliteTable('episodes', {
   bgmAudioUrl: text('bgm_audio_url'),
   bgmAudioName: text('bgm_audio_name'),
   bgmTracks: text('bgm_tracks'),
+  voiceAudioUrl: text('voice_audio_url'),
+  voiceAudioName: text('voice_audio_name'),
   createdAt: text('created_at').notNull(),
   updatedAt: text('updated_at').notNull(),
   deletedAt: text('deleted_at'),
