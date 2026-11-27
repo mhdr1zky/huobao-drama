@@ -6,6 +6,7 @@ import { toSnakeCaseArray, toSnakeCase } from '../utils/transform.js'
 import { getActiveConfigId } from '../services/ai.js'
 import { EXTRACT_TARGETS, getExtractionStatus, startExtraction, type ExtractTarget } from '../services/extraction.js'
 import { importAllAssets } from '../services/asset-import.js'
+import { importStoryboardsForEpisode } from '../services/storyboard-import.js'
 import { getVideoPromptBatchStatus, startVideoPromptBatch } from '../services/video-prompts.js'
 
 const app = new Hono()
@@ -161,6 +162,21 @@ app.post('/:id/import-assets', async (c) => {
 
   const result = await importAllAssets(ep.dramaId, ep.id, { characters, scenes, props })
   return success(c, result)
+})
+
+// POST /episodes/:id/import-storyboards — Impor langsung storyboard/shot dari JSON hasil AI Chat eksternal
+app.post('/:id/import-storyboards', async (c) => {
+  const id = Number(c.req.param('id'))
+  const body = await c.req.json().catch(() => ({}))
+  const [ep] = await db.select().from(schema.episodes).where(eq(schema.episodes.id, id))
+  if (!ep) return notFound(c, '剧集不存在 / Episode not found')
+
+  try {
+    const result = await importStoryboardsForEpisode(id, body)
+    return success(c, result)
+  } catch (err: any) {
+    return badRequest(c, err.message || 'Gagal mengimpor storyboard')
+  }
 })
 
 // POST /episodes/:id/generate-video-prompts — 异步批量为缺少视频提示词的分镜生成（立即返回，前端轮询状态）

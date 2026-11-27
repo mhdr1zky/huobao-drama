@@ -524,6 +524,14 @@
               <span class="tag mono">{{ t('episode.sb.segmentStat', { n: sbs.length, dur: totalDuration }) }}</span>
               <span class="tag mono" :title="t('episode.vid.aspectRatio')">{{ dramaAspectRatio }}</span>
               <div class="ml-auto flex gap-1">
+                <button class="btn btn-sm btn-ghost" @click="openPromptModal('storyboards')">
+                  <Sparkles :size="12" />
+                  Prompt AI Chat
+                </button>
+                <button class="btn btn-sm btn-ghost" @click="openStoryboardImportModal">
+                  <Film :size="12" />
+                  Impor Storyboard
+                </button>
                 <button class="btn btn-sm" :disabled="rn" @click="doBreakdown">
                   <Loader2 v-if="rt === 'storyboard_breaker'" :size="11" class="animate-spin" />
                   <svg v-else width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
@@ -554,11 +562,21 @@
               <div class="empty-title">{{ t('episode.sb.emptyTitle') }}</div>
               <div class="empty-desc">{{ t('episode.sb.emptyDesc') }}</div>
               <div class="locked-config-banner">{{ t('episode.vid.lockedModel') }}{{ effectiveVideoModelLabel }}</div>
-              <button class="btn btn-primary" :disabled="rn" @click="doBreakdown">
-                <Loader2 v-if="rt === 'storyboard_breaker'" :size="13" class="animate-spin" />
-                <svg v-else width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
-                {{ t('episode.sb.startBreak') }}
-              </button>
+              <div style="display: flex; gap: 8px; justify-content: center; margin-top: 10px; flex-wrap: wrap;">
+                <button class="btn btn-primary" :disabled="rn" @click="doBreakdown">
+                  <Loader2 v-if="rt === 'storyboard_breaker'" :size="13" class="animate-spin" />
+                  <svg v-else width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+                  {{ t('episode.sb.startBreak') }}
+                </button>
+                <button class="btn btn-ghost" @click="openPromptModal('storyboards')">
+                  <Sparkles :size="13" />
+                  Prompt AI Chat
+                </button>
+                <button class="btn btn-ghost" @click="openStoryboardImportModal">
+                  <Film :size="13" />
+                  Impor Storyboard / JSON
+                </button>
+              </div>
             </div>
             <div v-else class="video-task-workbench has-player" :style="{ '--vleft': videoLeftW + 'px', '--vright': videoRightW + 'px' }">
               <section class="video-task-list">
@@ -1494,6 +1512,9 @@
         :default-type="promptModalType"
         :raw-content="localRaw"
         :script-content="localScript"
+        :characters="chars"
+        :scenes="scenes"
+        :props-list="propItems"
         @close="showPromptModal = false"
       />
 
@@ -1503,6 +1524,13 @@
         :target="importModalTarget"
         @close="showImportModal = false"
         @imported="onAssetsImported"
+      />
+
+      <StoryboardImportModal
+        :open="showStoryboardImportModal"
+        :episode-id="epId"
+        @close="showStoryboardImportModal = false"
+        @imported="onStoryboardsImported"
       />
     </main>
     </div>
@@ -1514,7 +1542,7 @@ import { toast } from 'vue-sonner'
 import { useI18n } from 'vue-i18n'
 import {
   Users, FileText, FolderKanban, Clapperboard, Download, Loader2,
-  Plus, X, ListTodo, CircleHelp, Sparkles,
+  Plus, X, ListTodo, CircleHelp, Sparkles, Film,
 } from 'lucide-vue-next'
 import { api, dramaAPI, episodeAPI, storyboardAPI, characterAPI, sceneAPI, propAPI, taskAPI, mergeAPI, aiConfigAPI, uploadAPI, settingsAPI } from '~/composables/useApi'
 import { startTour, autoTour } from '~/composables/useTour'
@@ -1525,6 +1553,7 @@ import LocaleSwitcher from '~/components/LocaleSwitcher.vue'
 import VastGpuConfirmDialog from '~/components/VastGpuConfirmDialog.vue'
 import AiChatPromptModal from '~/components/AiChatPromptModal.vue'
 import AssetImportModal from '~/components/AssetImportModal.vue'
+import StoryboardImportModal from '~/components/StoryboardImportModal.vue'
 
 definePageMeta({ layout: 'studio' })
 
@@ -1562,6 +1591,7 @@ const showPromptModal = ref(false)
 const promptModalType = ref('rewrite')
 const showImportModal = ref(false)
 const importModalTarget = ref('all')
+const showStoryboardImportModal = ref(false)
 
 function openPromptModal(type = 'rewrite') {
   promptModalType.value = type
@@ -1573,6 +1603,10 @@ function openImportModal(target = 'all') {
   showImportModal.value = true
 }
 
+function openStoryboardImportModal() {
+  showStoryboardImportModal.value = true
+}
+
 async function onAssetsImported(result) {
   if (result?.type === 'script') {
     localScript.value = result.content
@@ -1580,6 +1614,13 @@ async function onAssetsImported(result) {
     return
   }
   await refresh()
+}
+
+async function onStoryboardsImported(res) {
+  await refresh()
+  if (sbs.value.length) {
+    selectedSb.value = sbs.value[0]
+  }
 }
 
 // ===== 拼接导出:镜头选择 + 成片列表 =====

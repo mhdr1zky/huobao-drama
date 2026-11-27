@@ -80,9 +80,12 @@ import { toast } from 'vue-sonner'
 
 const props = defineProps({
   open: { type: Boolean, default: false },
-  defaultType: { type: String, default: 'rewrite' }, // 'rewrite' | 'characters' | 'scenes' | 'props' | 'all'
+  defaultType: { type: String, default: 'rewrite' }, // 'rewrite' | 'characters' | 'scenes' | 'props' | 'all' | 'storyboards'
   rawContent: { type: String, default: '' },
   scriptContent: { type: String, default: '' },
+  characters: { type: Array, default: () => [] },
+  scenes: { type: Array, default: () => [] },
+  propsList: { type: Array, default: () => [] },
 })
 
 const emit = defineEmits(['close'])
@@ -104,6 +107,7 @@ const availableTabs = [
   { key: 'characters', label: 'Karakter Saja' },
   { key: 'scenes', label: 'Adegan Saja' },
   { key: 'props', label: 'Properti Kunci' },
+  { key: 'storyboards', label: '🎬 Pemecahan Storyboard (Shots)' },
 ]
 
 const sourceTextLength = computed(() => {
@@ -231,6 +235,67 @@ Keluarkan HANYA JSON murni (Strict JSON). Format JSON:
 }
 
 [NASKAH SKENARIO]
+---
+${script}
+---`
+  }
+
+  if (currentTab.value === 'storyboards') {
+    const charsList = (props.characters && props.characters.length)
+      ? props.characters.map(c => `- ${c.name} (${c.role || 'Karakter'}): ${c.appearance || ''}; ${c.styling || ''}`).join('\n')
+      : '(Belum ada karakter terdaftar — Anda dapat mengidentifikasi karakter dari naskah)'
+
+    const scenesList = (props.scenes && props.scenes.length)
+      ? props.scenes.map(s => `- ${s.location} (${s.time || 'Waktu'}): ${s.prompt || ''}`).join('\n')
+      : '(Belum ada adegan terdaftar — Anda dapat mengidentifikasi lokasi dari header ## S01)'
+
+    return `[SISTEM]
+Anda adalah sutradara visual (Visual Director) dan pembuat Storyboard profesional untuk produksi drama pendek AI.
+Tugas Anda adalah memecah naskah skenario drama berikut menjadi urutan SHOT / SEGMEN STORYBOARD yang siap diproduksi menjadi video visual.
+
+[DAFTAR KARAKTER RESMI PROYEK]
+${charsList}
+
+[DAFTAR ADEGAN/LOKASI RESMI PROYEK]
+${scenesList}
+
+[ATURAN PEMECAHAN STORYBOARD - KETAT]
+1. Pecah naskah secara dinamis menjadi shot-shot visual pendek (durasi rata-rata 3 - 5 detik per shot).
+2. Variasikan Jenis Shot (shot_type): Close-up (emosi wajah/detail), Medium Shot (interaksi tubuh/dialog), Wide Shot (establishing/suasana latar), Over-the-shoulder (percakapan 2 orang).
+3. Tentukan Sudut Kamera (angle): Eye-level, Low angle, High angle, Dutch angle.
+4. Tentukan Pergerakan Kamera (movement): Static, Slow zoom in, Pan left, Pan right, Tracking shot, Tilt up, Tilt down.
+5. Sebutkan karakter (characters) yang tampak dalam frame untuk setiap shot (cocokkan dengan nama karakter resmi).
+6. Deskripsi (description): Jelaskan dalam Bahasa Indonesia aksi fisik, kontak mata, ekspresi, atau dialog spesifik yang terjadi dalam shot ini.
+7. Suasana (atmosphere): Deskripsikan mood visual dan pencahayaan (misal: "Tegang, remang dengan sorotan lampu jalan", "Hangat bernuansa emas matahari sore").
+8. Prompt Gambar (image_prompt): Tulis dalam BAHASA INGGRIS untuk AI Image Generator (misal: "Cinematic film still, close-up shot of [Character], intense eyes, dramatic rim lighting, 8k photorealistic, shallow depth of field").
+9. Prompt Video (video_prompt): Tulis dalam BAHASA INGGRIS untuk AI Video Generator (misal: "Cinematic shot of [Character], slow camera zoom in to his face as his expression changes from shock to rage, 4k ultra-realistic cinematic lighting").
+10. Durasi (duration): Angka bulat detik (biasanya 4 atau 5).
+
+[FORMAT OUTPUT]
+Keluarkan HANYA JSON murni (Strict JSON) tanpa teks pendahuluan, tanpa penjelasan di luar blok json:
+\`\`\`json
+{
+  "storyboards": [
+    {
+      "shot_number": 1,
+      "title": "Judul Shot Singkat",
+      "location": "Nama Lokasi",
+      "time": "Waktu (misal: Malam)",
+      "shot_type": "Medium Shot",
+      "angle": "Eye-level",
+      "movement": "Slow zoom in",
+      "characters": ["Nama Karakter 1"],
+      "description": "Deskripsi aksi visual shot dalam Bahasa Indonesia",
+      "atmosphere": "Suasana dan pencahayaan",
+      "image_prompt": "Cinematic film still of ...",
+      "video_prompt": "Slow camera zoom in on ...",
+      "duration": 4
+    }
+  ]
+}
+\`\`\`
+
+[NASKAH SKENARIO EPISODE]
 ---
 ${script}
 ---`
