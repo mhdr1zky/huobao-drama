@@ -1557,7 +1557,7 @@ import StoryboardImportModal from '~/components/StoryboardImportModal.vue'
 
 definePageMeta({ layout: 'studio' })
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 
 const route = useRoute()
 const dramaId = Number(route.params.id)
@@ -2194,7 +2194,7 @@ function videoTaskActionLabel(sb) {
 
 function normalizeShotText(text) {
   if (!text || typeof text !== 'string') return text || ''
-  if (locale.value === 'zh') return text
+  if (locale?.value === 'zh') return text
   return text
     .replace(/【镜头\s*(\d+)】/g, '【Shot $1】')
     .replace(/\[镜头\s*(\d+)\]/g, '【Shot $1】')
