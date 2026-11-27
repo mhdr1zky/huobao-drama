@@ -496,6 +496,29 @@
       "placeholder": "每行一个，例如：\n百家乐 => 纸牌对局\n赌场 => 娱乐会所\n出千",
       "hint": "共 {n} 个；格式「词 => 替换词」，只写词表示不指定替换（让 AI 换种说法）",
       "saved": "已保存 {n} 个屏蔽词"
+    },
+    "efficiency": {
+      "title": "视频 GPU 成本效益指南",
+      "desc": "对比 RunPod 独享 Pod、Serverless 与官方云端 API 在视频生成中的实际成本与适用场景。",
+      "thMode": "模式 / 选项",
+      "thCost": "实际成本",
+      "thBestFor": "何时最高效？",
+      "thCons": "特性与注意事项",
+      "badgeRecommended": "首选推荐",
+      "rowDirectTitle": "RunPod 独享 Pod (RTX 4090)",
+      "rowDirectCost": "约 $0.34 / 小时",
+      "rowDirectBest": "批量马拉松式生产（每小时可产 30-50 个分镜镜头）-> 单镜头成本仅约 $0.008-$0.01！",
+      "rowDirectCons": "渲染完成后须及时停止（Stop）Pod，避免闲置计时扣费。",
+      "rowServerlessTitle": "RunPod Serverless (按秒计费)",
+      "rowServerlessCost": "约 $0.005 - $0.01 / 视频",
+      "rowServerlessBest": "单次测试与偶尔生成（每天 1-5 条）。闲置 $0 成本，绝无忘记关机漏费风险。",
+      "rowServerlessCons": "首次调用有 1-2 分钟的冷启动（Cold-start）加载时间。",
+      "rowApiTitle": "官方云端 API (MiniMax / Seedance / Wan 3.0)",
+      "rowApiCost": "约 $0.15 - $0.30 / 视频",
+      "rowApiBest": "完全无需配置 GPU 与镜像，开箱即用。",
+      "rowApiCons": "全集批量制作成本较高（整集 30-50 镜头约需 $10-$15）。",
+      "tipTitle": "短剧降本生产小贴士",
+      "tipBody": "先在工作台完成剧本、角色、场景及所有分镜提示词。全部就绪后，启动 RunPod 独享 Pod 连续批量渲染，完工后立即 Stop Pod。"
     }
   },
   "episode": {

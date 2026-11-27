@@ -496,6 +496,29 @@
       "placeholder": "One per line, e.g.\nbaccarat => card game\ncasino => club\ncheating",
       "hint": "{n} words; format \"word => replacement\", or just the word to let the AI rephrase",
       "saved": "Saved {n} banned words"
+    },
+    "efficiency": {
+      "title": "Video GPU Cost Efficiency Guide",
+      "desc": "Compare real costs between RunPod Dedicated Pod, Serverless, and Official Cloud APIs for your video generation.",
+      "thMode": "Mode / Option",
+      "thCost": "Real Cost",
+      "thBestFor": "When Most Efficient?",
+      "thCons": "Characteristics & Notes",
+      "badgeRecommended": "Top Recommended",
+      "rowDirectTitle": "RunPod Dedicated Pod (RTX 4090)",
+      "rowDirectCost": "~$0.34 / hour",
+      "rowDirectBest": "Batch Production (30-50 video shots per hour) -> Cost is only ~$0.008 - $0.01 / shot!",
+      "rowDirectCons": "Must stop pod when done to prevent hourly idle cost.",
+      "rowServerlessTitle": "RunPod Serverless (Pay-per-Second)",
+      "rowServerlessCost": "~$0.005 - $0.01 / video",
+      "rowServerlessBest": "Testing & Occasional Renders (1-5 videos/day). $0 idle cost, zero risk of leaking balance.",
+      "rowServerlessCons": "Cold-start of 1-2 minutes on first invocation.",
+      "rowApiTitle": "Official Cloud API (MiniMax / Seedance / Wan 3.0)",
+      "rowApiCost": "~$0.15 - $0.30 / video",
+      "rowApiBest": "Zero setup needed, instant turnkey results.",
+      "rowApiCons": "Higher total cost for full episodes (30-50 shots can reach $10-$15).",
+      "tipTitle": "Short Drama Cost-Saving Tip",
+      "tipBody": "Prepare all scripts, characters, scenes, and storyboard prompts first. When everything is ready, spin up a RunPod Dedicated Pod, batch-render all shots in 30-60 minutes, then immediately stop the pod."
     }
   },
   "episode": {

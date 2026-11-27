@@ -496,6 +496,29 @@
       "placeholder": "1行に1つ、例：\nバカラ => カードゲーム\nカジノ => 娯楽クラブ\nイカサマ",
       "hint": "計 {n} 語；形式「語 => 置換語」、語のみの場合は AI が言い換えます",
       "saved": "禁止語を {n} 件保存しました"
+    },
+    "efficiency": {
+      "title": "動画 GPU コスト効率ガイド",
+      "desc": "RunPod 専用 Pod、Serverless、公式クラウド API の実際のコストと適用シーンを比較します。",
+      "thMode": "モード / オプション",
+      "thCost": "実際のコスト",
+      "thBestFor": "最も効率的な用途",
+      "thCons": "特徴と注意点",
+      "badgeRecommended": "おすすめ",
+      "rowDirectTitle": "RunPod 専用 Pod (RTX 4090)",
+      "rowDirectCost": "約 $0.34 / 時間",
+      "rowDirectBest": "一括連続制作（1時間あたり30〜50カット生成）-> 1カットあたりわずか約 $0.008〜$0.01！",
+      "rowDirectCons": "生成完了後はアイドル課金を防ぐため必ず Pod を停止（Stop）してください。",
+      "rowServerlessTitle": "RunPod Serverless (秒単位課金)",
+      "rowServerlessCost": "約 $0.005〜$0.01 / 動画",
+      "rowServerlessBest": "単発テストやたまの生成（1日1〜5本）。アイドル時 $0、停止忘れのリスクなし。",
+      "rowServerlessCons": "初回起動時に1〜2分のコールドスタート時間が必要です。",
+      "rowApiTitle": "公式クラウド API (MiniMax / Seedance / Wan 3.0)",
+      "rowApiCost": "約 $0.15〜$0.30 / 動画",
+      "rowApiBest": "GPUのセットアップ不要ですぐに生成可能。",
+      "rowApiCons": "1話まるごとの制作ではコストが高くなります（30〜50カットで約$10〜$15）。",
+      "tipTitle": "ショートドラマのコスト削減ヒント",
+      "tipBody": "脚本、キャラクター、シーン、絵コンテのプロンプトを先に完成させます。準備が整ったら RunPod 専用 Pod を起動して30〜60分で一括生成し、完了後すぐに Pod を停止します。"
     }
   },
   "episode": {

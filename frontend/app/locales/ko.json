@@ -496,6 +496,29 @@
       "placeholder": "한 줄에 하나씩, 예:\n바카라 => 카드 게임\n카지노 => 오락 클럽\n속임수",
       "hint": "총 {n}개; 형식 「단어 => 대체어」, 단어만 쓰면 AI가 다른 표현으로 바꿉니다",
       "saved": "금지어 {n}개를 저장했습니다"
+    },
+    "efficiency": {
+      "title": "비디오 GPU 비용 효율성 가이드",
+      "desc": "RunPod 전용 Pod, Serverless 및 공식 클라우드 API 간의 실제 비용과 적용 시나리오를 비교합니다.",
+      "thMode": "모드 / 옵션",
+      "thCost": "실제 비용",
+      "thBestFor": "가장 효율적인 시점",
+      "thCons": "특징 및 유의사항",
+      "badgeRecommended": "추천",
+      "rowDirectTitle": "RunPod 전용 Pod (RTX 4090)",
+      "rowDirectCost": "약 $0.34 / 시간",
+      "rowDirectBest": "대량 일괄 제작 (시간당 30~50개 컷 생성) -> 컷당 비용 약 $0.008~$0.01에 불과!",
+      "rowDirectCons": "작업 완료 후 시간당 유휴 비용 발생을 방지하기 위해 Pod를 정지(Stop)해야 합니다.",
+      "rowServerlessTitle": "RunPod Serverless (초당 요금제)",
+      "rowServerlessCost": "약 $0.005 ~ $0.01 / 영상",
+      "rowServerlessBest": "테스트 및 비정기적 생성 (하루 1~5회). 유휴 상태 시 $0, 정지 깜빡임 위험 없음.",
+      "rowServerlessCons": "첫 호출 시 1~2분의 콜드 스타트 시간이 소요됩니다.",
+      "rowApiTitle": "공식 클라우드 API (MiniMax / Seedance / Wan 3.0)",
+      "rowApiCost": "약 $0.15 ~ $0.30 / 영상",
+      "rowApiBest": "GPU 설정 없이 즉시 사용 가능한 완성형 결과물.",
+      "rowApiCons": "전체 에피소드 제작 시 비용이 높아집니다 (30~50컷 기준 $10~$15 소요 가능).",
+      "tipTitle": "숏폼 드라마 비용 절감 팁",
+      "tipBody": "대본, 캐릭터, 장면 및 콘티 프롬프트를 먼저 완성하세요. 모든 준비가 끝나면 RunPod 전용 Pod를 시작하여 30~60분 동안 연속 일괄 생성한 후 즉시 Pod를 정지합니다."
     }
   },
   "episode": {

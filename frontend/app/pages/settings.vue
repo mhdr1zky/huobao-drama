@@ -241,6 +241,77 @@
               <p v-if="!byType(st.type).length" class="config-empty">{{ t('settings.common.empty') }}</p>
             </section>
           </div>
+
+          <!-- ===== Panduan Efisiensi Biaya GPU Video (RunPod Direct vs Serverless vs Cloud API) ===== -->
+          <section class="card efficiency-card">
+            <div class="efficiency-card-head" @click="efficiencyExpanded = !efficiencyExpanded">
+              <div class="efficiency-head-title">
+                <span class="efficiency-badge">⚡</span>
+                <div>
+                  <div class="setup-title">{{ t('settings.efficiency.title') }}</div>
+                  <div class="setup-desc" style="margin-bottom:0;">{{ t('settings.efficiency.desc') }}</div>
+                </div>
+              </div>
+              <button type="button" class="btn btn-ghost btn-xs ml-auto">
+                <ChevronDown v-if="efficiencyExpanded" :size="14" />
+                <ChevronRight v-else :size="14" />
+              </button>
+            </div>
+            <div v-show="efficiencyExpanded" class="efficiency-card-body">
+              <div class="efficiency-table-wrap">
+                <table class="efficiency-table">
+                  <thead>
+                    <tr>
+                      <th style="width: 26%;">{{ t('settings.efficiency.thMode') }}</th>
+                      <th style="width: 22%;">{{ t('settings.efficiency.thCost') }}</th>
+                      <th style="width: 28%;">{{ t('settings.efficiency.thBestFor') }}</th>
+                      <th style="width: 24%;">{{ t('settings.efficiency.thCons') }}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr class="highlight-row">
+                      <td>
+                        <div class="mode-name">
+                          <span class="mode-icon">🥇</span>
+                          <b>{{ t('settings.efficiency.rowDirectTitle') }}</b>
+                        </div>
+                        <span class="tag tag-success" style="margin-top: 4px;">{{ t('settings.efficiency.badgeRecommended') }}</span>
+                      </td>
+                      <td class="mono cost-val">{{ t('settings.efficiency.rowDirectCost') }}</td>
+                      <td>{{ t('settings.efficiency.rowDirectBest') }}</td>
+                      <td class="dim" style="font-size: 12px;">{{ t('settings.efficiency.rowDirectCons') }}</td>
+                    </tr>
+                    <tr>
+                      <td>
+                        <div class="mode-name">
+                          <span class="mode-icon">🥈</span>
+                          <b>{{ t('settings.efficiency.rowServerlessTitle') }}</b>
+                        </div>
+                      </td>
+                      <td class="mono cost-val">{{ t('settings.efficiency.rowServerlessCost') }}</td>
+                      <td>{{ t('settings.efficiency.rowServerlessBest') }}</td>
+                      <td class="dim" style="font-size: 12px;">{{ t('settings.efficiency.rowServerlessCons') }}</td>
+                    </tr>
+                    <tr>
+                      <td>
+                        <div class="mode-name">
+                          <span class="mode-icon">🥉</span>
+                          <b>{{ t('settings.efficiency.rowApiTitle') }}</b>
+                        </div>
+                      </td>
+                      <td class="mono cost-val">{{ t('settings.efficiency.rowApiCost') }}</td>
+                      <td>{{ t('settings.efficiency.rowApiBest') }}</td>
+                      <td class="dim" style="font-size: 12px;">{{ t('settings.efficiency.rowApiCons') }}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+              <div class="efficiency-tip">
+                <div class="tip-title">💡 {{ t('settings.efficiency.tipTitle') }}</div>
+                <div class="tip-body">{{ t('settings.efficiency.tipBody') }}</div>
+              </div>
+            </div>
+          </section>
         </div>
 
         <!-- ===== 风格预设 ===== -->
@@ -550,10 +621,10 @@
           <div class="preset-picker">
             <button
               v-for="preset in presetsByType(cfgForm.service_type)"
-              :key="`${cfgForm.service_type}-${preset.provider}`"
+              :key="`${cfgForm.service_type}-${preset.key}`"
               type="button"
               class="preset-pill"
-              @click="applyProviderPreset(cfgForm.service_type, preset.provider)"
+              @click="applyProviderPreset(cfgForm.service_type, preset.key)"
             >
               {{ preset.label }}
             </button>
@@ -759,7 +830,7 @@
 </template>
 
 <script setup>
-import { Plus, Pencil, Trash2, FileText, ChevronDown, Check, Loader2, Bot, Cpu, Sparkles, Palette, ExternalLink, Star, HardDrive, Database, RefreshCw, Download, Languages, SunMoon, X } from 'lucide-vue-next'
+import { Plus, Pencil, Trash2, FileText, ChevronDown, ChevronRight, Check, Loader2, Bot, Cpu, Sparkles, Palette, ExternalLink, Star, HardDrive, Database, RefreshCw, Download, Languages, SunMoon, X } from 'lucide-vue-next'
 import BaseSelect from '~/components/BaseSelect.vue'
 import { toast } from 'vue-sonner'
 import { toastError } from '~/composables/useToast'
@@ -774,6 +845,7 @@ import { confirmUnifiedLanguage } from '~/composables/useUnifiedLanguage'
 
 const { t, locale } = useI18n()
 
+const efficiencyExpanded = ref(true)
 const showBrandImage = ref(true)
 const tab = ref('ai')
 const baseTabs = computed(() => [
@@ -847,13 +919,18 @@ const providerPresets = {
     volcengine: { label: 'Seedance 2.0 官方', baseUrl: 'https://ark.cn-beijing.volces.com', models: ['doubao-seedance-2-0-mini-260615', 'doubao-seedance-2-0-fast-260128', 'doubao-seedance-2-0-260128'] },
     minimax: { label: 'MiniMax H3 官方', baseUrl: 'https://api.minimaxi.com', models: ['MiniMax-H3'] },
     vastai: { label: 'Vast.ai (Auto-Rent Cloud GPU)', baseUrl: 'https://console.vast.ai/api/v0', models: ['MiniMax-H3-Multishot', 'Wan-2.1-Multishot'] },
-    runpod: { label: 'RunPod (Auto-Rent / Serverless GPU)', baseUrl: 'https://api.runpod.io/graphql', models: ['runpod-comfyui', 'runpod-video-wan', 'runpod-video-minimax'] },
+    runpod_direct: { provider: 'runpod', label: 'RunPod Dedicated Pod (ComfyUI Direct)', baseUrl: 'https://api.runpod.io/graphql', models: ['runpod-comfyui-rtx4090', 'runpod-video-wan', 'runpod-video-minimax'] },
+    runpod_serverless: { provider: 'runpod', label: 'RunPod Serverless (Pay-per-Second)', baseUrl: 'https://api.runpod.ai/v2/{ENDPOINT_ID}', models: ['runpod-serverless-video', 'runpod-serverless-comfyui'] },
     custom: { label: 'Custom (ComfyUI / Modal / Self-Hosted)', baseUrl: 'http://127.0.0.1:8188', models: ['custom-video-model'] },
   },
 }
 const baseUrlPlaceholder = computed(() => {
   if (cfgForm.provider === 'vastai') return 'https://console.vast.ai/api/v0'
-  if (cfgForm.provider === 'runpod') return 'https://api.runpod.io/graphql'
+  if (cfgForm.provider === 'runpod') {
+    return cfgForm.name?.toLowerCase().includes('serverless')
+      ? 'https://api.runpod.ai/v2/{ENDPOINT_ID}'
+      : 'https://api.runpod.io/graphql'
+  }
   if (cfgForm.provider === 'comfyui') return 'http://127.0.0.1:8188'
   if (cfgForm.provider === 'custom') return 'https://api.example.com/v1'
   return 'https://...'
@@ -877,12 +954,12 @@ function countActive(t) { return byType(t).filter(c => c.is_active).length }
 function fmtModel(m) { return Array.isArray(m) ? m.join(', ') : m || '—' }
 function presetsByType(type) {
   const group = providerPresets[type] || {}
-  return Object.entries(group).map(([provider, preset]) => ({ provider, ...preset }))
+  return Object.entries(group).map(([key, preset]) => ({ key, provider: preset.provider || key, ...preset }))
 }
-function applyProviderPreset(type, provider) {
-  const preset = providerPresets[type]?.[provider]
+function applyProviderPreset(type, key) {
+  const preset = providerPresets[type]?.[key]
   if (!preset) return
-  cfgForm.provider = provider
+  cfgForm.provider = preset.provider || key
   cfgForm.base_url = preset.baseUrl
   cfgForm.models = [...preset.models]
   // 配置名持久化进 DB：用 provider 英文 + 服务类型英文标识拼，不随界面语言漂移
@@ -1991,4 +2068,24 @@ onBeforeUnmount(stopUsagePoll)
   background: var(--accent);
   transition: width 0.2s ease;
 }
+
+/* Panduan Efisiensi Biaya GPU Video */
+.efficiency-card { margin-top: 16px; border: 1px solid var(--border); overflow: hidden; }
+.efficiency-card-head { display: flex; align-items: center; padding: 14px 18px; cursor: pointer; user-select: none; transition: background 0.15s; }
+.efficiency-card-head:hover { background: var(--bg-hover); }
+.efficiency-head-title { display: flex; align-items: center; gap: 10px; }
+.efficiency-badge { font-size: 18px; }
+.efficiency-card-body { padding: 0 18px 18px; border-top: 1px solid var(--border); }
+.efficiency-table-wrap { overflow-x: auto; margin-top: 12px; border: 1px solid var(--border); border-radius: var(--radius); }
+.efficiency-table { width: 100%; border-collapse: collapse; font-size: 12.5px; text-align: left; }
+.efficiency-table th { background: var(--bg-hover); padding: 9px 12px; font-weight: 650; color: var(--text-2); border-bottom: 1px solid var(--border); }
+.efficiency-table td { padding: 11px 12px; border-bottom: 1px solid var(--border); vertical-align: top; line-height: 1.5; }
+.efficiency-table tr:last-child td { border-bottom: none; }
+.efficiency-table tr.highlight-row { background: rgba(59, 130, 246, 0.05); }
+.mode-name { display: flex; align-items: center; gap: 6px; }
+.mode-icon { font-size: 14px; }
+.cost-val { color: var(--accent); font-weight: 700; white-space: nowrap; }
+.efficiency-tip { margin-top: 12px; padding: 10px 14px; background: var(--bg-hover); border-radius: var(--radius); border-left: 3px solid var(--accent); font-size: 12px; line-height: 1.6; }
+.tip-title { font-weight: 700; color: var(--text-0); margin-bottom: 2px; }
+.tip-body { color: var(--text-2); }
 </style>

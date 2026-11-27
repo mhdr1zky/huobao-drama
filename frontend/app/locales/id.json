@@ -497,6 +497,29 @@
       "placeholder": "Satu per baris, misal:\nbaccarat => permainan kartu\nkasino => kelab\nselingkuh",
       "hint": "{n} kata; format \"kata => pengganti\", atau hanya kata untuk membiarkan AI menyusun ulang",
       "saved": "Berhasil menyimpan {n} kata terlarang"
+    },
+    "efficiency": {
+      "title": "Panduan Efisiensi Biaya GPU Video",
+      "desc": "Bandingkan biaya riil antara RunPod Dedicated Pod, Serverless, dan Cloud API untuk produksi video Anda.",
+      "thMode": "Mode / Opsi",
+      "thCost": "Biaya Riil",
+      "thBestFor": "Kapan Paling Efisien?",
+      "thCons": "Karakteristik & Catatan",
+      "badgeRecommended": "Rekomendasi Utama",
+      "rowDirectTitle": "RunPod Dedicated Pod (RTX 4090)",
+      "rowDirectCost": "~$0.34 / jam (± Rp 5.500 / jam)",
+      "rowDirectBest": "Produksi Massal / Batch (30-50 video shot per jam) -> Biaya hanya ~Rp 110-150 / shot!",
+      "rowDirectCons": "Pod harus dimatikan (Stop) jika sesi selesai agar saldo per jam tidak berjalan terus.",
+      "rowServerlessTitle": "RunPod Serverless (Pay-per-Second)",
+      "rowServerlessCost": "~$0.005 - $0.01 / video (± Rp 80 - 160 / video)",
+      "rowServerlessBest": "Uji Coba & Render Sesekali (1-5 video / hari). Saldo $0 saat idle, bebas resiko lupa matikan pod.",
+      "rowServerlessCons": "Terdapat cold-start 1-2 menit saat pemanggilan pertama.",
+      "rowApiTitle": "API Cloud Resmi (MiniMax / Seedance / Wan 3.0)",
+      "rowApiCost": "~$0.15 - $0.30 / video (± Rp 2.500 - 5.000 / video)",
+      "rowApiBest": "Instan tanpa perlu setup GPU / pod sama sekali.",
+      "rowApiCons": "Biaya tinggi jika memproduksi drama 1 episode penuh (30-50 shot bisa $10-$15).",
+      "tipTitle": "Tips Hemat Produksi Drama Pendek",
+      "tipBody": "Susun dan selesaikan semua naskah, karakter, adegan, dan storyboard terlebih dahulu. Saat semua prompt siap, jalankan RunPod Dedicated Pod secara maraton (30-60 menit) lalu segera Stop Pod."
     }
   },
   "episode": {
