@@ -1548,6 +1548,7 @@
         :storyboards="sbs"
         :characters-list="chars"
         :scenes-list="scenes"
+        :props-list="propItems"
         @close="showPdfExportModal = false"
       />
     </main>
