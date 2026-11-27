@@ -1021,11 +1021,10 @@
                   <Printer :size="12" />
                   Ekspor PDF Audio
                 </button>
-                <label class="btn btn-sm btn-secondary cursor-pointer" :disabled="!sbs.length" title="Unggah banyak file audio ElevenLabs sekaligus (auto-match nomor shot)">
+                <button class="btn btn-sm btn-secondary" :disabled="!sbs.length" @click="showAudioBatchModal = true" title="Pusat Unggah Banyak Audio (Voiceover, SFX, BGM) dengan panduan penamaan otomatis">
                   <FolderUp :size="12" />
-                  Unggah Batch Dialog
-                  <input type="file" multiple accept="audio/*" class="sr-only" @change="batchUploadAudio" />
-                </label>
+                  Unggah Batch Audio
+                </button>
                 <button class="btn btn-sm btn-ghost" @click="showAudioModal = true" title="Buka Dialog Studio Audio Lengkap">
                   <Volume2 :size="12" />
                   Studio Lengkap
@@ -1972,6 +1971,15 @@
         @close="showExtVideoModal = false"
         @applied="refresh"
       />
+
+      <AudioImportModal
+        :open="showAudioBatchModal"
+        :storyboards="sbs"
+        :episode-id="epId"
+        :episode-number="episodeNumber"
+        @close="showAudioBatchModal = false"
+        @applied="refresh"
+      />
     </main>
     </div>
   </div>
@@ -2000,6 +2008,7 @@ import AudioPdfExportModal from '~/components/AudioPdfExportModal.vue'
 import AudioProductionModal from '~/components/AudioProductionModal.vue'
 import EpisodeAnchorModal from '~/components/EpisodeAnchorModal.vue'
 import ExternalVideoImportModal from '~/components/ExternalVideoImportModal.vue'
+import AudioImportModal from '~/components/AudioImportModal.vue'
 
 definePageMeta({ layout: 'studio' })
 
@@ -2043,6 +2052,7 @@ const showAudioPdfModal = ref(false)
 const showAudioModal = ref(false)
 const showAnchorModal = ref(false)
 const showExtVideoModal = ref(false)
+const showAudioBatchModal = ref(false)
 const activeAudioCategory = ref('all')
 
 function openPromptModal(type = 'rewrite') {
