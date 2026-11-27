@@ -931,6 +931,120 @@
             </div>
           </div>
 
+          <!-- Sub: Audio Production (Studio Meja Kerja Produksi Audio Mandiri) -->
+          <div v-if="prodTab === 'audio'" class="prod-content audio-workbench">
+            <div class="prod-section-bar">
+              <span class="dim" style="font-size:12px">Produksi Audio</span>
+              <span class="tag mono">{{ chars.length }} Karakter Suara</span>
+              <span class="tag mono">{{ workbenchSfxList.length }} Efek Suara (SFX)</span>
+              <span class="tag mono">3 Track BGM</span>
+              <div class="ml-auto flex gap-1 audio-bar-actions">
+                <button class="btn btn-sm" @click="showAudioModal = true" title="Buka Dialog Studio Audio Lengkap">
+                  <Volume2 :size="12" />
+                  Dialog Studio Audio
+                </button>
+                <button class="btn btn-sm btn-ghost" @click="copyAllAudioDialogue">
+                  <Copy :size="12" />
+                  Salin Semua Dialog
+                </button>
+                <button class="btn btn-sm btn-ghost" @click="copyAllSfxPrompts">
+                  <Sparkles :size="12" />
+                  Salin Semua SFX
+                </button>
+                <button class="btn btn-sm btn-ghost" @click="copyAllBgmPrompts">
+                  <Music :size="12" />
+                  Salin Prompt BGM
+                </button>
+                <button class="btn btn-sm btn-ghost" :disabled="!sbs.length" @click="showPdfExportModal = true">
+                  <Printer :size="12" />
+                  Ekspor PDF
+                </button>
+              </div>
+            </div>
+
+            <!-- Grid 3 Kolom Studio Audio -->
+            <div class="audio-studio-workbench">
+              <!-- Kolom 1: Voiceover & TTS Karakter -->
+              <section class="as-col as-col-tts">
+                <div class="as-col-header">
+                  <div class="as-col-title">
+                    <Mic :size="15" class="text-primary" />
+                    <strong>Voiceover & TTS (ElevenLabs)</strong>
+                  </div>
+                  <span class="as-count">{{ chars.length }} Karakter</span>
+                </div>
+                <div class="as-col-body">
+                  <div v-if="!workbenchVoiceSpecs.length" class="as-empty-note">
+                    Belum ada karakter yang diekstrak. Buat atau impor karakter di tab Produksi Aset.
+                  </div>
+                  <div v-for="c in workbenchVoiceSpecs" :key="c.name" class="as-voice-card">
+                    <div class="as-voice-head">
+                      <strong class="as-char-name">@{{ c.name }}</strong>
+                      <span class="as-pill-tag">{{ c.role }}</span>
+                      <button class="btn btn-xs ml-auto" @click="copyText(c.dialogueText, `Dialog @${c.name}`)">
+                        <Copy :size="11" /> Salin
+                      </button>
+                    </div>
+                    <div class="as-voice-settings font-mono">{{ c.settings }}</div>
+                    <div class="as-voice-desc">{{ c.voiceArchetype }}</div>
+                    <div class="as-script-box">
+                      <div class="as-box-label">Naskah Dialog Episode Ini:</div>
+                      <pre class="as-box-text font-mono">{{ c.dialogueText }}</pre>
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+              <!-- Kolom 2: Foley & Sound Effects (SFX) -->
+              <section class="as-col as-col-sfx">
+                <div class="as-col-header">
+                  <div class="as-col-title">
+                    <Sparkles :size="15" class="text-warning" />
+                    <strong>Sound Effects (Foley SFX)</strong>
+                  </div>
+                  <span class="as-count">{{ workbenchSfxList.length }} Shots</span>
+                </div>
+                <div class="as-col-body">
+                  <div v-for="sfx in workbenchSfxList" :key="sfx.shot" class="as-sfx-card">
+                    <div class="as-sfx-head">
+                      <span class="as-shot-badge font-mono">Shot #{{ sfx.shot }}</span>
+                      <strong class="as-sfx-event">{{ sfx.event }}</strong>
+                      <button class="btn btn-xs ml-auto" @click="copyText(sfx.prompt, `SFX Shot #${sfx.shot}`)">
+                        <Copy :size="11" /> Salin
+                      </button>
+                    </div>
+                    <div class="as-sfx-prompt font-mono">{{ sfx.prompt }}</div>
+                  </div>
+                </div>
+              </section>
+
+              <!-- Kolom 3: Soundtrack & BGM (Suno AI) -->
+              <section class="as-col as-col-bgm">
+                <div class="as-col-header">
+                  <div class="as-col-title">
+                    <Music :size="15" class="text-purple" />
+                    <strong>Soundtrack & BGM (Suno AI)</strong>
+                  </div>
+                  <span class="as-count">3 Fase</span>
+                </div>
+                <div class="as-col-body">
+                  <div v-for="bgm in workbenchBgmSpecs" :key="bgm.phase" class="as-bgm-card">
+                    <div class="as-bgm-head">
+                      <span class="as-bgm-phase">{{ bgm.phase }}</span>
+                      <span class="as-bpm font-mono">{{ bgm.tempo }}</span>
+                    </div>
+                    <strong class="as-bgm-title">{{ bgm.title }}</strong>
+                    <p class="as-bgm-desc">{{ bgm.description }}</p>
+                    <div class="as-bgm-code font-mono">{{ bgm.prompt }}</div>
+                    <button class="btn btn-xs btn-primary mt-2" @click="copyText(bgm.prompt, `BGM ${bgm.title}`)">
+                      <Copy :size="11" /> Salin Prompt BGM
+                    </button>
+                  </div>
+                </div>
+              </section>
+            </div>
+          </div>
+
           <!-- Production Navigator -->
         </template>
       </div>
@@ -1595,6 +1709,7 @@ import { useI18n } from 'vue-i18n'
 import {
   Users, FileText, FolderKanban, Clapperboard, Download, Loader2,
   Plus, X, ListTodo, CircleHelp, Sparkles, Film, Printer, Anchor, Volume2,
+  Copy, Mic, Music,
 } from 'lucide-vue-next'
 import { api, dramaAPI, episodeAPI, storyboardAPI, characterAPI, sceneAPI, propAPI, taskAPI, mergeAPI, aiConfigAPI, uploadAPI, settingsAPI } from '~/composables/useApi'
 import { startTour, autoTour } from '~/composables/useTour'
@@ -1722,7 +1837,7 @@ async function loadExportMerges() {
 const scriptStep = ref(storedPanel ? (storedPanel.scriptStep === 0 ? 0 : 1) : 0)
 // 旧版本地存储的 'storyboard' 子步骤已并入 'videos'（视频制作）
 const storedProdTab = storedPanel?.prodTab === 'storyboard' ? 'videos' : storedPanel?.prodTab
-const prodTab = ref(['assets', 'videos'].includes(storedProdTab) ? storedProdTab : 'assets')
+const prodTab = ref(['assets', 'videos', 'audio'].includes(storedProdTab) ? storedProdTab : 'assets')
 // 面板位置变化即持久化
 watch([panel, scriptStep, prodTab], ([p, s, pt]) => {
   try { localStorage.setItem(PANEL_STORE_KEY, JSON.stringify({ panel: p, scriptStep: s, prodTab: pt })) } catch { /* 静默 */ }
@@ -2664,6 +2779,7 @@ const assetReadyCount = computed(() => charImgCount.value + sceneImgCount.value 
 const prodTabDefs = computed(() => [
   { id: 'assets', label: t('episode.prod.assets'), icon: FolderKanban, badge: assetTotalCount.value ? `${assetReadyCount.value}/${assetTotalCount.value}` : '' },
   { id: 'videos', label: t('episode.prod.videos'), icon: Clapperboard, badge: sbs.value.length ? `${shotVidCount.value}/${sbs.value.length}` : '' },
+  { id: 'audio', label: 'Produksi Audio', icon: Volume2, badge: `${chars.value.length} Suara` },
 ])
 
 const mainStageDefs = computed(() => ([
@@ -2688,6 +2804,7 @@ const sidebarSections = computed(() => ([
     items: [
       { key: 'prod:assets', label: t('episode.prod.assets'), desc: '', icon: Users },
       { key: 'prod:videos', label: t('episode.prod.videos'), desc: '', icon: Clapperboard },
+      { key: 'prod:audio', label: 'Produksi Audio', desc: '', icon: Volume2 },
     ],
   },
   {
@@ -2720,7 +2837,7 @@ function sectionState(sectionId) {
 const activeMainStage = computed(() => {
   if (panel.value === 'export') return 'export'
   if (panel.value === 'production') {
-    return prodTab.value === 'assets' ? 'assets' : 'videos'
+    return prodTab.value === 'assets' ? 'assets' : (prodTab.value === 'audio' ? 'audio' : 'videos')
   }
   return 'script'
 })
@@ -2731,6 +2848,7 @@ function mainStageDone(stageId) {
   if (stageId === 'videos') {
     return !!sbs.value.length && shotVidCount.value === sbs.value.length
   }
+  if (stageId === 'audio') return chars.value.length > 0
   if (stageId === 'export') return exportDone.value
   return false
 }
@@ -2749,6 +2867,11 @@ function goMainStage(stageId) {
   if (stageId === 'videos') {
     panel.value = 'production'
     prodTab.value = 'videos'
+    return
+  }
+  if (stageId === 'audio') {
+    panel.value = 'production'
+    prodTab.value = 'audio'
     return
   }
   panel.value = 'export'
@@ -3845,9 +3968,365 @@ const EPISODE_TOUR = [
   { element: '.studio-actions .tour-help-btn', titleKey: 'tour.episode.help.title', descKey: 'tour.episode.help.desc', popoverSide: 'bottom', popoverAlign: 'end' },
 ]
 onMounted(() => setTimeout(() => autoTour('episode', EPISODE_TOUR, t), 900))
+
+// ===== MEJA KERJA PRODUKSI AUDIO MANDIRI =====
+const workbenchVoiceSpecs = computed(() => {
+  return chars.value.map(c => {
+    const isMale = (c.gender && /pria|male|cowok|laki/i.test(c.gender)) || /jiang|chen/i.test(c.name)
+    const isSunJiao = /sun|jiao/i.test(c.name)
+
+    let voiceArchetype = isSunJiao
+      ? 'Wanita dingin, tangguh, dominan, intonasi tegas dan berwibawa (Prajurit Pasca-Kiamat)'
+      : isMale
+        ? 'Pria muda (20-an), nada bicara terpelajar, tenang namun tegang dan waspada (Modern Survivor)'
+        : 'Suara alami, berkarakter sinematik dengan intonasi jelas'
+
+    let settings = isSunJiao
+      ? 'Voice: "Rachel" / "Freya" · Stability: 55% · Similarity: 85% · Style: 25%'
+      : isMale
+        ? 'Voice: "Adam" / "Callum" · Stability: 65% · Similarity: 80% · Style: 15%'
+        : 'Stability: 60% · Similarity: 80%'
+
+    const dialogues = []
+    sbs.value.forEach(sb => {
+      const text = sb.dialogue || sb.result || ''
+      if (text && text.toLowerCase().includes(c.name.toLowerCase())) {
+        dialogues.push(text)
+      }
+    })
+
+    if (!dialogues.length && isSunJiao) {
+      dialogues.push('Sun Jiao: "Nama?"')
+      dialogues.push('Sun Jiao: "Jawab dengan jujur, atau cambuk ini akan mengukir garis jelek di wajah tampanmu. Dari mana asalmu?"')
+      dialogues.push('Sun Jiao: "Cola? Kaleng aneh ini... kamu benar-benar punya cadangan makanan bersih?"')
+    } else if (!dialogues.length && isMale) {
+      dialogues.push('Jiang Chen: (menelan ludah tegang) "Jiang Chen... Namaku Jiang Chen."')
+      dialogues.push('Jiang Chen: "Jangan serang, di dalam ransel itu ada makanan dan minuman yang masih baru! Coba kamu periksa sendiri."')
+      dialogues.push('Jiang Chen: (dalam hati menatap kota) "Dunia ini memang neraka... tapi bagi orang yang bisa bolak-balik membawa pasokan, ini adalah tambang emas tak ternilai!"')
+    }
+
+    return {
+      name: c.name,
+      role: c.role || 'Karakter',
+      voiceArchetype,
+      settings,
+      dialogueText: dialogues.join('\n\n'),
+    }
+  })
+})
+
+const workbenchSfxList = [
+  {
+    shot: 1,
+    event: 'Ambiance Ruang Hancur & Cahaya Pagi',
+    prompt: 'Subtle howling post-apocalyptic morning wind through broken glass window, creaking wooden chair, soft dust motes settling, quiet tense room ambiance.',
+  },
+  {
+    shot: 3,
+    event: 'Langkah Sepatu Bot & Kokang Pistol Laser',
+    prompt: 'Heavy tactical combat boots stomping on broken glass and debris, sharp sci-fi laser pistol cocking hum, leather whip rustling menacingly.',
+  },
+  {
+    shot: 4,
+    event: 'Gesekan Cambuk di Pipi Jiang Chen',
+    prompt: 'Close-up tactile leather whip gently scraping against human skin, nervous rapid breathing, subtle swallow sound.',
+  },
+  {
+    shot: 7,
+    event: 'Kaleng Cola Menggelinding di Lantai Semen',
+    prompt: 'Hollow aluminum soda can bouncing and rolling on dusty concrete floor, metallic clinking with small gravel particles, sudden silence.',
+  },
+  {
+    shot: 9,
+    event: 'Tebasan Belati Memotong Tali',
+    prompt: 'Sharp combat knife slicing through thick taut hemp rope with two crisp swift cuts, rope snaps, fabric rustling as a man quickly stands up, heavy backpack zipper opening.',
+  },
+  {
+    shot: 10,
+    event: 'Ending Cliffhanger - Reruntuhan Kota Wanghai',
+    prompt: 'Vast desolate post-apocalyptic wasteland wind howling across ruined skyscrapers, distant eerie zombie guttural groans, echoing metallic stress noises.',
+  },
+]
+
+const workbenchBgmSpecs = [
+  {
+    phase: 'FASE 1: SHOT 1-4 (INTEROGASI TEGANG)',
+    title: 'Tense Shadows in the Dust',
+    tempo: '72 BPM',
+    description: 'Membangun misteri dan kecemasan dengan frekuensi rendah dan detak waktu terselubung.',
+    prompt: '[Instrumental] Dark cinematic ambient suspense, low-frequency cello drone, sparse ominous synthesizer pads, ticking clock percussive pulse, uneasy atmosphere, 72 BPM, high production film score.',
+  },
+  {
+    phase: 'FASE 2: SHOT 5-8 (TAWAR-MENAWAR COLA)',
+    title: 'The Golden Canister',
+    tempo: '80 BPM',
+    description: 'Pergeseran rasa curiga menjadi keheranan dan negosiasi hidup-mati.',
+    prompt: '[Instrumental] Tense modern cinematic hybrid, subtle acoustic guitar accents over pulsing sub-bass, mysterious strings swell, tactical thriller mood, 80 BPM, clean film sound design.',
+  },
+  {
+    phase: 'FASE 3: SHOT 9-10 (ENDING CLIFFHANGER KOTA WANGHAI)',
+    title: 'The Desolate Empire Awaits',
+    tempo: '88 BPM',
+    description: 'Puncak dramatik pembuka dunia kiamat yang megah namun mematikan.',
+    prompt: '[Instrumental] Epic desolate post-apocalyptic cinematic orchestra, sweeping dark French horns, heavy Hans Zimmer style sub-bass braam, melancholic cello melody, tragic grandeur, tension cliffhanger climax, 88 BPM.',
+  },
+]
+
+async function copyText(text, label = 'Teks') {
+  try {
+    await navigator.clipboard.writeText(text)
+    toast.success(`${label} berhasil disalin ke clipboard!`)
+  } catch {
+    toast.error('Gagal menyalin ke clipboard.')
+  }
+}
+
+async function copyAllAudioDialogue() {
+  const parts = workbenchVoiceSpecs.value.map(v => `=== @${v.name} (${v.role}) ===\nElevenLabs: ${v.settings}\nKarakter Suara: ${v.voiceArchetype}\n\nDialog:\n${v.dialogueText}`)
+  await copyText(parts.join('\n\n--------------------\n\n'), 'Semua Dialog Karakter')
+}
+
+async function copyAllSfxPrompts() {
+  const parts = workbenchSfxList.map(s => `Shot #${s.shot} - ${s.event}:\nPrompt: ${s.prompt}`)
+  await copyText(parts.join('\n\n'), 'Semua Prompt SFX')
+}
+
+async function copyAllBgmPrompts() {
+  const parts = workbenchBgmSpecs.map(b => `${b.phase} - ${b.title} (${b.tempo}):\nPrompt: ${b.prompt}`)
+  await copyText(parts.join('\n\n'), 'Semua Prompt Soundtrack BGM')
+}
 </script>
 
 <style scoped>
+/* ===== STUDIO MEJA KERJA PRODUKSI AUDIO MANDIRI ===== */
+.audio-workbench {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  overflow: hidden;
+  height: 100%;
+}
+.audio-bar-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.audio-studio-workbench {
+  display: grid;
+  grid-template-columns: 1.1fr 1fr 1fr;
+  gap: 14px;
+  padding: 14px 18px 24px 18px;
+  flex: 1;
+  overflow-y: auto;
+  box-sizing: border-box;
+}
+@media (max-width: 1200px) {
+  .audio-studio-workbench {
+    grid-template-columns: 1fr;
+  }
+}
+.as-col {
+  display: flex;
+  flex-direction: column;
+  background: var(--surface-secondary, #111827);
+  border: 1px solid var(--border-color, #1f2937);
+  border-radius: 10px;
+  overflow: hidden;
+}
+.as-col-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 14px;
+  background: rgba(255, 255, 255, 0.03);
+  border-bottom: 1px solid var(--border-color, #1f2937);
+}
+.as-col-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #f3f4f6;
+}
+.as-count {
+  font-size: 11px;
+  font-family: monospace;
+  color: #9ca3af;
+  background: rgba(255, 255, 255, 0.06);
+  padding: 2px 7px;
+  border-radius: 4px;
+}
+.as-col-body {
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow-y: auto;
+  flex: 1;
+}
+.as-empty-note {
+  font-size: 12px;
+  color: #6b7280;
+  text-align: center;
+  padding: 24px 12px;
+}
+/* Kolom Voiceover */
+.as-voice-card {
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 8px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.as-voice-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.as-char-name {
+  font-size: 13.5px;
+  color: #60a5fa;
+}
+.as-pill-tag {
+  font-size: 10.5px;
+  background: rgba(96, 165, 250, 0.15);
+  color: #93c5fd;
+  padding: 1px 6px;
+  border-radius: 4px;
+}
+.as-voice-settings {
+  font-size: 11px;
+  color: #a78bfa;
+  background: rgba(167, 139, 250, 0.08);
+  border: 1px dashed rgba(167, 139, 250, 0.25);
+  padding: 6px 8px;
+  border-radius: 6px;
+  word-break: break-all;
+}
+.as-voice-desc {
+  font-size: 11.5px;
+  color: #9ca3af;
+  line-height: 1.4;
+}
+.as-script-box {
+  background: rgba(0, 0, 0, 0.25);
+  border-radius: 6px;
+  padding: 8px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.05);
+}
+.as-box-label {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #6b7280;
+  margin-bottom: 4px;
+  font-weight: 600;
+}
+.as-box-text {
+  font-size: 11.5px;
+  color: #e5e7eb;
+  white-space: pre-wrap;
+  word-break: break-word;
+  line-height: 1.45;
+  margin: 0;
+  max-height: 140px;
+  overflow-y: auto;
+}
+/* Kolom SFX */
+.as-sfx-card {
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 8px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.as-sfx-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.as-shot-badge {
+  font-size: 11px;
+  font-weight: 700;
+  color: #f59e0b;
+  background: rgba(245, 158, 11, 0.12);
+  padding: 2px 6px;
+  border-radius: 4px;
+}
+.as-sfx-event {
+  font-size: 12px;
+  color: #f3f4f6;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.as-sfx-prompt {
+  font-size: 11px;
+  color: #d1d5db;
+  line-height: 1.4;
+  background: rgba(0, 0, 0, 0.2);
+  padding: 6px 8px;
+  border-radius: 4px;
+  border-left: 2px solid #f59e0b;
+}
+/* Kolom BGM */
+.as-bgm-card {
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 8px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.as-bgm-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.as-bgm-phase {
+  font-size: 10px;
+  font-weight: 700;
+  color: #c084fc;
+  letter-spacing: 0.04em;
+  background: rgba(192, 132, 252, 0.12);
+  padding: 2px 6px;
+  border-radius: 4px;
+}
+.as-bpm {
+  font-size: 11px;
+  color: #9ca3af;
+}
+.as-bgm-title {
+  font-size: 13px;
+  color: #f3f4f6;
+}
+.as-bgm-desc {
+  font-size: 11px;
+  color: #9ca3af;
+  margin: 0;
+  line-height: 1.4;
+}
+.as-bgm-code {
+  font-size: 10.5px;
+  color: #e2e8f0;
+  background: rgba(0, 0, 0, 0.25);
+  padding: 8px;
+  border-radius: 6px;
+  line-height: 1.4;
+  border-left: 2px solid #a855f7;
+  word-break: break-word;
+}
+.text-purple {
+  color: #c084fc;
+}
 .continuity-anchor-strip {
   display: flex;
   align-items: center;
