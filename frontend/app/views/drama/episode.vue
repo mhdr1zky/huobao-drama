@@ -524,6 +524,14 @@
               <span class="tag mono">{{ t('episode.sb.segmentStat', { n: sbs.length, dur: totalDuration }) }}</span>
               <span class="tag mono" :title="t('episode.vid.aspectRatio')">{{ dramaAspectRatio }}</span>
               <div class="ml-auto flex gap-1">
+                <button class="btn btn-sm btn-ghost" :disabled="!sbs.length" @click="showAnchorModal = true" title="Jangkar Adegan Terakhir & Jembatan Kontinuitas Episode">
+                  <Anchor :size="12" />
+                  Jangkar Adegan
+                </button>
+                <button class="btn btn-sm btn-ghost" :disabled="!sbs.length" @click="showAudioModal = true" title="Studio Produksi Audio (ElevenLabs TTS & BGM)">
+                  <Volume2 :size="12" />
+                  Produksi Audio
+                </button>
                 <button class="btn btn-sm btn-ghost" @click="openPromptModal('storyboards')">
                   <Sparkles :size="12" />
                   Prompt AI Chat
@@ -665,6 +673,16 @@
                   >
                     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>
                   </button>
+                </div>
+
+                <!-- KARTU JANGKAR KONTINUITAS DI BAWAH SHOT TERAKHIR -->
+                <div v-if="sbs.length" class="continuity-anchor-strip" @click="showAnchorModal = true" role="button" tabindex="0">
+                  <div class="cas-icon">⚓</div>
+                  <div class="cas-info">
+                    <div class="cas-title">Jangkar Adegan Terakhir (Shot #{{ sbs.length }})</div>
+                    <div class="cas-desc">Tersambung ke Episode {{ Number(episodeNumber) + 1 }} · Klik untuk lihat Match-Cut Prompt & State Lock</div>
+                  </div>
+                  <button class="btn btn-xs ml-auto" @click.stop="showAnchorModal = true">Buka Jangkar</button>
                 </div>
                 </div>
               </section>
@@ -1551,6 +1569,21 @@
         :props-list="propItems"
         @close="showPdfExportModal = false"
       />
+
+      <AudioProductionModal
+        :open="showAudioModal"
+        :characters-list="chars"
+        :storyboards="sbs"
+        @close="showAudioModal = false"
+      />
+
+      <EpisodeAnchorModal
+        :open="showAnchorModal"
+        :episode-number="episodeNumber"
+        :storyboards="sbs"
+        :characters-list="chars"
+        @close="showAnchorModal = false"
+      />
     </main>
     </div>
   </div>
@@ -1561,7 +1594,7 @@ import { toast } from 'vue-sonner'
 import { useI18n } from 'vue-i18n'
 import {
   Users, FileText, FolderKanban, Clapperboard, Download, Loader2,
-  Plus, X, ListTodo, CircleHelp, Sparkles, Film, Printer,
+  Plus, X, ListTodo, CircleHelp, Sparkles, Film, Printer, Anchor, Volume2,
 } from 'lucide-vue-next'
 import { api, dramaAPI, episodeAPI, storyboardAPI, characterAPI, sceneAPI, propAPI, taskAPI, mergeAPI, aiConfigAPI, uploadAPI, settingsAPI } from '~/composables/useApi'
 import { startTour, autoTour } from '~/composables/useTour'
@@ -1574,6 +1607,8 @@ import AiChatPromptModal from '~/components/AiChatPromptModal.vue'
 import AssetImportModal from '~/components/AssetImportModal.vue'
 import StoryboardImportModal from '~/components/StoryboardImportModal.vue'
 import StoryboardPdfExportModal from '~/components/StoryboardPdfExportModal.vue'
+import AudioProductionModal from '~/components/AudioProductionModal.vue'
+import EpisodeAnchorModal from '~/components/EpisodeAnchorModal.vue'
 
 definePageMeta({ layout: 'studio' })
 
@@ -1613,6 +1648,8 @@ const showImportModal = ref(false)
 const importModalTarget = ref('all')
 const showStoryboardImportModal = ref(false)
 const showPdfExportModal = ref(false)
+const showAudioModal = ref(false)
+const showAnchorModal = ref(false)
 
 function openPromptModal(type = 'rewrite') {
   promptModalType.value = type
@@ -3811,6 +3848,38 @@ onMounted(() => setTimeout(() => autoTour('episode', EPISODE_TOUR, t), 900))
 </script>
 
 <style scoped>
+.continuity-anchor-strip {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: rgba(245, 158, 11, 0.08);
+  border: 1px dashed rgba(245, 158, 11, 0.4);
+  border-radius: 8px;
+  padding: 10px 14px;
+  margin: 12px 0 6px 0;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+.continuity-anchor-strip:hover {
+  background: rgba(245, 158, 11, 0.15);
+  border-color: #f59e0b;
+}
+.cas-icon {
+  font-size: 18px;
+}
+.cas-info {
+  display: flex;
+  flex-direction: column;
+}
+.cas-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #fbbf24;
+}
+.cas-desc {
+  font-size: 11px;
+  color: #9ca3af;
+}
 .voice-reference-hint {
   margin: 8px 0 0;
   font-size: 11px;
