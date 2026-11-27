@@ -2824,7 +2824,7 @@ function saveRaw() { episodeAPI.update(epId.value, { content: localRaw.value });
 function saveScr() { episodeAPI.update(epId.value, { script_content: localScript.value }); episode.value.script_content = localScript.value }
 function doRewrite() {
   saveRaw()
-  const rewriteMessages: Record<string, string> = {
+  const rewriteMessages = {
     id: 'Silakan baca naskah/novel asli, tulis ulang menjadi naskah drama terformat dalam Bahasa Indonesia, lalu simpan dengan save_script.',
     en: 'Please read the original novel/script, rewrite it into a formatted screenplay in English, and save it with save_script.',
     ja: '原作を読み込み、日本語のフォーマット済み脚本に書き直してsave_scriptで保存してください。',
