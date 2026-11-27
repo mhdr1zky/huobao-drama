@@ -1,0 +1,458 @@
+<template>
+  <Teleport to="body">
+    <div v-if="open" class="overlay prompt-modal-overlay" @click.self="emit('close')">
+      <div class="dialog prompt-dialog" role="dialog" aria-modal="true" aria-label="Prompt AI Chat">
+        <div class="prompt-header">
+          <div class="prompt-title-group">
+            <div class="prompt-icon">
+              <Sparkles :size="20" :stroke-width="1.8" />
+            </div>
+            <div>
+              <h2 class="prompt-title">Prompt Siap Pakai untuk AI Chat Gratisan</h2>
+              <p class="prompt-subtitle">Jalankan di ChatGPT, Claude, Gemini, atau DeepSeek tanpa perlu token API</p>
+            </div>
+          </div>
+          <button type="button" class="btn-icon" @click="emit('close')" aria-label="Tutup">
+            <X :size="18" />
+          </button>
+        </div>
+
+        <div class="prompt-nav">
+          <button
+            v-for="tab in availableTabs"
+            :key="tab.key"
+            type="button"
+            :class="['prompt-tab-btn', { active: currentTab === tab.key }]"
+            @click="currentTab = tab.key"
+          >
+            {{ tab.label }}
+          </button>
+        </div>
+
+        <div class="prompt-instructions">
+          <div class="instruction-step">
+            <span class="step-num">1</span>
+            <span>Salin prompt lengkap di bawah ini</span>
+          </div>
+          <div class="instruction-step">
+            <span class="step-num">2</span>
+            <span>Tempel di ChatGPT / Claude / Gemini / DeepSeek</span>
+          </div>
+          <div class="instruction-step">
+            <span class="step-num">3</span>
+            <span>Salin hasilnya lalu gunakan tombol <strong>Impor</strong> di aplikasi</span>
+          </div>
+        </div>
+
+        <div class="prompt-body">
+          <div class="prompt-preview-wrap">
+            <textarea
+              class="prompt-textarea"
+              readonly
+              :value="fullPromptText"
+              ref="textareaRef"
+            ></textarea>
+          </div>
+        </div>
+
+        <div class="prompt-footer">
+          <div class="footer-meta">
+            <span>Panjang teks sumber: <strong>{{ sourceTextLength }}</strong> karakter</span>
+          </div>
+          <div class="footer-actions">
+            <button type="button" class="btn" @click="emit('close')">Tutup</button>
+            <button type="button" class="btn btn-primary" @click="copyPrompt">
+              <Copy v-if="!copied" :size="15" />
+              <Check v-else :size="15" />
+              {{ copied ? 'Berhasil Disalin!' : 'Salin Prompt Lengkap' }}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </Teleport>
+</template>
+
+<script setup>
+import { ref, computed, watch } from 'vue'
+import { Sparkles, X, Copy, Check } from 'lucide-vue-next'
+import { toast } from 'vue-sonner'
+
+const props = defineProps({
+  open: { type: Boolean, default: false },
+  defaultType: { type: String, default: 'rewrite' }, // 'rewrite' | 'characters' | 'scenes' | 'props' | 'all'
+  rawContent: { type: String, default: '' },
+  scriptContent: { type: String, default: '' },
+})
+
+const emit = defineEmits(['close'])
+
+const currentTab = ref(props.defaultType || 'rewrite')
+const copied = ref(false)
+const textareaRef = ref(null)
+
+watch(() => props.open, (val) => {
+  if (val && props.defaultType) {
+    currentTab.value = props.defaultType
+  }
+  copied.value = false
+})
+
+const availableTabs = [
+  { key: 'rewrite', label: '1. Tulis Ulang Naskah' },
+  { key: 'all', label: 'All-in-One (Semua Aset)' },
+  { key: 'characters', label: 'Karakter Saja' },
+  { key: 'scenes', label: 'Adegan Saja' },
+  { key: 'props', label: 'Properti Kunci' },
+]
+
+const sourceTextLength = computed(() => {
+  if (currentTab.value === 'rewrite') {
+    return (props.rawContent || '').trim().length
+  }
+  return (props.scriptContent || props.rawContent || '').trim().length
+})
+
+const fullPromptText = computed(() => {
+  const raw = (props.rawContent || '').trim() || '[TEMPELKAN TEKS MENTAH DI SINI]'
+  const script = (props.scriptContent || props.rawContent || '').trim() || '[TEMPELKAN NASKAH SKENARIO DI SINI]'
+
+  if (currentTab.value === 'rewrite') {
+    return `[SISTEM]
+Anda adalah penulis skenario (screenwriter) profesional spesialis drama pendek. Tugas Anda adalah mengadaptasi dan menulis ulang teks novel/mentah berikut menjadi naskah drama (screenplay) terformat dalam BAHASA INDONESIA.
+
+[ATURAN PENULISAN SKENARIO]
+1. Format Adegan WAJIB mengikuti struktur ini:
+   ## S编号 | 内景/外景 · Lokasi | Waktu
+   (Contoh: ## S01 | INT · Ruang Tamu Mewah | Malam atau ## S02 | EXT · Taman Kota | Pagi)
+2. Deskripsi Aksi: Ditulis dalam paragraf alami tanpa istilah teknis kamera (jangan tulis 'Close-up', 'Pan', 'Tilt'). Fokus pada tindakan karakter, ekspresi, dan suasana visual.
+3. Dialog Karakter WAJIB mengikuti format:
+   Nama Karakter: (kondisi emosi/ekspresi) Dialog yang diucapkan
+   (Contoh: Rangga: (menatap tajam, menahan amarah) Bukankah sudah kubilang jangan pernah temui dia lagi?!)
+4. Durasi per scene dirancang untuk 30-60 detik.
+5. Pertahankan plot utama dan hubungan antar karakter, tetapi tingkatkan intensitas dramatis, konflik cepat, dan keterikatan emosional khas drama pendek.
+6. Hindari kata-kata vulgar, kekerasan ekstrem, atau istilah sensitif yang memicu sensor.
+7. Seluruh output teks (deskripsi dan dialog) WAJIB menggunakan BAHASA INDONESIA yang natural dan ekspresif.
+
+[OUTPUT]
+Keluarkan LANGSUNG naskah skenario lengkap dari awal sampai akhir tanpa teks pengantar, basa-basi, atau penutup.
+
+[TEKS MENTAH / RAW NOVEL]
+---
+${raw}
+---`
+  }
+
+  if (currentTab.value === 'characters') {
+    return `[SISTEM]
+Anda adalah asisten produksi drama. Analisis naskah skenario drama berikut, lalu ekstrak SEMUA karakter yang muncul atau berbicara dalam episode ini.
+
+[PERSYARATAN FIELD]
+Untuk setiap karakter, isi field berikut dalam BAHASA INDONESIA:
+- name: Nama lengkap karakter (konsisten, tanpa gelar berlebihan).
+- role: Peran karakter (misal: Protagonis, Antagonis, Sahabat, Ibu Kandung, Asisten).
+- appearance: Deskripsi fisik terperinci (perkiraan usia, bentuk wajah, postur tubuh, aura, pembawaan diri yang mencerminkan kepribadian).
+- styling: Gaya busana, riasan wajah, tatanan/warna rambut, dan aksesori khas.
+
+[FORMAT OUTPUT]
+Keluarkan HANYA JSON murni (Strict JSON) tanpa komentar, tanpa markdown tambahan di luar blok \`\`\`json. Format JSON:
+{
+  "characters": [
+    {
+      "name": "Nama Karakter",
+      "role": "Peran",
+      "appearance": "Deskripsi fisik visual mendalam",
+      "styling": "Pakaian, tata rias, dan tatanan rambut"
+    }
+  ]
+}
+
+[NASKAH SKENARIO]
+---
+${script}
+---`
+  }
+
+  if (currentTab.value === 'scenes') {
+    return `[SISTEM]
+Anda adalah penata artistik & asisten produksi visual. Analisis naskah skenario drama berikut, lalu ekstrak SEMUA lokasi/adegan (scenes) yang ada dalam episode ini.
+
+[PERSYARATAN FIELD]
+Untuk setiap adegan, isi field berikut dalam BAHASA INDONESIA:
+- location: Nama lokasi yang jelas dan spesifik (misal: "Kafe Sudut Jalan", "Kamar Tidur Utama", "Lorong Rumah Sakit").
+- time: Waktu/suasana kejadian (misal: "Pagi Cerah", "Malam Hujan", "Senja", "Siang Terik").
+- prompt: Deskripsi visual mendalam untuk AI image generator (tata letak ruang, perabotan, palet warna, tekstur, atmosfer visual, arsitektur).
+- lighting: Tata pencahayaan (misal: "Cahaya lembut matahari sore menembus jendela", "Lampu neon redup dramatis", "Pencahayaan terang ruangan bersih").
+
+[FORMAT OUTPUT]
+Keluarkan HANYA JSON murni (Strict JSON). Format JSON:
+{
+  "scenes": [
+    {
+      "location": "Nama Lokasi",
+      "time": "Waktu",
+      "prompt": "Deskripsi visual lingkungan untuk generator gambar",
+      "lighting": "Tata cahaya dan atmosfer"
+    }
+  ]
+}
+
+[NASKAH SKENARIO]
+---
+${script}
+---`
+  }
+
+  if (currentTab.value === 'props') {
+    return `[SISTEM]
+Anda adalah manajer properti produksi film. Analisis naskah skenario drama berikut, lalu ekstrak HANYA properti kunci (key props).
+
+[KRITERIA SELEKSI PROPERTI - KETAT]
+Sebuah benda HANYA boleh diekstrak jika memenuhi DUA syarat mutlak ini:
+1. Mendorong kelanjutan cerita: Benda tersebut menjadi pusat konflik, barang bukti, surat rahasia, senjata, pusaka keluarga, atau hadiah penentu.
+2. Layak dibuatkan gambar aset tersendiri: Benda tersebut akan disorot kamera (close-up) atau muncul berulang kali.
+* PENTING: Jangan ekstrak barang harian biasa (sendok, gelas, rokok, hp biasa jika sekadar dipegang) dan jangan ekstrak furnitur latar (kursi, meja, pintu). Umumnya hanya ada 0 sampai 3 properti kunci per episode. Jika tidak ada properti penting, kembalikan array kosong.
+
+[PERSYARATAN FIELD]
+- name: Nama properti (misal: "Cincin Zamrud Warisan", "Pisau Lipat Berukir", "Surat Wasiat Bernoda Darah").
+- type: Tipe properti (misal: "Perhiasan", "Senjata", "Dokumen", "Elektronik Khusus").
+- description: Deskripsi fisik visual murni (material/bahan, warna, dimensi/ukuran, detail ornamen, tanda aus atau retakan). JANGAN sebutkan fungsi cerita.
+
+[FORMAT OUTPUT]
+Keluarkan HANYA JSON murni (Strict JSON). Format JSON:
+{
+  "props": [
+    {
+      "name": "Nama Properti",
+      "type": "Tipe",
+      "description": "Deskripsi tampilan fisik benda secara detail"
+    }
+  ]
+}
+
+[NASKAH SKENARIO]
+---
+${script}
+---`
+  }
+
+  // 'all'
+  return `[SISTEM]
+Anda adalah asisten produksi drama AI. Analisis naskah skenario drama berikut, lalu ekstrak seluruh aset produksi: Karakter, Adegan, dan Properti Kunci sekaligus dalam SATU output JSON terstruktur.
+
+[PANDUAN EKSTRAKSI]
+1. Karakter (characters): Ekstrak semua tokoh yang berdialog atau bertindak nyata (name, role, appearance, styling).
+2. Adegan (scenes): Ekstrak seluruh lokasi latar peristiwa (location, time, prompt visual ruangan/alam, lighting pencahayaan).
+3. Properti Kunci (props): Ekstrak hanya benda penting pemicu cerita (0-3 benda) dengan kriteria ketat (name, type, description fisik). Jika tidak ada, biarkan array props kosong [].
+4. Seluruh isi deskripsi ditulis dalam BAHASA INDONESIA.
+
+[FORMAT OUTPUT]
+Keluarkan HANYA JSON murni (Strict JSON) tanpa teks pendahuluan atau penutup:
+{
+  "characters": [
+    {
+      "name": "Nama Tokoh",
+      "role": "Peran",
+      "appearance": "Deskripsi fisik visual",
+      "styling": "Pakaian, tata rias, rambut"
+    }
+  ],
+  "scenes": [
+    {
+      "location": "Nama Tempat",
+      "time": "Waktu",
+      "prompt": "Deskripsi visual ruang dan suasana",
+      "lighting": "Tata cahaya"
+    }
+  ],
+  "props": [
+    {
+      "name": "Nama Benda",
+      "type": "Tipe",
+      "description": "Deskripsi fisik benda"
+    }
+  ]
+}
+
+[NASKAH SKENARIO]
+---
+${script}
+---`
+})
+
+async function copyPrompt() {
+  try {
+    await navigator.clipboard.writeText(fullPromptText.value)
+    copied.value = true
+    toast.success('Prompt berhasil disalin ke clipboard! Siap ditempel di AI Chat.')
+    setTimeout(() => { copied.value = false }, 2500)
+  } catch {
+    if (textareaRef.value) {
+      textareaRef.value.select()
+      document.execCommand('copy')
+      copied.value = true
+      toast.success('Prompt berhasil disalin!')
+      setTimeout(() => { copied.value = false }, 2500)
+    } else {
+      toast.error('Gagal menyalin, silakan blok dan salin manual.')
+    }
+  }
+}
+</script>
+
+<style scoped>
+.prompt-modal-overlay {
+  z-index: 9999;
+  background: rgba(0, 0, 0, 0.7);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: fixed;
+  inset: 0;
+  backdrop-filter: blur(4px);
+}
+.prompt-dialog {
+  width: 760px;
+  max-width: calc(100vw - 32px);
+  max-height: calc(100vh - 48px);
+  background: var(--bg-1, #1e1e24);
+  border: 1px solid var(--border-color, #2e2e38);
+  border-radius: 12px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.4);
+}
+.prompt-header {
+  padding: 16px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--border-color, #2e2e38);
+}
+.prompt-title-group {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.prompt-icon {
+  width: 38px;
+  height: 38px;
+  border-radius: 8px;
+  background: var(--accent-bg, rgba(99, 102, 241, 0.15));
+  color: var(--accent, #6366f1);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.prompt-title {
+  font-size: 15px;
+  font-weight: 700;
+  margin: 0;
+  color: var(--text-0, #fff);
+}
+.prompt-subtitle {
+  font-size: 12px;
+  color: var(--text-2, #999);
+  margin: 2px 0 0;
+}
+.prompt-nav {
+  display: flex;
+  gap: 6px;
+  padding: 10px 20px;
+  background: var(--bg-0, #141418);
+  border-bottom: 1px solid var(--border-color, #2e2e38);
+  overflow-x: auto;
+}
+.prompt-tab-btn {
+  padding: 6px 14px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-2, #888);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.2s;
+}
+.prompt-tab-btn:hover {
+  color: var(--text-0, #fff);
+  background: var(--bg-2, #25252d);
+}
+.prompt-tab-btn.active {
+  color: var(--accent, #6366f1);
+  background: var(--accent-bg, rgba(99, 102, 241, 0.15));
+  border-color: var(--accent, #6366f1);
+}
+.prompt-instructions {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  padding: 12px 20px;
+  background: rgba(255, 255, 255, 0.02);
+  border-bottom: 1px solid var(--border-color, #2e2e38);
+}
+.instruction-step {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--text-2, #aaa);
+}
+.step-num {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--bg-3, #333);
+  color: var(--text-0, #fff);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+.prompt-body {
+  padding: 16px 20px;
+  flex: 1;
+  min-height: 240px;
+  max-height: 400px;
+  display: flex;
+  flex-direction: column;
+}
+.prompt-preview-wrap {
+  flex: 1;
+  display: flex;
+}
+.prompt-textarea {
+  width: 100%;
+  height: 100%;
+  min-height: 240px;
+  resize: none;
+  background: var(--bg-0, #121216);
+  border: 1px solid var(--border-color, #2a2a34);
+  border-radius: 8px;
+  padding: 12px;
+  color: var(--text-1, #ddd);
+  font-family: monospace;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.prompt-footer {
+  padding: 12px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-top: 1px solid var(--border-color, #2e2e38);
+  background: var(--bg-0, #141418);
+}
+.footer-meta {
+  font-size: 12px;
+  color: var(--text-2, #888);
+}
+.footer-actions {
+  display: flex;
+  gap: 10px;
+}
+</style>

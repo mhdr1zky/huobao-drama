@@ -278,7 +278,7 @@ Keluarkan HANYA JSON murni (Strict JSON) tanpa teks pendahuluan atau penutup:
 - **Test verifikasi**:
   - Unit test pengujian endpoint `import-assets`: memverifikasi format valid, handling deduplikasi (karakter/scene yang sama di-merge), serta penanganan data kosong atau parsial.
 
-### Langkah 4 — Komponen Modal UI: Salin Prompt AI Chat & Impor JSON
+### Langkah 4 — Komponen Modal UI: Salin Prompt AI Chat & Impor JSON ✅ Selesai
 - **Perubahan**:
   - Buat komponen `frontend/app/components/AiChatPromptModal.vue`:
     - Menampilkan pilihan tipe prompt (AI Rewrite, Karakter, Adegan, Properti, atau All-in-One).
