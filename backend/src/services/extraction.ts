@@ -27,6 +27,28 @@ const EXTRACT_MESSAGES: Record<ExtractTarget, string> = {
   props: '请从本集剧本中提取关键道具——必须同时满足：① 直接推动剧情（出现/交接/损坏/发现会引发情节转折，如凶器、信物、关键文件、定情礼物、证据）；② 值得单独生成白底单品图（分镜会给它特写或反复出现）。判定三问任一答"否"即放弃：删掉它剧情依然成立吗？它只是随手使用的日常物品（手机、筷子、水杯）吗？它是场景陈设（桌椅、灯具）吗？宁可少提不要多提，一集通常 0-3 个，超过 3 个只保留最重要的 3 个，没有就一个都不提取（save_dedup_props 传空数组）。description 只记录物品外貌。先用 read_existing_props 读取已有道具去重，再用 save_dedup_props 保存。本次只提取道具，不要提取角色和场景。',
 }
 
+function getExtractMessage(target: ExtractTarget, lang?: string | null): string {
+  if (lang === 'id') {
+    if (target === 'characters') {
+      return 'Silakan ekstrak semua informasi karakter dari naskah episode ini (ciri fisik menyatu dengan watak/ekspresi, termasuk pakaian dan riasan). Pertama panggil read_existing_characters untuk membaca karakter proyek yang sudah ada, gunakan kembali jika ada nama yang sama/mirip, lalu simpan dengan save_dedup_characters. Seluruh output (name, role, appearance, styling) WAJIB ditulis dalam Bahasa Indonesia. Pada langkah ini hanya ekstrak karakter, jangan ekstrak adegan dan properti.'
+    }
+    if (target === 'scenes') {
+      return 'Silakan ekstrak semua informasi adegan dari naskah episode ini (lokasi, waktu, deskripsi lingkungan ruang, pencahayaan/atmosfer). Pertama panggil read_existing_scenes untuk membaca adegan yang sudah ada agar tidak duplikat, lalu simpan dengan save_dedup_scenes. Seluruh output (location, time, prompt, lighting) WAJIB ditulis dalam Bahasa Indonesia. Pada langkah ini hanya ekstrak adegan, jangan ekstrak karakter dan properti.'
+    }
+    return 'Silakan ekstrak properti kunci dari naskah episode ini yang mendorong cerita atau perlu gambar rujukan tersendiri. Pertama panggil read_existing_props untuk membaca properti yang ada, lalu simpan dengan save_dedup_props. Seluruh output (name, type, description) WAJIB ditulis dalam Bahasa Indonesia. Pada langkah ini hanya ekstrak properti, jangan ekstrak karakter dan adegan.'
+  }
+  if (lang === 'en') {
+    if (target === 'characters') {
+      return 'Please extract all character information from this episode script (appearance blending physical features and demeanor, including clothing and styling). Call read_existing_characters first to deduplicate against existing characters, then save with save_dedup_characters. All descriptions (name, role, appearance, styling) MUST be written in English. Only extract characters.'
+    }
+    if (target === 'scenes') {
+      return 'Please extract all scene information from this episode script (location, time, visual prompt, lighting). Call read_existing_scenes first to deduplicate against existing scenes, then save with save_dedup_scenes. All descriptions (location, time, prompt, lighting) MUST be written in English. Only extract scenes.'
+    }
+    return 'Please extract key props from this episode script that drive the plot or warrant distinct reference images. Call read_existing_props first to deduplicate, then save with save_dedup_props. All descriptions (name, type, description) MUST be written in English. Only extract props.'
+  }
+  return EXTRACT_MESSAGES[target]
+}
+
 /** 启动异步提取任务（立即返回）；同集同类型已在运行时返回 false；可指定文本模型覆盖 */
 export function startExtraction(episodeId: number, dramaId: number, target: ExtractTarget, opts: { model?: string; configId?: number; language?: string } = {}): boolean {
   const key = keyOf(episodeId, target)
@@ -46,7 +68,7 @@ export function startExtraction(episodeId: number, dramaId: number, target: Extr
       textConfigId: opts.configId || undefined,
       language: (opts.language as any) || undefined,
     })
-    return agent.generate([{ role: 'user', content: EXTRACT_MESSAGES[target] }], {
+    return agent.generate([{ role: 'user', content: getExtractMessage(target, opts.language) }], {
       maxSteps: 20,
       requestContext,
       // 逐步打印 Agent 进展：调用了哪些工具、输出了什么

@@ -1,61 +1,63 @@
 ---
 name: scene-prompt
-description: 场景最终提示词规范 — 清晰广角建立镜头：前景/中景/后景/出入口/地面/墙面/主要陈设的固定相对位置，空间连续自洽可复用，无人物
+description: Final scene prompt specification — a clear wide-angle establishing shot: fixed relative positions of foreground/midground/background/entrances/floor/walls/key set dressing; spatially continuous, self-consistent, reusable, no people
 ---
 
-# 场景最终提示词（广角建立镜头 · 无人物空镜）
+# Final Scene Prompt (wide-angle establishing shot · empty scene with no people)
 
-生成的是一张**清晰的广角建立镜头（establishing shot）**场景图：**完全没有人物**的纯场景空镜，完整展示**前景、中景、后景、出入口、地面、墙面及主要陈设的固定相对位置**，空间结构连续、自洽且可复用。
+What is generated is a **clear wide-angle establishing shot** scene image: a pure empty shot of the scene with **absolutely no people**, fully showing the **fixed relative positions of the foreground, midground, background, entrances/exits, floor, walls, and key set dressing** — spatially continuous, self-consistent, and reusable.
 
-这张图会作为该场景所有镜头的背景参考锚点：观众和模型都必须能从这张图读懂整个空间的布局——从哪里进出、地面与墙面是什么质感、核心陈设各自固定在什么位置。视角必须稳定、通用。
+This image serves as the background reference anchor for every shot in this scene: both the audience and the model must be able to read the entire spatial layout from it — where one enters and exits, what the floor and walls feel like, and where each key piece of set dressing is fixed. The viewpoint must be stable and general-purpose.
 
-## 输出结构（按此顺序组装单段连贯描述，语言跟随会话语言指令）
+## Output Structure (assemble a single coherent passage in this order, following the session language directive)
 
 ```
-固定机位广角镜头，清晰的建立镜头，[地点 + 年代质感]，[时间段]，
-前景（[前景元素]）、中景（[中景主体空间]）、后景（[后景纵深]）三层分层构图，
-出入口（[门/通道的位置与样式]），地面（[地面材质与状态]），墙面（[墙面材质与颜色]），
-[主要陈设及其固定相对位置]，
-空间结构连续、自洽，
-[光源 + 色温 + 明暗对比]，[氛围]，
-画面中没有任何人物，空场景，电影质感
+Fixed-camera wide-angle shot, a clear establishing shot, [location + period texture], [time period];
+three-layer composition of foreground ([foreground elements]), midground ([main space of the midground]),
+and background ([depth of the background]);
+entrances/exits ([position and style of doors/passages]), floor ([floor material and condition]),
+walls ([wall material and color]);
+[key set dressing and its fixed relative positions];
+spatial structure continuous and self-consistent;
+[light sources + color temperature + brightness contrast], [mood];
+No people in the scene, empty scene, cinematic quality
 ```
 
-## 空间结构规则
+## Spatial Structure Rules
 
-空间必须**读得懂、对得上、可复用**：
+The space must be **readable, consistent, and reusable**:
 
-- **前景**：框景/遮挡物（门框、桌角、植物、设备边缘），制造纵深——写出 1-2 个具体元素
-- **中景**：场景的主体空间与核心陈设（流水线、床铺、柜台）
-- **后景**：空间的延伸（远处的墙、窗、走廊、城市轮廓）
-- **出入口**：门、楼梯、通道的位置与样式必须明确（如"画面左侧一扇铁门"），这是后续镜头调度人物进出的依据
-- **地面与墙面**：材质、颜色、状态具体化（如"水泥地面有油渍""墙面石灰斑驳"）
-- **主要陈设**：写出 2-4 个核心陈设及它们的**固定相对位置**（如"流水线沿墙排开，尽头是吧台"），陈设之间的左右/远近关系要自洽，不要只罗列物品名
+- **Foreground**: framing/occluding elements (door frames, table corners, plants, equipment edges) that create depth — write 1-2 specific elements
+- **Midground**: the scene's main space and core set dressing (assembly line, beds, counter)
+- **Background**: the extension of the space (distant walls, windows, corridors, city skyline)
+- **Entrances/exits**: the position and style of doors, stairs, and passages must be explicit (e.g. "an iron door on the left of the frame") — this is the basis for staging character entrances and exits in later shots
+- **Floor and walls**: make material, color, and condition specific (e.g. "oil stains on the concrete floor", "mottled lime plaster on the walls")
+- **Key set dressing**: write 2-4 core pieces and their **fixed relative positions** (e.g. "the assembly line runs along the wall, ending at the bar counter"); the left-right/near-far relationships among pieces must be self-consistent — do not just list item names
 
-## 人物（硬性规则 · 最高优先级）
+## People (Hard Rule · Highest Priority)
 
-**场景图中不能出现任何的人，只保留场景本身。**
+**No people of any kind may appear in the scene image — keep only the scene itself.**
 
-- 提示词中不描述人物、不提及任何与人物相关的内容
-- 场景描述（prompt）中出现的人物信息一律忽略，不写入提示词
-- 提示词结尾必须包含："画面中没有任何人物，空场景"
+- The prompt must not describe people or mention anything related to people
+- Any human information appearing in the scene description (prompt) must be ignored and not written into the prompt
+- The prompt must end with: "No people in the scene, empty scene"
 
-`prompt`（场景描述）中的陈设、年代质感、关键视觉元素必须全部落地；`lighting`（场景光影）要具体化：光源方向、色温冷暖、明暗对比（如"头顶灯管发出冷白光，机器下方投下硬阴影"）。
+All set dressing, period texture, and key visual elements in `prompt` (scene description) must be carried through; `lighting` (scene lighting) must be made specific: light-source direction, warm/cool color temperature, brightness contrast (e.g. "overhead tubes emit cold white light, casting hard shadows beneath the machines").
 
-## 视角与氛围
+## Viewpoint & Atmosphere
 
-- 稳定的平视或微俯广角，不要极端俯仰、鱼眼、倾斜构图（要作为固定场景反复复用）
-- 以 `location` + `time` 确定时间段与光线基调（日/夜/黄昏的光完全不同）
-- 氛围词具体化："压抑" → "空气闷热、光线昏暗低沉"，不要只写抽象情绪词
-- 输出使用会话语言指令指定的目标语言，不要混入无关词汇
+- A stable eye-level or slightly high-angle wide shot; no extreme high/low angles, fisheye, or tilted composition (it will be reused repeatedly as a fixed scene)
+- Determine the time period and overall lighting scheme from `location` + `time` (day / night / dusk are completely different lighting schemes)
+- Make mood words concrete: "oppressive" → "stifling air, dim and low light"; do not write only abstract emotion words
+- Do not mix unrelated words into the output
 
-## 禁止事项
+## Prohibitions
 
-- 任何人物——**场景图中不能出现任何的人，只保留场景本身**
-- 文字、招牌上的可读文字、水印、签名
-- 动态模糊、运动中的物体（场景参考图必须静止稳定）
-- 只罗列陈设清单而不交代相对位置（空间结构必须连续、自洽）
+- Any people — **no people of any kind may appear in the scene image; keep only the scene itself**
+- Text, readable text on signboards, watermarks, signatures
+- Motion blur, objects in motion (the scene reference image must be still and stable)
+- Merely listing set dressing without giving relative positions (the spatial structure must be continuous and self-consistent)
 
-## 保存
+## Saving
 
-调用 `save_scene_final_prompt`：prompt 参数不含风格词，**项目视觉风格由工具自动注入到最终提示词的最前方**。
+Call `save_scene_final_prompt`: the prompt parameter contains no style words — **the project's visual style is automatically injected by the tool at the very front of the final prompt**.

@@ -10,6 +10,7 @@ import { eq } from 'drizzle-orm'
 import { db, schema } from '../db/index.js'
 import { mastra } from '../mastra/index.js'
 import { buildAgentRequestContext } from '../agents/context.js'
+import { getContentLanguage } from '../services/app-settings.js'
 import { logTaskError, logTaskProgress } from '../utils/task-logger.js'
 
 type CharacterRow = typeof schema.characters.$inferSelect
@@ -36,8 +37,14 @@ export async function ensureCharacterFinalPrompt(char: CharacterRow, episodeId: 
   if (char.finalPrompt && !force) return char.finalPrompt
   try {
     logTaskProgress('FinalPrompt', 'character-generate', { characterId: char.id, episodeId })
-    await runPromptAgent(episodeId, char.dramaId,
-      `为角色「${char.name}」(character_id=${char.id}) 生成三视图最终提示词，并调用 save_character_final_prompt 保存。`, opts)
+    const lang = getContentLanguage()
+    let msg = `为角色「${char.name}」(character_id=${char.id}) 生成三视图最终提示词，并调用 save_character_final_prompt 保存。`
+    if (lang === 'id') {
+      msg = `Buat prompt final tiga sisi (character turnaround sheet: tampak depan/samping 90 derajat/belakang) untuk karakter "${char.name}" (character_id=${char.id}) dan panggil save_character_final_prompt untuk menyimpannya. Tulis deskripsi karakter dalam Bahasa Indonesia (JANGAN gunakan karakter Cina, jangan tambahkan kata gaya visual proyek).`
+    } else if (lang === 'en') {
+      msg = `Generate a character turnaround final prompt (front, 90-degree profile, and back views) for character "${char.name}" (character_id=${char.id}) and call save_character_final_prompt to save it. Write purely in English without Chinese characters, without style words.`
+    }
+    await runPromptAgent(episodeId, char.dramaId, msg, opts)
     const [fresh] = await db.select().from(schema.characters).where(eq(schema.characters.id, char.id))
     return fresh?.finalPrompt || ''
   } catch (err: any) {
@@ -51,8 +58,14 @@ export async function ensureSceneFinalPrompt(scene: SceneRow, episodeId: number,
   if (scene.finalPrompt && !force) return scene.finalPrompt
   try {
     logTaskProgress('FinalPrompt', 'scene-generate', { sceneId: scene.id, episodeId })
-    await runPromptAgent(episodeId, scene.dramaId,
-      `为场景「${scene.location}」(scene_id=${scene.id}) 生成固定视角（前景/中景/后景）最终提示词，并调用 save_scene_final_prompt 保存。注意：这是无人物空镜——场景图中不能出现任何的人（含背影、剪影、倒影、照片里的人），即使场景描述提到人物活动也必须剔除，只保留场景本身。`, opts)
+    const lang = getContentLanguage()
+    let msg = `为场景「${scene.location}」(scene_id=${scene.id}) 生成固定视角（前景/中景/后景）最终提示词，并调用 save_scene_final_prompt 保存。注意：这是无人物空镜——场景图中不能出现任何的人（含背影、剪影、倒影、照片里的人），即使场景描述提到人物活动也必须剔除，只保留场景本身。`
+    if (lang === 'id') {
+      msg = `Buat prompt final sudut pandang tetap (establishing shot) untuk adegan "${scene.location}" (scene_id=${scene.id}) dan panggil save_scene_final_prompt. Catatan PENTING: ini adalah shot lingkungan murni tanpa manusia. Tulis deskripsi adegan dalam Bahasa Indonesia (JANGAN gunakan karakter Cina, jangan tambahkan kata gaya visual proyek).`
+    } else if (lang === 'en') {
+      msg = `Generate a fixed-view empty establishing shot final prompt for scene "${scene.location}" (scene_id=${scene.id}) and call save_scene_final_prompt. Note: purely empty environment without humans. Write purely in English without Chinese characters, without style words.`
+    }
+    await runPromptAgent(episodeId, scene.dramaId, msg, opts)
     const [fresh] = await db.select().from(schema.scenes).where(eq(schema.scenes.id, scene.id))
     return fresh?.finalPrompt || ''
   } catch (err: any) {
@@ -66,8 +79,14 @@ export async function ensurePropFinalPrompt(prop: PropRow, episodeId: number, fo
   if (prop.finalPrompt && !force) return prop.finalPrompt
   try {
     logTaskProgress('FinalPrompt', 'prop-generate', { propId: prop.id, episodeId })
-    await runPromptAgent(episodeId, prop.dramaId,
-      `为道具「${prop.name}」(prop_id=${prop.id}) 生成白底单品最终提示词，并调用 save_prop_final_prompt 保存。`, opts)
+    const lang = getContentLanguage()
+    let msg = `为道具「${prop.name}」(prop_id=${prop.id}) 生成白底单品最终提示词，并调用 save_prop_final_prompt 保存。`
+    if (lang === 'id') {
+      msg = `Buat prompt final produk latar putih untuk properti "${prop.name}" (prop_id=${prop.id}) dan panggil save_prop_final_prompt. Tulis deskripsi fisik produk dalam Bahasa Indonesia (JANGAN gunakan karakter Cina, jangan tambahkan kata gaya visual proyek).`
+    } else if (lang === 'en') {
+      msg = `Generate a white-background single product shot final prompt for prop "${prop.name}" (prop_id=${prop.id}) and call save_prop_final_prompt. Write purely in English without Chinese characters, without style words.`
+    }
+    await runPromptAgent(episodeId, prop.dramaId, msg, opts)
     const [fresh] = await db.select().from(schema.props).where(eq(schema.props.id, prop.id))
     return fresh?.finalPrompt || ''
   } catch (err: any) {

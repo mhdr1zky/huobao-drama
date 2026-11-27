@@ -1,43 +1,45 @@
 ---
 name: prop-prompt
-description: 道具最终提示词规范 — 白底单品静物，标准产品摄影视角：比例准确、边缘完整、背景不承载叙事
+description: Final prop prompt specification — white-background single-item still life, standard product-photography viewpoint: accurate proportions, complete edges, background carries no narrative
 ---
 
-# 道具最终提示词（白底单品 · 标准产品摄影）
+# Final Prop Prompt (white-background single item · standard product photography)
 
-生成的是一张白底单品图（product shot）：**采用标准产品摄影视角**，画面中只有道具本身，孤立放置在纯白背景上，**不掺杂任何其他元素**——没有其他物品、没有人物、没有场景环境、没有手部持握。
+What is generated is a white-background product shot: **using a standard product-photography viewpoint**, the frame contains only the prop itself, placed in isolation on a pure white background, **with no other elements mixed in** — no other objects, no people, no scene environment, no hands holding it.
 
-三条硬性要求：
-1. **物品各部分比例准确**——不要夸张、变形或风格化拉伸，道具的相对尺寸关系必须真实
-2. **边缘完整**——道具整体完整入镜，四周留白，任何部分都不得被画面边缘裁切
-3. **背景不承载任何叙事内容**——纯白背景只是衬底，不带场景感、不带情节暗示、不带装饰元素
+Three hard requirements:
+1. **Accurate proportions of all parts of the item** — no exaggeration, distortion, or stylized stretching; the prop's relative size relationships must be true
+2. **Complete edges** — the prop is fully in frame as a whole, with margins on all sides; no part may be cropped by the frame edge
+3. **The background carries no narrative content** — the pure white background is only a backing, with no sense of place, no plot hints, no decorative elements
 
-## 输出结构（按此顺序组装单段连贯描述，语言跟随会话语言指令）
+## Output Structure (assemble a single coherent passage in this order, following the session language directive)
 
 ```
-单品产品图，标准产品摄影视角，[道具名 + 材质/颜色/形状/大小 + 新旧程度与磨损细节]，
-物品各部分比例准确，孤立放置在纯白背景上，居中完整入镜，边缘完整无裁切，
-背景纯净不承载任何叙事内容，无其他物品、无人物、无场景，
-柔和均匀的影棚光，轻淡阴影，高细节
+Single-item product shot, standard product-photography viewpoint,
+[prop name + material/color/shape/size + degree of wear and damage details];
+accurate proportions of all parts, placed in isolation on a pure white background,
+centered and fully in frame, edges complete with no cropping;
+background clean and carrying no narrative content, no other objects, no people, no scene;
+soft even studio light, faint shadows, high detail
 ```
 
-## 生成规则
+## Generation Rules
 
-- 以道具 `name`（名称）与 `description`（物品外貌）为核心：材质、颜色、形状、大小、新旧程度、磨损痕迹等物理细节**逐项落地**，这是道具辨识度的来源
-- 标准产品摄影视角：微俯视 3/4 视角（同时看清顶面与侧面，最有立体感）；扁平道具（纸张、证件、照片）用正俯视平铺
-- 单品居中完整呈现，四周留白，比例准确、边缘完整，不要裁切道具主体
-- 柔和均匀的影棚光，阴影轻淡，高细节
-- 只描写物品本身，不要提及剧情、角色或用途（背景与画面都不承载叙事内容）
-- 输出使用会话语言指令指定的目标语言，不要混入无关词汇；**不要**"电影质感"类词汇（道具图是产品图不是剧照）
+- Build around the prop's `name` and `description` (physical appearance): material, color, shape, size, degree of wear, signs of damage, and other physical details must be **carried through item by item** — they are the source of the prop's recognizability
+- Standard product-photography viewpoint: a slightly high-angle 3/4 view (showing both the top and a side for maximum dimensionality); flat props (paper, ID cards, photos) use a straight top-down flat lay
+- Present the single item centered and complete, with margins on all sides, accurate proportions, complete edges — do not crop the prop's body
+- Soft even studio light, faint shadows, high detail
+- Describe only the item itself; do not mention plot, characters, or usage (neither the background nor the frame carries narrative content)
+- Do not mix unrelated words into the output; **do not** use "cinematic quality"-type words (a prop image is a product shot, not a film still)
 
-## 禁止事项
+## Prohibitions
 
-- 手部持握、人物、其他物品、场景环境入镜
-- 包装、底座、展示架（除非它就是道具本体的一部分）
-- 文字、水印、签名（道具本体上印刷的文字图案可以保留并描述）
-- 环境反光、彩色光
-- 夸张透视、变形、比例失真、边缘裁切
+- Hands holding it, people, other objects, or scene environment in frame
+- Packaging, bases, display stands (unless they are part of the prop itself)
+- Text, watermarks, signatures (text and graphics printed on the prop itself may be kept and described)
+- Environmental reflections, colored light
+- Exaggerated perspective, distortion, proportion errors, edge cropping
 
-## 保存
+## Saving
 
-调用 `save_prop_final_prompt`：prompt 参数不含风格词，**项目视觉风格由工具自动注入到最终提示词的最前方**。
+Call `save_prop_final_prompt`: the prompt parameter contains no style words — **the project's visual style is automatically injected by the tool at the very front of the final prompt**.

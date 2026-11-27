@@ -344,7 +344,41 @@
       "desc": "Gaya visual yang dipilih saat pembuatan proyek. Fragmen prompt bahasa Inggrisnya disisipkan ke dalam pembuatan gambar karakter dan adegan. Gaya yang dinonaktifkan disembunyikan dari opsi pembuatan.",
       "allTitle": "Semua Gaya",
       "count": "{active} aktif · {total} total",
-      "empty": "Tidak ada preset gaya"
+      "empty": "Tidak ada preset gaya",
+      "items": {
+        "3d": {
+          "name": "3D Animasi / Manhua",
+          "description": "Render 3D sekelas game engine, karakter semi-realistis, visual modern drama 3D"
+        },
+        "anime": {
+          "name": "Anime Cel-Shading",
+          "description": "Gaya animasi anime Jepang cel-shading dengan garis bersih"
+        },
+        "ghibli": {
+          "name": "Lukisan Tangan Ghibli",
+          "description": "Gaya lukisan tangan cat air hangat dan menenangkan ala Studio Ghibli"
+        },
+        "watercolor": {
+          "name": "Buku Bergambar Cat Air",
+          "description": "Tekstur ilustrasi cat air lembut dengan warna transparan artistik"
+        },
+        "comic": {
+          "name": "Komik Grafis Barat",
+          "description": "Gaya novel grafis Barat dengan garis tinta tebal dan nada halftone"
+        },
+        "guofeng": {
+          "name": "Tradisional Oriental 2.5D",
+          "description": "Gaya animasi oriental xianxia, semi-realistis 2.5D elegan"
+        },
+        "webtoon": {
+          "name": "Webtoon Korea",
+          "description": "Pewarnaan digital gradasi halus modern khas manhwa / webtoon Korea"
+        },
+        "noir": {
+          "name": "Manga Hitam Putih (Noir)",
+          "description": "Ilustrasi tinta hitam-putih kontras tinggi dramatis khas manga klasik"
+        }
+      }
     },
     "storage": {
       "title": "Lokasi Penyimpanan",

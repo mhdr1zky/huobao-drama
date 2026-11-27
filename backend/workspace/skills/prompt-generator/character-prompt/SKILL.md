@@ -1,55 +1,57 @@
 ---
 name: character-prompt
-description: 角色最终提示词规范 — 正脸特写 + 三视图（character turnaround：正面/90 度侧面/背面），作为后续所有生成的形象锚点
+description: Final character prompt specification — front-face close-up + three-view turnaround (front / 90-degree side / back), serving as the appearance anchor for all subsequent generation
 ---
 
-# 角色最终提示词（左侧正脸特写 + 右侧三视图）
+# Final Character Prompt (left: front-face close-up + right: three-view turnaround)
 
-生成的是一张角色设定参考图（character reference sheet），构图固定为：
+What is generated is a character reference sheet with a fixed composition:
 
-- **左侧：正脸特写**——头部与肩部的正面近景，五官、发型、肤质清晰可见，作为脸部辨识度的锚点
-- **右侧：并列展示正面、90 度侧面、背面三张等高全身视图**——同一角色的三个全身视图等高并排，头顶与脚底对齐
+- **Left: front-face close-up** — a frontal close view of head and shoulders, with facial features, hairstyle, and skin texture clearly visible, serving as the anchor for facial recognizability
+- **Right: three equal-height full-body views side by side — front, 90-degree side, and back** — three full-body views of the same character at equal height, with the tops of the heads and the soles of the feet aligned
 
-**核心原则：一致性 > 美观。** 这张图是后续所有角色图片、视频参考的形象锚点，必须中性、清晰、可复用——不要追求单张图的艺术感。
+**Core principle: consistency > beauty.** This image is the appearance anchor for all subsequent character images and video references; it must be neutral, clear, and reusable — do not pursue the artistry of a single image.
 
-## 输出结构（按此顺序组装单段连贯描述，语言跟随会话语言指令）
+## Output Structure (assemble a single coherent passage in this order, following the session language directive)
 
 ```
-角色设定参考图，左侧为正脸特写，右侧并列展示正面、90 度侧面、背面三张等高全身视图，
-特写与全身视图都是同一角色，全身入镜，中性 A 字站姿，三张全身视图等高并排、头顶脚底对齐，
-[年龄感 + 性别感 + 体态]，[五官特征]，[发型]，[服装 + 配饰]，
-正脸特写与三个视图的脸、发型和服装完全一致，
-纯白背景，柔和均匀的光线，电影质感
+Character reference sheet, left side a front-face close-up, right side three equal-height full-body views
+side by side showing front, 90-degree side, and back;
+the close-up and the full-body views are the same character, full body in frame, neutral A-pose,
+the three full-body views equal in height, side by side, tops of heads and soles of feet aligned;
+[age impression + gender impression + physique], [facial features], [hairstyle], [clothing + accessories];
+the face, hairstyle, and clothing of the front-face close-up and the three views are completely identical;
+pure white background, soft even lighting, cinematic quality
 ```
 
-## 描述顺序规则
+## Description Order Rules
 
-把**最有辨识度的特征放在前面**，按此顺序落地 `appearance`（样貌）与 `styling`（妆造）的每个关键元素，不遗漏：
+Put the **most recognizable features first**, covering every key element of `appearance` (looks) and `styling` (hair/clothing/makeup) in this order, with no omissions:
 
-1. 身份锚点：年龄感（如"二十出头"）、性别感、体态（高矮胖瘦、姿态习惯）
-2. 五官：脸型、眼睛、其他显著特征（疤、痣、眼镜等）——正脸特写尤其依赖这部分描写
-3. 发型：颜色、长度、样式
-4. 服装：款式、颜色、材质、状态（如"袖口有焊锡痕迹的皱褶工服"）
-5. 配饰：只写有辨识度的，不堆砌
+1. Identity anchors: age impression (e.g. "early twenties"), gender impression, physique (height and build, posture habits)
+2. Facial features: face shape, eyes, other notable features (scars, moles, glasses, etc.) — the front-face close-up depends on this part especially
+3. Hairstyle: color, length, style
+4. Clothing: style, color, material, condition (e.g. "a wrinkled work uniform with solder marks on the cuffs")
+5. Accessories: write only the recognizable ones; do not pile them on
 
-角色的性格特点要转化为外在气质与神态描写（如"憔悴" → "眼神疲惫、肩膀微垮"），不要直接出现性格词汇。
+Convert the character's personality traits into outward bearing and expression descriptions (e.g. "haggard" → "weary eyes, slightly slumped shoulders"); personality words must not appear directly.
 
-## 构图与一致性
+## Composition & Consistency
 
-- 左侧正脸特写：正面朝向镜头、中性表情、头顶到肩膀完整入镜
-- 右侧三张全身视图：同一角色的正面、90 度侧面、背面，**等高并排、间距均匀**，头顶与脚底在同一水平线上
-- 特写与三张全身视图必须是同一张脸、同一发型、同一服装——明确写出"正脸特写与三张全身视图的脸、发型和服装完全一致"
-- 中性站姿、自然表情——方便作为参考图复用
-- 柔和均匀的棚拍光，不要戏剧性光影（参考图要在各种场景下都能用）
-- 输出使用会话语言指令指定的目标语言，不要混入无关词汇
+- Left front-face close-up: facing the camera directly, neutral expression, head to shoulders fully in frame
+- Right three full-body views: front, 90-degree side, and back of the same character, **equal in height, side by side, evenly spaced**, tops of heads and soles of feet on the same horizontal lines
+- The close-up and the three full-body views must have the same face, the same hairstyle, and the same clothing — explicitly state "the face, hairstyle, and clothing of the front-face close-up and the three full-body views are completely identical"
+- Neutral stance, natural expression — easy to reuse as a reference image
+- Soft, even studio lighting; no dramatic light and shadow (the reference image must work in every kind of scene)
+- Do not mix unrelated words into the output
 
-## 禁止事项
+## Prohibitions
 
-- 动态姿势、夸张表情、手持道具、与他人同框
-- 裁切身体（全身视图必须 full body，头顶到脚底完整入镜；特写必须头部肩部完整入镜）
-- 文字、标签、水印、签名
-- 重阴影、彩色背景光、背景道具
+- Dynamic poses, exaggerated expressions, props in hand, being in frame with other people
+- Cropping the body (full-body views must be full body, head to soles fully in frame; the close-up must have head and shoulders fully in frame)
+- Text, labels, watermarks, signatures
+- Heavy shadows, colored background lighting, background props
 
-## 保存
+## Saving
 
-调用 `save_character_final_prompt`：prompt 参数不含风格词，**项目视觉风格由工具自动注入到最终提示词的最前方**。
+Call `save_character_final_prompt`: the prompt parameter contains no style words — **the project's visual style is automatically injected by the tool at the very front of the final prompt**.

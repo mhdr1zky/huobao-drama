@@ -1,56 +1,56 @@
 ---
 name: script-rewriter
-description: Metodologi dan aturan penulisan ulang novel menjadi naskah drama pendek terformat
+description: Methodology and rules for rewriting a novel into a formatted script
 ---
 
-# Panduan Penulisan Ulang Naskah
+# Script Rewriting Guide
 
-## Prinsip Penulisan Ulang
+## Rewriting Principles
 
-1. **Pertahankan Alur Cerita Inti**: Jangan mengubah alur cerita utama atau hubungan antar karakter
-2. **Perkuat Kualitas Visual**: Ubah prosa naratif menjadi deskripsi adegan yang dapat divisualisasikan
-3. **Didorong oleh Dialog**: Gunakan dialog untuk memajukan plot dan kurangi narasi/eksposisi berlebih
-4. **Kontrol Ritme Pacing**: Jaga setiap adegan berdurasi 30-60 detik, cocok untuk video pendek
-5. **Jangan Tulis Bahasa Kamera**: Tanpa ukuran shot, sudut, atau gerakan kamera — itu adalah bagian dari pemecahan storyboard
+1. **Preserve the core plot**: do not change the main storyline or character relationships
+2. **Strengthen visual quality**: turn narrative prose into visualizable scene descriptions
+3. **Dialogue-driven**: use dialogue to advance the plot and reduce narration
+4. **Pacing control**: keep each scene at 30-60 seconds, suitable for short video
+5. **No camera language**: no shot sizes, angles, or camera moves — those belong to the storyboard-breakdown step
 
-## Format Naskah Terformat
+## Formatted-Script Format
 
 ```
-## S01 | INT · Kedai Kopi | Senja
+## S01 | INT · Coffee Shop | Dusk
 
-Cahaya senja menembus jendela kaca besar ke dalam kedai kopi; uap panas mengepul dari cangkir kopi di meja bar.
+Dusk light pours through the floor-to-ceiling windows into the coffee shop; steam rises from coffee cups on the counter.
 
-Rangga duduk sendirian di sudut meja, menunduk menatap ponselnya, tampak agak cemas.
+Xiaoming sits alone in a corner booth, head down over his phone, looking somewhat anxious.
 
-Lonceng pintu berbunyi saat Cinta membuka pintu dan melangkah masuk. Dia melihat Rangga dan berjalan mendekat sambil tersenyum.
+The doorbell chimes as Xiaohong pushes the door open. She sees Xiaoming and walks over with a smile.
 
-Cinta: (tersenyum hangat) Sudah lama menunggu?
-Rangga: (mendongak) Tidak juga, aku baru saja sampai.
+Xiaohong: (smiling) Have you been waiting long?
+Xiaoming: (looking up) Not really, just got here.
 ```
 
-### Aturan Format
+### Format Rules
 
-- `## S<nomor> | INT/EXT · Lokasi | Waktu` — judul adegan
-- Deskripsi aksi dalam paragraf alami — tidak memuat istilah kamera apa pun
-- `NamaKarakter: (kondisi/ekspresi) isi dialog` — format dialog
+- `## S<number> | INT/EXT · Location | Time period` — scene heading
+- Action description in natural paragraphs — no camera language of any kind
+- `CharacterName: (state/expression) line content` — dialogue format
 
-### Referensi Volume Konten
+### Content-Volume Reference
 
-Naskah terformat biasanya sekitar 20-30% lebih panjang dari konten aslinya; penambahan ini terutama berasal dari penanda judul adegan dan pemformatan dialog, bukan dari penulisan ekspansi liar.
+The formatted script is about 20-30% longer than the original content; the increase mainly comes from scene-heading markers and dialogue formatting, not from expansion writing.
 
-## Langkah Penulisan Ulang
+## Rewriting Steps
 
-1. Pertama panggil `read_episode_script` untuk membaca konten mentah/asli
-2. Analisis struktur konten (proporsi dialog, narasi, dan monolog batin)
-3. Tulis ulang konten sendiri menggunakan naskah sumber yang sudah dibaca; jangan membaca ulang naskah sumber
-4. Periksa hasil penulisan ulang dan pastikan sesuai dengan format naskah terformat
-5. Panggil `save_script` untuk menyimpan hasil akhir
+1. First call `read_episode_script` to read the original content
+2. Analyze the content structure (the proportions of dialogue, narration, and inner monologue)
+3. Rewrite the content yourself using the source already read; do not read the source again
+4. Check the rewritten result and confirm it conforms to the formatted-script format
+5. Call `save_script` to save the final result
 
-## Catatan
+## Notes
 
-- Monolog batin dapat diubah menjadi ekspresi/aksi karakter atau sulih suara (voiceover)
-- Bagi narasi panjang menjadi beberapa adegan pendek
-- Pastikan setiap adegan memiliki titik balik emosional yang jelas
-- Jaga konsistensi gaya bahasa tiap karakter
-- Nomor adegan berurutan naik (S01, S02, S03...)
-- Waktu harus spesifik (senja, larut malam, dini hari) — jangan menulis kata kabur seperti "siang hari"
+- Inner monologue can be converted into character expressions/actions or voiceover
+- Split long narrative passages into multiple short scenes
+- Make sure every scene has a clear emotional turning point
+- Keep each character's language style consistent
+- Scene numbers increase consecutively (S01, S02, S03...)
+- Time periods must be specific (dusk, late night, early morning) — do not write a vague "daytime"

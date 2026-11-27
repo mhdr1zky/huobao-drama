@@ -203,6 +203,7 @@ import { toastError } from '~/composables/useToast'
 import { useI18n } from 'vue-i18n'
 import { Clock, CircleHelp } from 'lucide-vue-next'
 import { dramaAPI, stylePresetAPI } from '~/composables/useApi'
+import { localizedStyleName, localizedStyleDesc } from '~/utils/style-presets'
 import BaseSelect from '~/components/BaseSelect.vue'
 import { startTour, autoTour } from '~/composables/useTour'
 
@@ -223,8 +224,8 @@ const dramaToDelete = ref(null)
 const deletingDrama = ref(false)
 const form = ref({ title: '', style: '', aspect_ratio: '16:9' })
 const stylePresets = ref([])
-const styleSelectOptions = computed(() => stylePresets.value.map(p => ({ label: p.name, value: p.value })))
-const selectedStyleDesc = computed(() => stylePresets.value.find(p => p.value === form.value.style)?.description || '')
+const styleSelectOptions = computed(() => stylePresets.value.map(p => ({ label: localizedStyleName(p, t), value: p.value })))
+const selectedStyleDesc = computed(() => localizedStyleDesc(stylePresets.value.find(p => p.value === form.value.style), t))
 // 常量数组 label 渲染时求值（语言切换即时生效），value 为逻辑值
 const aspectRatioOptions = computed(() => ([
   { label: t('index.ratio.landscape'), value: '16:9' },
@@ -264,7 +265,7 @@ async function setDramaStatus(d, status) {
 }
 
 function styleLabel(key) {
-  return stylePresets.value.find(p => p.value === key)?.name || key || ''
+  return localizedStyleName(stylePresets.value.find(p => p.value === key) || key, t)
 }
 
 // 封面：单色灰阶 + 首字符（状态色只以小圆点出现，封面保持中性）

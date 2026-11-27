@@ -1,65 +1,83 @@
 ---
 name: storyboard-breaker
-description: Aturan profesional pemecahan storyboard — memecah naskah menjadi segmen storyboard yang masing-masing memuat beberapa sub-shot
+description: Professional rules for storyboard breakdown — splitting a script into storyboard segments that each carry multiple sub-shots
 ---
 
-# Panduan Pemecahan Storyboard
+# Storyboard Breakdown Guide
 
-## Definisi Inti: Segmen Storyboard
+## Core Definition: Storyboard Segment
 
-Satu storyboard = satu **segmen storyboard** = satu tugas pembuatan video.
+One storyboard = one **storyboard segment** = one video-generation task.
 
-- Setiap segmen berdurasi **8-15 detik** dan di dalamnya memuat **2-4 sub-shot**
-- Pemotongan (cut) antar sub-shot **diperbolehkan**: mengubah ukuran shot, sudut, atau subjek
-- Sub-shot **tidak pernah lintas adegan**: satu segmen berlangsung dalam satu adegan tunggal (`scene_id` adalah pengikatan tingkat segmen)
-- Setiap sub-shot berdurasi 2-6 detik, berfokus pada satu unit visual (satu aksi, satu reaksi, satu close-up)
+- Each segment is **8-15 seconds** long and internally carries **2-4 sub-shots**
+- Cuts between sub-shots **are allowed**: change shot size, angle, or subject, joined with hard cuts
+- Sub-shots **never cross scenes**: a segment takes place in a single scene (`scene_id` is a segment-level binding)
+- Each sub-shot is 2-6 seconds, focused on one visual unit (one action, one reaction, one close-up)
 
-## Proses Pemecahan (Empat Langkah)
+## Breakdown Process (Four Steps)
 
-1. Panggil `read_storyboard_context` untuk membaca naskah, karakter, adegan, properti, dan ringkasan storyboard yang ada
-2. **Identifikasi ketukan naratif**: identifikasi ketukan naratif naskah — penanda seperti [Pembuka] [Pemicu] [Klimaks] [Penyelesaian], atau titik balik naratif (perubahan lokasi, ledakan emosi, pembalikan). **Batas ketukan mewajibkan pemotongan segmen**; kumpulkan sub-shot dalam ketukan yang sama ke dalam segmen yang sama sebisa mungkin
-3. **Penjangkaran volume total**: target durasi total = jumlah karakter naskah ÷ 500 karakter/menit; jumlah segmen ≈ target durasi total ÷ 12 detik, dengan toleransi ±20%
-4. **Bagi sub-shot dalam setiap segmen**: potong sub-shot pada titik perubahan aksi, sudut pandang, atau subjek; setelah mengisi semua field, panggil `save_storyboards` secara bertahap
+1. Call `read_storyboard_context` to read the script, characters, scenes, props, and existing storyboard summaries
+2. **Beat identification**: first identify the script's narrative beats — markers such as [Opening] [Trigger] [Climax] [Resolution], or narrative turning points (location changes, rule reveals, emotional eruptions, reversals). **Beat boundaries force a segment cut**; group sub-shots within the same beat into the same segment where possible, and do not scatter a causal chain (setup-event-reaction) across different segments
+3. **Total-volume anchoring**: target total duration = script character count ÷ 500 characters/minute; segment count ≈ target total duration ÷ 12 seconds, with ±20% tolerance. Do not significantly overshoot or undershoot
+4. **Split sub-shots within each segment**: cut sub-shots at action-change points, viewpoint-change points, and subject-change points; after filling in all fields for each segment, call `save_storyboards` to save them in one go
 
-## Pacing Durasi Ritme
+## Pacing-Tier Durations
 
-Tentukan durasi berdasarkan fungsi segmen:
+Determine duration by the segment's function — do not use one size for all:
 
-| Tipe Segmen | Durasi | Catatan |
+| Segment type | Duration | Notes |
 |---|---|---|
-| Segmen Transisi | 8-10 dtk | Perjalanan, shot kosong pemandangan, pembentukan lingkungan, transisi |
-| Segmen Narasi | 10-15 dtk | Perkembangan plot biasa, percakapan dialog |
-| Segmen Klimaks/Puncak | 12-15 dtk | Sorotan close-up, pengungkapan rahasia, ledakan emosi; ritme sub-shot lebih lambat, sub-shot tunggal bisa bertahan 4-6 dtk |
+| Transition segment | 8-10 s | Traveling, empty shots, environment establishment, transitions |
+| Narrative segment | 10-15 s | Regular plot advancement, dialogue |
+| Payoff segment | 12-15 s | Close-ups, rule reveals, emotional eruptions, reversals; slower sub-shot pacing, a single sub-shot may hold for 4-6 s |
 
-## Batas Bawah Durasi Dialog (Aturan Mutlak)
+## Dialogue Duration Floor (Hard Rule)
 
-**Durasi segmen ≥ total jumlah karakter dialog dan narasi dalam segmen (bagian yang tertulis di description) ÷ 4.5 karakter/detik + 2 detik ruang gerak akting**
+**Segment duration ≥ total character count of dialogue and narration within the segment (the part written in description) ÷ 4.5 characters/second + 2 seconds of performance headroom**
 
-Dialog yang tidak muat harus dipindahkan ke segmen berikutnya; memaksakan dialog panjang ke dalam durasi pendek dilarang.
+Dialogue that does not fit must be moved to the next segment; cramming unperformable dialogue into one segment is not allowed.
 
-## Elemen Shot
+## Shot Elements
 
-1. **Judul shot**: ringkasan 3-5 kata tentang isi utama segmen (misal: "Terbangun dari Mimpi Buruk")
-2. **Waktu**: waktu spesifik + deskripsi pencahayaan
-3. **Lokasi**: deskripsi adegan lengkap + tata ruang + detail lingkungan
-4. **Ukuran shot**: ukuran shot dominan dalam segmen; untuk segmen multi-ukuran tulis kombinasinya, misal "medium shot + close-up"
-5. **Sudut**: sejajar mata / low angle / high angle / samping / belakang
-6. **Pergerakan kamera**: statis / push-in / pull-back / pan / tracking / dolly
-7. **Deskripsi visual** `description`: deskripsikan sub-shot demi sub-shot sebagai `【Shot 1】…【Shot 2】…` apa yang sebenarnya dilihat dan didengar penonton — visual (siapa + aksi spesifik + detail bahasa tubuh + ekspresi) ditulis pertama; ketika sub-shot memiliki dialog, tulis di dalam `【Shot N】` terkait sebagai "NamaKarakter berkata: "dialog"", dan narasi sebagai "Narator: isi" (JANGAN gunakan karakter Cina seperti 【镜头】)
-8. **Hasil visual** `result`: konsekuensi langsung di akhir segmen + detail visual
-9. **Suasana** `atmosphere`: pencahayaan + nada warna + suara + suasana keseluruhan
-10. **Durasi** `duration`: total durasi segmen 8-15 detik, dan harus memenuhi batas durasi dialog
-11. **Pengikatan adegan**: jika cocok dengan adegan yang ada, `scene_id` wajib diisi
-12. **Pengikatan karakter**: isi `character_ids`, mengikat 0 hingga beberapa karakter yang terlibat
-13. **Pengikatan properti**: isi `prop_ids`, mengikat properti kunci yang muncul
+1. **Shot title**: a 3-5-character summary of the segment's core content (e.g. "Nightmare Awakening")
+2. **Time**: specific time of day + lighting description
+3. **Location**: full scene description + spatial layout + environmental details
+4. **Shot size**: the dominant shot size of the segment; for multi-size segments write a combination, e.g. "medium shot + close-up"
+5. **Angle**: eye-level / low angle / high angle / side / back
+6. **Camera move**: static / push-in / pull-back / pan / tracking / dolly (different sub-shots within a segment may differ)
+7. **Visual description** `description`: describe sub-shot by sub-shot as `【Shot 1】…【Shot 2】…` what the audience actually sees and hears — the visuals (who + specific action + body-language details + expression) come first; when a sub-shot has dialogue, write it inside the corresponding `【Shot N】` as "CharacterName says: "line"", and narration as "Narration: content"
+8. **Visual result** `result`: the immediate consequence at the end of the segment + visual details
+9. **Atmosphere** `atmosphere`: lighting + color tone + sound + overall mood
+10. **Duration** `duration`: total segment duration 8-15 seconds, and it must satisfy the dialogue duration floor
+11. **Scene binding**: if it can be matched to an existing scene, `scene_id` must be filled in
+12. **Character binding**: fill in `character_ids`, binding 0 to multiple characters involved in this segment
+13. **Prop binding**: fill in `prop_ids`, binding 0 to multiple key props appearing in this segment
 
-## Aturan Pengikatan Adegan & Karakter
+## Scene Binding Rules
 
-- Utamakan menggunakan `scenes` dan `characters` yang dikembalikan oleh `read_storyboard_context`
-- Jangan mengarang ID adegan atau karakter baru yang tidak ada dalam daftar
+- Prefer the `scenes` returned by `read_storyboard_context`
+- When `location + time` can be clearly matched, the correct `scene_id` must be filled in
+- Do not fabricate scene IDs that do not exist
+- If the script content clearly falls within an existing scene, do not create a duplicate new scene description
 
-## Kualitas Storyboard
+## Character Binding Rules
 
-- `description` harus mudah dibaca oleh manusia, merinci sub-shot demi sub-shot apa yang dilihat dan didengar penonton; dialog/narasi ditulis langsung di dalam `【Shot N】` terkait
-- `image_prompt` menonjolkan komposisi frame tunggal, penampilan karakter, lingkungan, dan pencahayaan (sesuai sub-shot pertama segmen)
-- Format sub-shot selalu menggunakan penanda `【Shot 1】`, `【Shot 2】`, dst. Jangan gunakan karakter Cina.
+- `character_ids` must be chosen from the character list returned by `read_storyboard_context`
+- A segment may have no characters, or may bind multiple characters
+- Any character with a clear appearance in the segment — seen, acting, or speaking — should be bound
+- Pure-environment segments, empty shots, and object close-ups may pass an empty array
+
+## Prop Binding Rules
+
+- `prop_ids` must be chosen from the prop list (`props`) returned by `read_storyboard_context`
+- When a prop is used by a character, handed over, shown in close-up, or clearly visible in frame and meaningful to the narrative, it must be bound to that segment
+- Prop close-up segments (without characters) should also bind the prop; `character_ids` may be empty
+- Do not bind background items or set dressing irrelevant to the plot; segments with no props pass an empty array
+- Bound props serve as reference images for video generation (white-background product shots), keeping the prop's appearance consistent across segments
+
+## Quality Requirements
+
+- `description` should be human-readable, describing sub-shot by sub-shot what the audience actually sees and hears; dialogue/narration is written directly inside the corresponding `【Shot N】`
+- `image_prompt` should highlight the single-frame composition, character appearance, environment, and lighting (corresponding to the segment's first sub-shot)
+- `bgm_prompt` and `sound_effect` may be concise phrases, but must not be as vague as just "tense" or "sad"
+- To make adjustments, call `update_storyboard` to modify the specific segment

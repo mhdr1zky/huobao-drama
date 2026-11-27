@@ -343,7 +343,41 @@
       "desc": "The visual style chosen at project creation. Its English prompt fragment is injected into character and scene image generation. Disabled styles are hidden from creation options.",
       "allTitle": "All Styles",
       "count": "{active} active · {total} total",
-      "empty": "No style presets"
+      "empty": "No style presets",
+      "items": {
+        "3d": {
+          "name": "3D Animation / CGI",
+          "description": "Game-engine grade 3D render, semi-realistic characters, modern 3D drama style"
+        },
+        "anime": {
+          "name": "Anime Cel-Shaded",
+          "description": "Classic Japanese TV anime cel-shading style with clean line art"
+        },
+        "ghibli": {
+          "name": "Ghibli Hand-Drawn",
+          "description": "Warm and whimsical hand-drawn watercolor aesthetic inspired by Studio Ghibli"
+        },
+        "watercolor": {
+          "name": "Watercolor Storybook",
+          "description": "Soft and delicate watercolor washes with visible paper textures"
+        },
+        "comic": {
+          "name": "Western Comic Book",
+          "description": "Bold ink linework, halftone dots, and dynamic graphic novel contrast"
+        },
+        "guofeng": {
+          "name": "Guofeng 2.5D",
+          "description": "Traditional oriental donghua animation aesthetic, 2.5D semi-realistic"
+        },
+        "webtoon": {
+          "name": "Korean Webtoon",
+          "description": "Sleek and polished digital gradient shading typical of Korean manhwa"
+        },
+        "noir": {
+          "name": "Manga Monochrome (Noir)",
+          "description": "High-contrast black-and-white manga inking with dramatic noir lighting"
+        }
+      }
     },
     "storage": {
       "title": "Storage Location",

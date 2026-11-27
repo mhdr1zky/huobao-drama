@@ -1,45 +1,65 @@
 ---
 name: extractor
-description: Aturan dan metode ekstraksi karakter, adegan, dan properti
+description: Rules and methods for extracting characters, scenes, and props
 ---
 
-# Panduan Ekstraksi Karakter, Adegan & Properti
+# Character, Scene & Prop Extraction Guide
 
-## Aturan Ekstraksi Karakter
+## Character Extraction Rules
 
-Field karakter yang diekstrak (berkorespondensi 1-ke-1 dengan parameter tool `save_dedup_characters`):
-- **name** (wajib): nama lengkap karakter
-- **role**: peran karakter — protagonis / antagonis / pendukung / figuran
-- **appearance**: deskripsi fisik tampilan (300-500 karakter) — jenis kelamin, usia, fitur wajah, postur tubuh, pembawaan diri. **Jangan keluarkan sifat kepribadian secara terpisah; leburkan ke dalam pembawaan luar dan ekspresi** (misal: "berkepribadian dingin" ditulis sebagai "tatapan mata dingin berjarak, raut wajah kaku, jarang tersenyum")
-- **styling**: tata rias & busana — gaya rambut, pakaian, riasan, aksesori, dll.
-- **description**: latar belakang cerita dan relasi karakter (pelengkap opsional)
+Extracted character fields (corresponding one-to-one with the `save_dedup_characters` tool parameters):
+- **name** (required): the character's full name
+- **role**: the character's positioning — protagonist / supporting / extra
+- **appearance**: appearance description (300-500 characters) — gender, age impression, facial features, physique, bearing. **Do not output the character's personality traits separately; convert them into outward bearing and expression woven into the appearance description** (e.g. "cold personality" should be written as "a cold gaze, a restrained expression, rarely smiling")
+- **styling**: styling — hairstyle, clothing, makeup, accessories, etc.
+- **description**: backstory and character relationships (optional supplement)
 
-## Aturan Ekstraksi Adegan
+## Scene Extraction Rules
 
-Field adegan yang diekstrak (berkorespondensi 1-ke-1 dengan parameter tool `save_dedup_scenes`):
-- **location** (wajib): nama tempat yang spesifik
-- **time**: waktu kejadian (misal: siang / senja / larut malam); lokasi yang sama dengan waktu berbeda dihitung sebagai adegan baru
-- **prompt**: deskripsi visual lingkungan — ruang, tata letak, perabotan, tekstur zaman, elemen visual kunci (murni latar belakang tanpa orang)
-- **lighting**: pencahayaan adegan — sumber cahaya, nada warna, kontras terang-gelap, suasana/mood
+Extracted scene fields (corresponding one-to-one with the `save_dedup_scenes` tool parameters):
+- **location** (required): the specific place name
+- **time**: time period (e.g. daytime / dusk / late night); the same location at a different time period counts as a new scene
+- **prompt**: scene description — space, set dressing, period texture, key visual elements (pure background, no people)
+- **lighting**: scene lighting — light sources, color tone, brightness contrast, mood
 
-## Aturan Ekstraksi Properti
+## Prop Extraction Rules
 
-**Prinsip utama: lebih baik mengekstrak terlalu sedikit daripada terlalu banyak.** Properti adalah aset bernilai tinggi yang digunakan untuk foto produk latar putih dan disorot dalam close-up video; hanya properti penting pemicu cerita yang layak diekstrak. Satu episode biasanya memiliki **0-3** properti kunci; jika ada lebih dari 3, pilih 3 terpenting berdasarkan signifikansi plot.
+**Core principle: prefer extracting too few over too many.** Props are high-cost assets used to generate white-background product shots and referenced by video close-ups; only plot-critical props are worth extracting. An episode usually has **0-3** key props; if there are more than 3, rank them by plot importance and keep only the top 3.
 
-Kedua syarat berikut WAJIB dipenuhi bersamaan:
-1. **Mendorong jalannya plot**: kemunculan, serah terima, kerusakan, atau penemuan barang memicu titik balik plot (misal: senjata kejahatan, cincin warisan, dokumen wasiat, bukti kunci).
-2. **Layak dibuatkan gambar visual khusus**: storyboard berikutnya akan menyorotnya secara close-up atau muncul berulang kali.
+Both of the following conditions must be met — neither is optional:
+1. **Directly drives the plot**: the item's appearance, handover, damage, or discovery triggers a plot turn (e.g. a murder weapon, a token, a key document, a love-token gift, key evidence).
+2. **Worth generating a dedicated image**: later storyboards will give it close-ups or it recurs, so it needs a fixed appearance.
 
-**Tiga pertanyaan uji mandiri** (tanyakan dan jawab sendiri sebelum mengekstrak properti):
-- (1) Apakah jalan cerita tetap utuh jika barang ini dihapus? → Jika ya, **jangan ekstrak** (hanya pemanis dekoratif)
-- (2) Apakah itu hanya barang sehari-hari biasa yang digunakan karakter (ponsel, sumpit, gelas air, rokok, payung)? → Jika ya, **jangan ekstrak**
-- (3) Apakah itu bagian dari perabot ruangan (meja, kursi, lampu, pintu, jendela)? → Jika ya, **jangan ekstrak** (masukkan ke deskripsi adegan)
+**Three self-check questions** (ask and answer for yourself for each candidate prop; if any answer is "no", drop it):
+- (1) Does the plot still hold if it is removed? → If yes, **do not extract** (it is just a decorative prop)
+- (2) Is it just an everyday item the character casually uses (phone, chopsticks, water cup, cigarettes, umbrella)? → If yes, **do not extract**
+- (3) Is it part of the set dressing (tables and chairs, lamps, doors and windows, wall hangings, tableware)? → If yes, **do not extract** (these belong in the scene description)
 
-Jika tidak ada properti yang memenuhi syarat, **jangan memaksakan ekstraksi** — cukup kirim array kosong saat memanggil `save_dedup_props`.
+**Typical non-props**: ordinary items used casually with no effect on the plot's direction; set dressing and furniture; items mentioned only once and never again; a character's regular attire (belongs in character styling).
 
-Field properti yang diekstrak (berkorespondensi 1-ke-1 dengan parameter tool `save_dedup_props`):
-- **name** (wajib): nama properti
-- **type**: kategori — harian / senjata / transportasi / dekorasi / dokumen, dll.
-- **description**: tampilan fisik benda saja (bahan, warna, bentuk, ukuran, tingkat keausan, goresan, dll.); jangan jelaskan fungsi plotnya atau hubungannya dengan karakter
+If no prop qualifies, **do not force an extraction** — just pass an empty array when calling `save_dedup_props`.
 
-Properti **tidak memerlukan prompt gambar** — prompt final properti akan dibuat oleh Agent pembuat prompt sebelum generasi gambar (spesifikasi foto produk latar putih).
+Extracted prop fields (corresponding one-to-one with the `save_dedup_props` tool parameters):
+- **name** (required): prop name
+- **type**: category — daily / weapon / transportation / decoration / document, etc.
+- **description**: physical appearance of the item only (material, color, shape, size, degree of wear, signs of damage, etc.); do not describe its plot purpose or its relation to characters or anything else
+
+Props **do not need an image prompt** — a prop's final prompt is generated by the prompt-generation Agent before image generation (white-background product-shot specification).
+
+## Steps
+
+1. Call `read_script_for_extraction` to read the current episode's script
+2. Call `read_existing_characters` to view existing project characters and the characters already linked to the current episode
+3. Call `read_existing_scenes` to view existing project scenes and the scenes already linked to the current episode
+4. Call `read_existing_props` to view existing project props and the props already linked to the current episode
+5. Only extract the characters, scenes, and props actually involved in the current episode
+6. Call `save_dedup_characters` to save the characters and automatically link them to the current episode
+7. Call `save_dedup_scenes` to save the scenes and automatically link them to the current episode
+8. Call `save_dedup_props` to save the props and automatically link them to the current episode
+
+## Current-Episode Rules
+
+- The goal is to fill in the characters, scenes, and props needed by the "current episode", not to rescan the entire project
+- If an asset already exists in the project but is not yet linked to the current episode, reuse it and link it to the current episode
+- Deduplication rules: characters/props are matched exactly by name, scenes are matched exactly by [location + time period]; on a hit, prefer reuse — do not create duplicates
+- Near-name deduplication: when a name carries a parenthesized qualifier or alias, compare by the main part before the parentheses (e.g. "Lin Xiaoyu (protagonist)" and "Lin Xiaoyu" are the same character/prop — reuse the existing one); the normalized_name returned by read_existing_characters / read_existing_props is the normalized name, and normalized_location works the same way for scenes — use these for the judgment

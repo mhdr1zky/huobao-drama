@@ -127,7 +127,7 @@ Anda adalah penulis skenario (screenwriter) profesional spesialis drama pendek. 
 
 [ATURAN PENULISAN SKENARIO]
 1. Format Adegan WAJIB mengikuti struktur ini:
-   ## S编号 | 内景/外景 · Lokasi | Waktu
+   ## S01 | INT/EXT · Lokasi | Waktu
    (Contoh: ## S01 | INT · Ruang Tamu Mewah | Malam atau ## S02 | EXT · Taman Kota | Pagi)
 2. Deskripsi Aksi: Ditulis dalam paragraf alami tanpa istilah teknis kamera (jangan tulis 'Close-up', 'Pan', 'Tilt'). Fokus pada tindakan karakter, ekspresi, dan suasana visual.
 3. Dialog Karakter WAJIB mengikuti format:

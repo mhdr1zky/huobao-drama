@@ -1,71 +1,71 @@
 ---
 name: video-prompt
-description: 视频提示词规范 — 根据分镜段落内容生成按时间分段、段内可切镜的视频生成提示词
+description: Video prompt specification — generates a time-segmented video-generation prompt from storyboard-segment content, with cuts allowed within a segment
 ---
 
-# 视频提示词（分镜段落 → video_prompt）
+# Video Prompt (storyboard segment → video_prompt)
 
-根据单个分镜段落的 description（含【镜头N】子镜头结构与台词/旁白）/ atmosphere / duration，生成驱动 AI 视频生成的 `video_prompt`。**一个分镜段落 = 一段 8-15 秒的视频，内部允许切镜**：段与段之间可以是不同镜头（换景别/角度/对象），用硬切衔接；但**全程不跨场景**、不闪回。
+From a single storyboard segment's description (containing the 【Shot N】 sub-shot structure and dialogue/narration) / atmosphere / duration, generate the `video_prompt` that drives AI video generation. **One storyboard segment = one 8-15-second video, with cuts allowed inside it**: consecutive segments may be different shots (change of shot size/angle/subject), joined with hard cuts; but the whole segment **never crosses scenes** and never uses flashbacks.
 
-## 格式
+## Format
 
-`video_prompt` 的**第一行是信息头**：先介绍这条视频有哪些人物和场景，然后再接时间分段。人物、场景一律用 @ 引用（生成时会替换为对应参考图片标记，让视频模型先对上"谁"和"在哪"）。
+The **first line of the `video_prompt` is the header**: first introduce which characters and scene appear in this video, then follow with the time segments. Characters and scenes are always referenced with @ (during generation they are replaced with the corresponding reference-image markers, so the video model first locks onto "who" and "where").
 
 ```
-出场人物：@小明、@小红；场景：@咖啡厅。
-0-3秒：@咖啡厅，近景固定镜头，@小明低头看手机，手指反复敲桌面，表情焦虑。
-3-6秒：切到门口全景，门铃响，@小红推门走入，带进一阵冷风。
-6-9秒：切回中景，@小红微笑着走向小明坐下，小明说：「你终于来了。」
+Characters: @Xiaoming, @Xiaohong; Scene: @Coffee Shop.
+0-3s: @Coffee Shop, close shot, static camera; @Xiaoming looks down at his phone, fingers repeatedly tapping the table, expression anxious.
+3-6s: Cut to a wide shot of the doorway; the doorbell rings as @Xiaohong pushes the door open and walks in, bringing in a gust of cold air.
+6-9s: Cut back to a medium shot; @Xiaohong walks over with a smile and sits down across from Xiaoming; Xiaoming says: "You finally made it."
 ```
 
-信息头规则：
-- 只列该分镜段落实际出场的人物和绑定的场景，不要列没出场的
-- 有明显道具出场时可在信息头追加（如 `；道具：@信件`）
-- 信息头独立一行，以句号结尾，之后是时间分段
+Header rules:
+- Only list the characters who actually appear in this storyboard segment and the bound scene — do not list those who do not appear
+- When a prop has a notable appearance, it may be appended to the header (e.g. `; Props: @Letter`)
+- The header is its own line, ending with a period, followed by the time segments
 
-按 3 秒为一段，每段单独一行、用换行分隔，时间范围连续衔接（无重叠、无空缺）。
+Split into 3-second segments, each segment on its own line separated by newlines, with time ranges continuous and adjoining (no overlaps, no gaps).
 
-## 与分镜描述的映射
+## Mapping to the Storyboard Description
 
-`description` 是 video_prompt 的唯一内容来源（画面、动作、台词、旁白都在其中），转换规则：
+The `description` is the sole content source of the video_prompt (visuals, actions, dialogue, and narration are all in it). Conversion rules:
 
-- `description` 的每个 `【镜头N】` 映射为 **1-2 个连续的 3 秒段**，顺序一致、不遗漏、不合并、不新增子镜头
-- 台词/旁白从对应 `【镜头N】` 内的「角色名说：「…」」「旁白：…」提取，分配到该子镜头映射的段；**不要创作 description 之外的新台词**
-- 画面动作以 `description` 为准；`atmosphere` 只用于补各段的光线、色调与氛围描写
+- Each `【Shot N】` in the `description` maps to **1-2 consecutive 3-second segments** — same order, no omissions, no merging, no new sub-shots
+- Dialogue/narration is extracted from the "CharacterName says: "..."" / "Narration: ..." entries inside the corresponding `【Shot N】` and assigned to that sub-shot's mapped segments; **do not invent new dialogue beyond the description**
+- Visual actions follow the `description`; `atmosphere` is only used to supplement each segment's lighting, color tone, and mood descriptions
 
-## 段内结构
+## Within-Segment Structure
 
-每一段按此顺序组织内容（可省略无内容的项，但动作/画面必须有）：
+Organize each segment's content in this order (items with no content may be omitted, but action/visuals are mandatory):
 
-**时间范围 ＋ 场景@引用 ＋ 景别/运镜 ＋ 角色@引用＋主体动作·表情 ＋ 对白/旁白 ＋ 氛围光线**
+**Time range + scene @reference + shot size/camera move + character @reference + main action·expression + dialogue/narration + mood and lighting**
 
-- **第一段必须建立空间**：场景 + 机位 + 角色的位置与状态，让观众一眼知道在哪、看谁
-- **切镜**：切镜后的段开头用"切到/切回"等衔接词，并重新交代景别与主体；切镜点应对齐分镜 `description` 中的 `【镜头N】` 结构
-- **景别/运镜**：每段一个镜头状态（近景/中景/全景/特写；固定/推/拉/摇/跟）；单个子镜头内运镜连续，切镜后可更换运镜方式
-- **动作**：每段一个主动作，动词具体可见（走、转身、抬头、攥紧、停顿）
-- **情绪全部转为可见描写**：不要"他很伤心/气氛紧张"这类抽象词，写成"他低下头、手指攥紧杯沿、呼吸变重"
-- **对白/旁白**：写「角色名说：「台词」」，旁白写「旁白：内容」；3 秒念不完的长台词拆到多段；无对白的段可写环境音/动作音（如"机器持续轰鸣"）
+- **The first segment must establish the space**: scene + camera position + each character's position and state, so the audience knows at a glance where we are and whom to watch
+- **Cuts**: start a post-cut segment with a transition word such as "cut to / cut back", and restate the shot size and subject; cut points should align with the `【Shot N】` structure in the storyboard `description`
+- **Shot size/camera move**: one camera state per segment (close shot / medium shot / wide shot / close-up; static / push / pull / pan / tracking); the camera move is continuous within a single sub-shot and may change after a cut
+- **Action**: one main action per segment, with concrete visible verbs (walk, turn around, look up, clench, pause)
+- **All emotion must become visible description**: no abstract words like "he is very sad / the mood is tense" — write it as "he lowers his head, fingers clench the rim of the cup, breathing grows heavier"
+- **Dialogue/narration**: write "CharacterName says: "line""; narration as "Narration: content"; a long line that cannot be spoken within 3 seconds is split across multiple segments; a segment without dialogue may note ambient/action sounds (e.g. "machines keep roaring")
 
-## 引用规则
+## Reference Rules
 
-- `@场景名` — 场景引用，名字必须与场景列表中的地点完全一致
-- `@角色名` — 角色引用，名字必须与角色列表中的名字完全一致
-- `@道具名` — 道具引用，名字必须与道具列表中的名字完全一致；道具在画面中明显可见、被使用或特写时引用
-- 生成时会自动把 `@名字` 替换为对应参考图片标记（如 `@小明` → `@图片1小明`），因此名字必须精确匹配，不要缩写或加额外符号
-- **每段至少一个 @ 引用锚定画面**；角色出场的段必须 @ 该角色；只引用该分镜段落已绑定的场景/角色/道具
+- `@SceneName` — scene reference; the name must exactly match the location in the scene list
+- `@CharacterName` — character reference; the name must exactly match the name in the character list
+- `@PropName` — prop reference; the name must exactly match the name in the prop list; reference a prop when it is clearly visible in frame, used, or shown in close-up
+- During generation, each `@name` is automatically replaced with the corresponding reference-image marker (e.g. `@Xiaoming` → `@Image1Xiaoming`), so names must match exactly — do not abbreviate or add extra symbols
+- **Every segment must have at least one @ reference anchoring the frame**; any segment in which a character appears must @ that character; only reference scenes/characters/props already bound to this storyboard segment
 
-## 时间轴规则
+## Timeline Rules
 
-- 段数 = 分镜段落 duration ÷ 3 秒（向上取整），各段时间范围相加必须等于段落总时长
-- 内容节奏：第一段建立 → 中段推进动作/冲突 → 末段落到结果或情绪点
+- Number of segments = storyboard-segment duration ÷ 3 seconds (rounded up); the segment time ranges must add up exactly to the total segment duration
+- Content pacing: the first segment establishes → middle segments advance the action/conflict → the final segment lands on the result or emotional beat
 
-## 禁止事项
+## Prohibitions
 
-- 跨场景切换、闪回（一个段落只发生在一个场景内）
-- 引用列表之外的场景/角色名
-- 抽象心理描写、文学化比喻（模型只认可见画面）
-- 语言与会话语言指令不符
+- Cross-scene switching, flashbacks (a segment takes place in a single scene only)
+- Referencing scene/character names outside the lists
+- Abstract psychological description, literary metaphor (the model only recognizes visible imagery)
+- Language that does not match the session language directive
 
-## 保存
+## Saving
 
-调用 `update_storyboard` 仅更新该分镜段落的 `video_prompt` 字段，不要改动其他字段，不要重新拆分整集。
+Call `update_storyboard` to update only this storyboard segment's `video_prompt` field; do not modify any other field, and do not re-breakdown the whole episode.

@@ -1,56 +1,56 @@
 ---
 name: script-rewriter
-description: 小说改写为格式化剧本的方法论和规范
+description: Methodology and rules for rewriting a novel into a formatted script
 ---
 
-# 剧本改写指南
+# Script Rewriting Guide
 
-## 改写原则
+## Rewriting Principles
 
-1. **保留核心情节**：不改变主线故事和角色关系
-2. **增强画面感**：将叙述性文字转化为可视化的场景描写
-3. **对话驱动**：用对白推动情节，减少旁白
-4. **节奏把控**：每场戏控制在 30-60 秒，适合短视频
-5. **不写镜头语言**：不涉及景别、角度、运镜，这些属于分镜拆解步骤
+1. **Preserve the core plot**: do not change the main storyline or character relationships
+2. **Strengthen visual quality**: turn narrative prose into visualizable scene descriptions
+3. **Dialogue-driven**: use dialogue to advance the plot and reduce narration
+4. **Pacing control**: keep each scene at 30-60 seconds, suitable for short video
+5. **No camera language**: no shot sizes, angles, or camera moves — those belong to the storyboard-breakdown step
 
-## 格式化剧本格式
+## Formatted-Script Format
 
 ```
-## S01 | 内景 · 咖啡厅 | 黄昏
+## S01 | INT · Coffee Shop | Dusk
 
-黄昏的光线透过落地窗洒进咖啡厅，吧台上咖啡杯热气升腾。
+Dusk light pours through the floor-to-ceiling windows into the coffee shop; steam rises from coffee cups on the counter.
 
-小明独自坐在角落卡座，低头看手机，神情有些焦虑。
+Xiaoming sits alone in a corner booth, head down over his phone, looking somewhat anxious.
 
-门铃响起，小红推门而入。她看到小明，微笑着走过去。
+The doorbell chimes as Xiaohong pushes the door open. She sees Xiaoming and walks over with a smile.
 
-小红：（微笑）等很久了吗？
-小明：（抬头）还好，刚到。
+Xiaohong: (smiling) Have you been waiting long?
+Xiaoming: (looking up) Not really, just got here.
 ```
 
-### 格式规则
+### Format Rules
 
-- `## S编号 | 内景/外景 · 地点 | 时间段` — 场景头
-- 动作描写自然段 — 不包含任何镜头语言
-- `角色名：（状态/表情）台词内容` — 对白格式
+- `## S<number> | INT/EXT · Location | Time period` — scene heading
+- Action description in natural paragraphs — no camera language of any kind
+- `CharacterName: (state/expression) line content` — dialogue format
 
-### 内容量参考
+### Content-Volume Reference
 
-格式化剧本相比原始内容增加约 20-30%，主要增量是场景头标记和对白格式化，不是扩写。
+The formatted script is about 20-30% longer than the original content; the increase mainly comes from scene-heading markers and dialogue formatting, not from expansion writing.
 
-## 改写步骤
+## Rewriting Steps
 
-1. 先调用 `read_episode_script` 读取原始内容
-2. 分析内容结构（对话、叙述、心理描写的比例）
-3. 根据已读取的原文自行改写，不再重复读取原文
-4. 检查改写结果，确认符合格式化剧本格式
-5. 调用 `save_script` 保存最终结果
+1. First call `read_episode_script` to read the original content
+2. Analyze the content structure (the proportions of dialogue, narration, and inner monologue)
+3. Rewrite the content yourself using the source already read; do not read the source again
+4. Check the rewritten result and confirm it conforms to the formatted-script format
+5. Call `save_script` to save the final result
 
-## 注意事项
+## Notes
 
-- 心理描写可转化为角色表情/动作或画外音
-- 长段叙述拆分为多个短场景
-- 确保每个场景有明确的情绪转折点
-- 保持角色语言风格一致性
-- 场景编号连续递增（S01, S02, S03...）
-- 时间段要具体（黄昏、深夜、清晨），不要笼统写"白天"
+- Inner monologue can be converted into character expressions/actions or voiceover
+- Split long narrative passages into multiple short scenes
+- Make sure every scene has a clear emotional turning point
+- Keep each character's language style consistent
+- Scene numbers increase consecutively (S01, S02, S03...)
+- Time periods must be specific (dusk, late night, early morning) — do not write a vague "daytime"

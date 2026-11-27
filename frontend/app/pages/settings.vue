@@ -332,12 +332,12 @@
               <div class="provider-badge style-badge"><Palette :size="15" /></div>
               <div class="config-main">
                 <div class="config-line">
-                  <span class="config-name">{{ p.name }}</span>
+                  <span class="config-name">{{ localizedStyleName(p, t) }}</span>
                   <span class="tag mono">{{ p.value }}</span>
                   <span v-if="!p.is_active" class="tag">{{ t('settings.common.disabled') }}</span>
                 </div>
                 <div class="config-sub mono truncate">{{ p.prompt }}</div>
-                <div v-if="p.description" class="config-sub truncate">{{ p.description }}</div>
+                <div v-if="p.description || localizedStyleDesc(p, t)" class="config-sub truncate">{{ localizedStyleDesc(p, t) || p.description }}</div>
               </div>
               <label class="config-switch">
                 <input type="checkbox" class="sr-only" :checked="p.is_active" @change="toggleStyle(p)">
@@ -834,6 +834,7 @@ import { Plus, Pencil, Trash2, FileText, ChevronDown, ChevronRight, Check, Loade
 import BaseSelect from '~/components/BaseSelect.vue'
 import { toast } from 'vue-sonner'
 import { toastError } from '~/composables/useToast'
+import { localizedStyleName, localizedStyleDesc } from '~/utils/style-presets'
 import { useI18n } from 'vue-i18n'
 import { aiConfigAPI, promptAPI, skillsAPI, storageAPI, stylePresetAPI, settingsAPI, serverUpdateAPI } from '~/composables/useApi'
 import { useDesktopBridge } from '~/composables/useDesktopBridge'
