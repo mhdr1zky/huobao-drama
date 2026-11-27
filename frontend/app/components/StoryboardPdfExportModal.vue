@@ -844,10 +844,12 @@ const PRINT_CSS = `
   .pill-badge.role-badge { background: #dbeafe; color: #1d4ed8; border-color: #bfdbfe; }
   .pill-badge.time-badge { background: #fef3c7; color: #92400e; border-color: #fde68a; }
   .char-sheet-body, .scene-sheet-body, .prop-sheet-body { display: flex; gap: 14px; }
-  .portrait-box, .landscape-box, .prop-thumb-box { width: 110px; height: 130px; border: 1px solid #e5e7eb; border-radius: 4px; overflow: hidden; background: #f9fafb; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
-  .landscape-box { width: 150px; height: 100px; }
-  .prop-thumb-box { width: 90px; height: 90px; }
-  .portrait-img, .landscape-img, .prop-thumb-img { width: 100%; height: 100%; object-fit: cover; }
+  .portrait-box { width: 135px; height: 175px; border: 1px solid #d1d5db; border-radius: 6px; overflow: hidden; background: #f8fafc; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+  .landscape-box { width: 160px; height: 110px; border: 1px solid #d1d5db; border-radius: 6px; overflow: hidden; background: #f8fafc; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+  .prop-thumb-box { width: 100px; height: 100px; border: 1px solid #d1d5db; border-radius: 6px; overflow: hidden; background: #f8fafc; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+  .portrait-img { width: 100%; height: 100%; object-fit: contain; object-position: center top; background: #f1f5f9; }
+  .landscape-img { width: 100%; height: 100%; object-fit: cover; object-position: center center; }
+  .prop-thumb-img { width: 100%; height: 100%; object-fit: contain; object-position: center center; background: #f8fafc; }
   .portrait-placeholder, .landscape-placeholder, .prop-placeholder { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; color: #9ca3af; font-size: 9px; text-align: center; }
   .portrait-caption, .landscape-caption, .prop-caption { font-size: 8.5px; color: #6b7280; text-align: center; margin-top: 3px; font-weight: 600; }
   .char-details-col, .scene-details-col, .prop-details-col { flex: 1; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
@@ -1460,36 +1462,66 @@ function downloadStandaloneHtml() {
   gap: 16px;
 }
 
-.portrait-box,
-.landscape-box,
-.prop-thumb-box {
-  width: 120px;
-  height: 140px;
+.portrait-box {
+  width: 140px;
+  height: 180px;
   border: 1px solid #e5e7eb;
-  border-radius: 4px;
+  border-radius: 6px;
   overflow: hidden;
-  background: #f9fafb;
+  background: #f8fafc;
   display: flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
 }
 
 .landscape-box {
-  width: 160px;
-  height: 110px;
+  width: 170px;
+  height: 115px;
+  border: 1px solid #e5e7eb;
+  border-radius: 6px;
+  overflow: hidden;
+  background: #f8fafc;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
 }
 
 .prop-thumb-box {
   width: 100px;
   height: 100px;
+  border: 1px solid #e5e7eb;
+  border-radius: 6px;
+  overflow: hidden;
+  background: #f8fafc;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
 }
 
-.portrait-img,
-.landscape-img,
-.prop-thumb-img {
+.portrait-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: center top;
+  background: #f1f5f9;
+}
+
+.landscape-img {
   width: 100%;
   height: 100%;
   object-fit: cover;
+  object-position: center center;
+}
+
+.prop-thumb-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: center center;
+  background: #f8fafc;
 }
 
 .portrait-placeholder,
