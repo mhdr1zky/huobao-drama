@@ -1313,7 +1313,9 @@
                 </div>
               </div>
               <div v-else-if="importDialogueJson.trim() && !importDialogueParsed.length" class="aidialog-error">
-                ⚠️ Format JSON tidak valid. Pastikan format sesuai contoh di atas.
+                ⚠️ Gagal membaca format JSON. Pastikan output AI memiliki struktur:<br>
+                <code>[{ "shot": 1, "dialogue": "..." }, ...]</code><br>
+                Kutipan tidak ter-escape di dalam dialogue akan diperbaiki otomatis.
               </div>
 
               <!-- Aksi -->
@@ -4579,19 +4581,54 @@ const importDialogueJson = ref('')
 const importDialogueParsed = computed(() => {
   const raw = importDialogueJson.value.trim()
   if (!raw) return []
+
+  // Coba ekstrak blok JSON array dari teks
+  const jsonBlock = raw.match(/\[[\s\S]*\]/)
+  const jsonStr = jsonBlock ? jsonBlock[0] : raw
+
+  // --- Percobaan 1: JSON.parse langsung ---
   try {
-    let jsonStr = raw
-    const match = raw.match(/\[[\s\S]*\]/)
-    if (match) jsonStr = match[0]
     const arr = JSON.parse(jsonStr)
-    if (!Array.isArray(arr)) return []
-    return arr.filter(x => typeof x.shot === 'number').map(x => ({
-      shot: x.shot,
-      dialogue: (x.dialogue || '').trim(),
-    }))
-  } catch {
-    return []
-  }
+    if (Array.isArray(arr)) {
+      return arr.filter(x => typeof x.shot === 'number').map(x => ({
+        shot: x.shot,
+        dialogue: (x.dialogue || '').trim(),
+      }))
+    }
+  } catch {}
+
+  // --- Percobaan 2: Perbaiki tanda kutip tidak ter-escape di dalam dialogue ---
+  // AI sering mengembalikan: "dialogue": "Sun Jiao: "Nama?"\n..." (kutip tidak di-escape)
+  try {
+    // Split per shot-object menggunakan batas "}, {" atau "},\n{"
+    // lalu ekstrak shot+dialogue dari tiap potongan secara manual
+    const results = []
+    // Pecah array menjadi per-objek shot
+    const chunks = jsonStr
+      .replace(/^\s*\[/, '')   // hapus [ awal
+      .replace(/\]\s*$/, '')   // hapus ] akhir
+      .split(/\},?\s*\{/)      // split di },{ atau }, {
+    for (const chunk of chunks) {
+      // Ekstrak nomor shot
+      const shotMatch = chunk.match(/"shot"\s*:\s*(\d+)/)
+      if (!shotMatch) continue
+      const shotNum = parseInt(shotMatch[1], 10)
+      // Ekstrak isi dialogue: ambil semua teks setelah "dialogue": " sampai akhir chunk
+      // Gunakan regex greedy — cocok ke " terakhir sebelum akhir chunk
+      const dlgMatch = chunk.match(/"dialogue"\s*:\s*"([\s\S]*)"/)
+      if (!dlgMatch) {
+        results.push({ shot: shotNum, dialogue: '' })
+        continue
+      }
+      let dialogue = dlgMatch[1]
+      // Bersihkan: hapus trailing whitespace/kutip sisa
+      dialogue = dialogue.replace(/\\n/g, '\n').trimEnd()
+      results.push({ shot: shotNum, dialogue })
+    }
+    if (results.length > 0) return results
+  } catch {}
+
+  return []
 })
 
 async function applyImportedDialogue() {
