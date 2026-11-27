@@ -1075,7 +1075,7 @@
                     v-for="(sb, idx) in sbs"
                     :key="sb.id || idx"
                     class="as-shot-audio-card"
-                    :class="{ 'is-drop-active': dragOverSbId === sb.id }"
+                    :class="{ 'is-drop-active': dragOverSbId === sb.id, 'is-silent-shot': getShotAudioInfo(sb).isSilent }"
                     @dragover.prevent="dragOverSbId = sb.id"
                     @dragleave="dragOverSbId = null"
                     @drop.prevent="handleDropShotAudio(sb, $event)"
@@ -1084,16 +1084,33 @@
                       <span class="as-shot-num font-mono">Shot #{{ idx + 1 }}</span>
                       <strong class="as-shot-title truncate">{{ sb.title || `Shot ${idx + 1}` }}</strong>
                       
-                      <span class="as-file-hint font-mono" title="Beri nama file ElevenLabs dengan nama ini agar otomatis cocok">
+                      <span v-if="!getShotAudioInfo(sb).isSilent" class="as-file-hint font-mono" title="Beri nama file ElevenLabs dengan nama ini agar otomatis cocok">
                         File: {{ String(idx + 1).padStart(2, '0') }}.mp3
                       </span>
 
+                      <!-- Status Badge -->
                       <span v-if="sb.audio_url || sb.audioUrl" class="as-status-chip ready">✓ Siap Lip-Sync</span>
+                      <span v-else-if="getShotAudioInfo(sb).isSilent" class="as-status-chip silent">🔇 Visual / Hening</span>
                       <span v-else class="as-status-chip pending">Menunggu Audio</span>
                     </div>
 
-                    <div class="as-dialogue-quote">
-                      "{{ sb.dialogue || sb.result || sb.description || 'Tidak ada teks dialog' }}"
+                    <!-- JIKA ADA DIALOG -->
+                    <div v-if="getShotAudioInfo(sb).hasDialogue" class="as-dialogue-block">
+                      <div class="dialogue-block-label">💬 Dialog Karakter (Perlu Suara ElevenLabs):</div>
+                      <div class="as-dialogue-quote">
+                        "{{ getShotAudioInfo(sb).dialogue }}"
+                      </div>
+                    </div>
+
+                    <!-- JIKA ADEGAN VISUAL / HENING (TIDAK ADA DIALOG) -->
+                    <div v-else class="as-silent-block">
+                      <div class="silent-block-label">🎬 Aksi Visual / Pemandangan (Tanpa Dialog):</div>
+                      <div class="as-scene-desc-text">
+                        {{ getShotAudioInfo(sb).sceneDesc || 'Adegan visual tanpa dialog' }}
+                      </div>
+                      <div class="silent-note-text">
+                        💡 <em>Adegan ini murni visual pembuka. Tidak ada aktor yang berbicara, sehingga <strong>tidak membutuhkan audio ElevenLabs / Lip-Sync</strong>. Cukup diiringi BGM & SFX.</em>
+                      </div>
                     </div>
 
                     <!-- Indikator Drag Over -->
@@ -1116,14 +1133,14 @@
 
                     <!-- Jika Belum Ada Audio -->
                     <div v-else class="as-audio-upload-action">
-                      <label class="btn btn-xs btn-primary cursor-pointer">
-                        <Upload :size="11" /> Unggah / Drop File
+                      <label class="btn btn-xs cursor-pointer" :class="getShotAudioInfo(sb).isSilent ? 'btn-ghost' : 'btn-primary'">
+                        <Upload :size="11" /> {{ getShotAudioInfo(sb).isSilent ? 'Opsional: Unggah Suara/Narasi' : 'Unggah / Drop Audio Dialog' }}
                         <input type="file" accept="audio/*" class="sr-only" @change="uploadShotAudio(sb, $event)" />
                       </label>
-                      <button class="btn btn-xs btn-ghost" @click="copyText(sb.dialogue || sb.result || sb.description, `Dialog Shot #${idx + 1}`)">
-                        <Copy :size="11" /> Salin Teks
+                      <button v-if="getShotAudioInfo(sb).hasDialogue" class="btn btn-xs btn-ghost" @click="copyText(getShotAudioInfo(sb).dialogue, `Dialog Shot #${idx + 1}`)">
+                        <Copy :size="11" /> Salin Dialog
                       </button>
-                      <button class="btn btn-xs btn-ghost" @click="copyText(`${String(idx + 1).padStart(2, '0')}.mp3`, 'Saran Nama File')" title="Salin saran nama file">
+                      <button v-if="!getShotAudioInfo(sb).isSilent" class="btn btn-xs btn-ghost" @click="copyText(`${String(idx + 1).padStart(2, '0')}.mp3`, 'Saran Nama File')" title="Salin saran nama file">
                         <Copy :size="11" /> Salin Nama ({{ String(idx + 1).padStart(2, '0') }}.mp3)
                       </button>
                     </div>

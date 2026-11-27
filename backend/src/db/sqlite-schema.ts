@@ -107,6 +107,7 @@ export const sqliteSchemaStatements = [
     video_prompt TEXT,
     bgm_prompt TEXT,
     sound_effect TEXT,
+    dialogue TEXT,
     description TEXT,
     duration INTEGER DEFAULT 0,
     composed_image TEXT,
@@ -401,7 +402,7 @@ export function initSqliteSchema(sqlite: Database.Database) {
   }
   // 分镜镜头对白音频与 Lip-Sync 音轨及 SFX 音效；旧库补充可空字段
   const storyboardColumns = new Set((sqlite.prepare('PRAGMA table_info(storyboards)').all() as { name: string }[]).map(c => c.name))
-  for (const name of ['audio_url', 'audio_name', 'sfx_audio_url', 'sfx_audio_name']) {
+  for (const name of ['dialogue', 'audio_url', 'audio_name', 'sfx_audio_url', 'sfx_audio_name']) {
     if (!storyboardColumns.has(name)) sqlite.exec(`ALTER TABLE storyboards ADD COLUMN ${name} TEXT`)
   }
   // 剧集背景音乐 (BGM) 与全集独立配音音轨

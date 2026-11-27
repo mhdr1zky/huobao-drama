@@ -129,6 +129,7 @@ export const storyboards = sqliteTable('storyboards', {
   videoPrompt: text('video_prompt'),
   bgmPrompt: text('bgm_prompt'),
   soundEffect: text('sound_effect'),
+  dialogue: text('dialogue'),
   description: text('description'),
   duration: integer('duration').default(0),
   composedImage: text('composed_image'),

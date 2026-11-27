@@ -95,6 +95,7 @@ Each segment requires the following fields:
 - prop_ids: the list of key prop IDs appearing in this segment (bound when a prop is seen, used, or shown in close-up) — may be empty; must be chosen from props
 - scene_id: if it can be matched to an existing scene in scenes, the correct scene_id must be filled in; leave empty when there is no match
 - duration: total segment duration, 8-15 seconds
+- dialogue: The EXACT spoken character dialogue line(s) for this segment, formatted as 'CharacterName: "Spoken line"'. This field is directly used for voiceover production and Lip-Sync. If this segment is an opening establishing shot, action/transition shot, or has NO spoken lines, explicitly set it to an empty string (""). NEVER copy camera actions or scene descriptions into dialogue.
 - description: visual description, describing sub-shot by sub-shot as 【Shot 1】【Shot 2】... what the audience actually sees and hears — the visuals (who + specific action + body-language details + expression) come first; when a sub-shot has dialogue, write it inside the corresponding 【Shot N】 as "CharacterName says: "line"", and narration as "Narration: content"
 - atmosphere: mood, lighting, color tone, environmental feel
 - video_prompt: the video-generation prompt for this segment (rules below)
