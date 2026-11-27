@@ -393,6 +393,9 @@
                         <span v-if="getBoundCharNames(sb).length" class="pill-tag chars">
                           👤 {{ getBoundCharNames(sb).join(', ') }}
                         </span>
+                        <span v-if="idx === storyboards.length - 1" class="pill-tag anchor-shot-tag">
+                          ⚓ JANGKAR ADEGAN TERAKHIR
+                        </span>
                       </div>
                     </div>
                   </div>
@@ -448,6 +451,21 @@
                       </div>
                       <div class="prompt-box-content font-mono">
                         {{ sb.imagePrompt || sb.image_prompt }}
+                      </div>
+                    </div>
+
+                    <!-- CALLOUT JANGKAR ADEGAN TERAKHIR KHUSUS DI SHOT TERAKHIR -->
+                    <div v-if="idx === storyboards.length - 1 && continuityAnchor" class="shot-final-anchor-callout">
+                      <div class="sfa-head">
+                        <span class="sfa-icon">⚓</span>
+                        <strong>JANGKAR KONTINUITAS EPISODE (MATCH-CUT KE EPISODE {{ Number(episodeNumber) + 1 }})</strong>
+                        <span class="sfa-badge">Final Shot Anchor</span>
+                      </div>
+                      <p class="sfa-text">
+                        Kamera mengunci detik penutup episode ini: {{ continuityAnchor.visualAction }}
+                      </p>
+                      <div class="sfa-code font-mono">
+                        <strong>Match-Cut Opening Prompt Ep {{ Number(episodeNumber) + 1 }}:</strong> {{ continuityAnchor.continuityPrompt }}
                       </div>
                     </div>
                   </div>
@@ -870,6 +888,7 @@ const PRINT_CSS = `
   .pill-tag.type { background: #e0e7ff; color: #3730a3; font-weight: 700; }
   .pill-tag.angle { background: #fef3c7; color: #92400e; }
   .pill-tag.movement { background: #ecfdf5; color: #065f46; }
+  .pill-tag.anchor-shot-tag { background: #fef3c7; color: #92400e; font-weight: 800; border: 1px solid #fde68a; }
   .shot-card-body { display: flex; flex-direction: column; gap: 6px; }
   .shot-row { display: flex; flex-direction: column; gap: 1px; }
   .row-label { font-size: 9.5px; font-weight: 700; color: #4b5563; text-transform: uppercase; }
@@ -881,6 +900,14 @@ const PRINT_CSS = `
   .pbox-title { font-weight: 800; font-size: 9px; color: #374151; display: flex; align-items: center; gap: 4px; }
   .pbox-badge { font-size: 8.5px; color: #6b7280; font-weight: 600; }
   .prompt-box-content { font-size: 10px; color: #0f172a; line-height: 1.35; }
+
+  .shot-final-anchor-callout {
+    margin-top: 8px; background: #fffbeb; border: 1px solid #fde68a; border-left: 4px solid #d97706; border-radius: 4px; padding: 8px 10px;
+  }
+  .sfa-head { display: flex; align-items: center; gap: 6px; font-size: 10.5px; font-weight: 800; color: #92400e; margin-bottom: 3px; }
+  .sfa-badge { margin-left: auto; font-size: 8.5px; background: #fde68a; color: #78350f; padding: 1px 5px; border-radius: 3px; font-weight: 700; }
+  .sfa-text { font-size: 11px; color: #78350f; line-height: 1.35; margin-bottom: 5px; }
+  .sfa-code { background: #ffffff; border: 1px solid #fde047; padding: 5px 7px; border-radius: 3px; font-size: 9.5px; color: #1e293b; word-break: break-word; line-height: 1.35; }
 
   /* ANCHOR STYLES */
   .anchor-banner { border-bottom-color: #d97706 !important; }
@@ -1745,6 +1772,60 @@ function downloadStandaloneHtml() {
   color: #0f172a;
   line-height: 1.4;
   word-break: break-word;
+}
+
+.pill-tag.anchor-shot-tag {
+  background: #fef3c7;
+  color: #92400e;
+  font-weight: 800;
+  border: 1px solid #fde68a;
+}
+
+.shot-final-anchor-callout {
+  margin-top: 10px;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  border-left: 4px solid #d97706;
+  border-radius: 6px;
+  padding: 10px 14px;
+}
+
+.sfa-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 800;
+  color: #92400e;
+  margin-bottom: 4px;
+}
+
+.sfa-badge {
+  margin-left: auto;
+  font-size: 9px;
+  background: #fde68a;
+  color: #78350f;
+  padding: 1px 6px;
+  border-radius: 3px;
+  font-weight: 700;
+}
+
+.sfa-text {
+  font-size: 11.5px;
+  color: #78350f;
+  line-height: 1.4;
+  margin-bottom: 6px;
+}
+
+.sfa-code {
+  background: #ffffff;
+  border: 1px solid #fde047;
+  padding: 6px 10px;
+  border-radius: 4px;
+  font-size: 10px;
+  color: #1e293b;
+  word-break: break-word;
+  line-height: 1.4;
 }
 
 /* ANCHOR CARD STYLING */
