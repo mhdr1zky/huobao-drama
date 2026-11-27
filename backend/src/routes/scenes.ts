@@ -13,7 +13,7 @@ const app = new Hono()
 app.post('/', async (c) => {
   const body = await c.req.json()
   if (!body.drama_id) return badRequest(c, 'drama_id 必填')
-  if (!body.location?.trim()) return badRequest(c, '地点必填')
+  if (!body.location?.trim()) return badRequest(c, '地点必填 / location required')
   const ts = now()
   const res = await db.insert(schema.scenes).values({
     dramaId: body.drama_id,

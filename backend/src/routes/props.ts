@@ -16,7 +16,7 @@ const PROP_IMAGE_SIZE = '1024x1024'
 app.post('/', async (c) => {
   const body = await c.req.json()
   if (!body.drama_id) return badRequest(c, 'drama_id 必填')
-  if (!body.name?.trim()) return badRequest(c, '名称必填')
+  if (!body.name?.trim()) return badRequest(c, '名称必填 / name required')
   const ts = now()
   const res = await db.insert(schema.props).values({
     name: body.name.trim(),
