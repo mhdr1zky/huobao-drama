@@ -4462,21 +4462,36 @@ async function copyText(text, label = 'Teks') {
 
 // ====== RESET PRODUKSI AUDIO ======
 async function resetAllAudio() {
-  const count = sbs.value.filter(s => s.audio_url || s.audioUrl).length
+  const audioCount = sbs.value.filter(s => s.audio_url || s.audioUrl).length
+  const dialogueCount = sbs.value.filter(s => (s.dialogue || '').trim().length > 0).length
   const hasVoice = episodeHasVoice.value
-  if (!count && !hasVoice) {
-    toast('Tidak ada audio yang perlu direset.')
+
+  if (!audioCount && !dialogueCount && !hasVoice) {
+    toast('Tidak ada data audio/dialog yang perlu direset.')
     return
   }
-  const msg = `Ini akan menghapus semua audio yang sudah diunggah:\n• ${count} audio dialog per shot\n${hasVoice ? '• 1 voiceover utuh episode\n' : ''}Lanjutkan?`
+
+  const lines = []
+  if (dialogueCount) lines.push(`• ${dialogueCount} hasil ekstrak dialog (field dialogue)`)
+  if (audioCount) lines.push(`• ${audioCount} file audio dialog per shot`)
+  if (hasVoice) lines.push(`• 1 voiceover utuh episode`)
+  const msg = `Ini akan menghapus:\n${lines.join('\n')}\n\nLanjutkan?`
   if (!window.confirm(msg)) return
 
-  const toastId = toast.loading('Mereset semua data audio produksi...')
+  const toastId = toast.loading('Mereset semua data audio & dialog produksi...')
   let errors = 0
   for (const sb of sbs.value) {
+    const patch = {}
     if (sb.audio_url || sb.audioUrl) {
+      patch.audio_url = ''
+      patch.audio_name = ''
+    }
+    if ((sb.dialogue || '').trim().length > 0) {
+      patch.dialogue = ''
+    }
+    if (Object.keys(patch).length) {
       try {
-        await storyboardAPI.update(sb.id, { audio_url: '', audio_name: '' })
+        await storyboardAPI.update(sb.id, patch)
       } catch { errors++ }
     }
   }
@@ -4489,7 +4504,7 @@ async function resetAllAudio() {
   if (errors) {
     toast.error(`Reset selesai dengan ${errors} error.`, { id: toastId })
   } else {
-    toast.success('Semua data audio produksi berhasil direset!', { id: toastId })
+    toast.success('Semua data audio & dialog produksi berhasil direset!', { id: toastId })
   }
 }
 
