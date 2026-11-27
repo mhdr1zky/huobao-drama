@@ -4510,30 +4510,66 @@ async function resetAllAudio() {
 
 // ====== PROMPT EKSTRAK DIALOG DARI AI CHAT ======
 async function copyExtractDialoguePrompt() {
-  const sbList = sbs.value.map((sb, i) => {
-    const desc = (sb.description || sb.result || '').slice(0, 300)
-    return `Shot #${i + 1} — ${sb.title || `Shot ${i + 1}`}\nDeskripsi: ${desc}`
-  }).join('\n\n')
+  const epTitle = episode.value?.title || 'Episode'
+  const dramaTitle = drama?.value?.title || ''
+  const charList = chars.value.map(c => `- ${c.name} (${c.role || 'Karakter'})`).join('\n')
+  const script = scriptContent.value.trim()
 
-  const prompt = `Kamu adalah asisten penulis naskah drama. Tugasmu adalah mengekstrak HANYA kalimat dialog yang diucapkan oleh karakter dari deskripsi storyboard berikut.
+  // Daftar shot sebagai referensi nomor urut
+  const shotList = sbs.value.map((sb, i) =>
+    `Shot #${i + 1}: ${sb.title || `Shot ${i + 1}`}`
+  ).join('\n')
 
-ATURAN WAJIB:
-1. Format output HARUS berupa JSON array saja, tidak ada teks lain di luar JSON
-2. Setiap elemen berisi: { "shot": <nomor shot>, "dialogue": "<dialog>" }
-3. Jika shot TIDAK memiliki dialog (adegan visual/narasi/hening), isi "dialogue" dengan string kosong ""
-4. Format dialog: "NamaKarakter: \\"kalimat ucapan\\"" (pisahkan antar karakter dengan newline \\n)
-5. JANGAN tambahkan deskripsi aksi, narasi, atau keterangan — hanya kalimat yang benar-benar diucapkan
+  let sourceSection = ''
+  if (script) {
+    // Gunakan naskah tulis ulang AI sebagai sumber utama
+    sourceSection = `NASKAH TULIS ULANG (sumber utama untuk dialog):
+${script}
 
-STORYBOARD EPISODE:
-${sbList}
+DAFTAR SHOT STORYBOARD (referensi nomor urut):
+${shotList}`
+  } else {
+    // Fallback: gunakan deskripsi storyboard
+    const sbList = sbs.value.map((sb, i) => {
+      const desc = (sb.description || sb.result || '').trim()
+      return `Shot #${i + 1}: ${sb.title || `Shot ${i + 1}`}\nNarasi: ${desc}`
+    }).join('\n\n')
+    sourceSection = `DESKRIPSI STORYBOARD (sumber untuk rekonstruksi dialog):
+${sbList}`
+  }
 
-OUTPUT (JSON array saja):
+  const prompt = `Kamu adalah penulis naskah drama profesional. Tugasmu adalah mengekstrak dan memetakan dialog ke tiap shot storyboard berdasarkan naskah berikut.
+
+KONTEKS DRAMA:
+Judul: ${dramaTitle ? dramaTitle + ' — ' : ''}${epTitle}
+Genre: Drama post-apocalyptic / survival romance
+
+KARAKTER:
+${charList || '- (tidak ada data karakter)'}
+
+${sourceSection}
+
+TUGAS:
+Cocokkan dialog dari naskah ke nomor shot yang sesuai. Tiap shot berlangsung beberapa detik — perhatikan urutan adegan dan konteksnya.
+
+ATURAN OUTPUT WAJIB:
+1. Output HARUS berupa JSON array saja — mulai langsung dengan '[', tidak ada teks sebelum atau sesudahnya
+2. Format: { "shot": <nomor>, "dialogue": "<dialog>" }
+3. Format dialog: NamaKarakter: "kalimat yang diucapkan" (pisahkan antar karakter dengan \\n)
+4. Shot murni visual tanpa ucapan → "dialogue": ""
+5. Total elemen harus = ${sbs.value.length} (satu per shot)
+
+CONTOH FORMAT:
 [
   { "shot": 1, "dialogue": "" },
-  ...
-]`
+  { "shot": 2, "dialogue": "Sun Jiao: \\"Nama?\\"\nJiang Chen: \\"Jiang Chen... namaku Jiang Chen.\\"" },
+  { "shot": 3, "dialogue": "Sun Jiao: \\"Jawab jujur, dari mana asalmu?\\"" }
+]
 
-  await copyText(prompt, 'Prompt Ekstrak Dialog')
+OUTPUT JSON:
+`
+
+  await copyText(prompt, 'Prompt Ekstrak Dialog dari Naskah')
 }
 
 // ====== IMPORT HASIL EKSTRAK DIALOG DARI AI ======
