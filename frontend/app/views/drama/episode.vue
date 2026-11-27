@@ -1137,8 +1137,8 @@
                         <Upload :size="11" /> {{ getShotAudioInfo(sb).isSilent ? 'Opsional: Unggah Suara/Narasi' : 'Unggah / Drop Audio Dialog' }}
                         <input type="file" accept="audio/*" class="sr-only" @change="uploadShotAudio(sb, $event)" />
                       </label>
-                      <button v-if="getShotAudioInfo(sb).hasDialogue" class="btn btn-xs btn-ghost" @click="copyText(getShotAudioInfo(sb).dialogue, `Dialog Shot #${idx + 1}`)">
-                        <Copy :size="11" /> Salin Dialog
+                      <button v-if="getShotAudioInfo(sb).hasDialogue" class="btn btn-xs btn-primary" @click="copyShotPromptFinal(sb, idx)">
+                        <Copy :size="11" /> Salin Prompt Final
                       </button>
                       <button v-if="!getShotAudioInfo(sb).isSilent" class="btn btn-xs btn-ghost" @click="copyText(`${String(idx + 1).padStart(2, '0')}.mp3`, 'Saran Nama File')" title="Salin saran nama file">
                         <Copy :size="11" /> Salin Nama ({{ String(idx + 1).padStart(2, '0') }}.mp3)
@@ -1167,7 +1167,7 @@
 
                   <div class="flex gap-2">
                     <button class="btn btn-xs btn-secondary flex-1 justify-center" @click="copyAllAudioDialogue">
-                      <Copy :size="11" /> Salin Seluruh Naskah Episode
+                      <Copy :size="11" /> Salin Prompt Final Lengkap Episode
                     </button>
                   </div>
 
@@ -1201,8 +1201,8 @@
                     <li>
                       <span class="ac-guide-num">1</span>
                       <div>
-                        <strong>Lihat & Salin Dialog per Shot</strong>
-                        <div class="ac-guide-sub">Klik "Salin Dialog" atau "Salin Naskah @Karakter" → tempel ke ElevenLabs / AI Chat</div>
+                        <strong>Lihat Dialog & Salin Prompt Final</strong>
+                        <div class="ac-guide-sub">Tiap shot ada tombol "Salin Prompt Final" → tempel langsung ke ElevenLabs / AI Chat</div>
                       </div>
                     </li>
                     <li>
@@ -1229,8 +1229,8 @@
                       <Users :size="15" class="text-primary" />
                       <strong>Profil Suara Karakter ({{ chars.length }})</strong>
                     </div>
-                    <button class="btn btn-xs btn-ghost" @click="copyAllAudioDialogue" title="Salin Seluruh Naskah">
-                      <Copy :size="11" /> Salin Semua
+                    <button class="btn btn-xs btn-ghost" @click="copyAllAudioDialogue" title="Salin Prompt Final Lengkap Episode">
+                      <Copy :size="11" /> Prompt Final
                     </button>
                   </div>
 
@@ -4381,9 +4381,70 @@ async function copyText(text, label = 'Teks') {
   }
 }
 
+async function copyShotPromptFinal(sb, idx) {
+  const info = getShotAudioInfo(sb)
+  if (!info.hasDialogue) return
+  const shotNum = idx + 1
+  const title = sb.title || `Shot ${shotNum}`
+
+  // Cari voice spec untuk karakter yang ada di dialog shot ini
+  const lines = info.dialogue.split('\n').filter(l => l.trim())
+  const charSpecs = workbenchVoiceSpecs.value.filter(v =>
+    info.dialogue.toLowerCase().includes(v.name.toLowerCase())
+  )
+
+  let prompt = `=== PROMPT FINAL VOICEOVER — Shot #${shotNum}: ${title} ===\n\n`
+  prompt += `📋 DIALOG:\n${info.dialogue}\n\n`
+
+  if (charSpecs.length) {
+    prompt += `🎙️ PENGATURAN SUARA PER KARAKTER:\n`
+    for (const c of charSpecs) {
+      prompt += `\n@${c.name} (${c.role})\n`
+      prompt += `  Karakter Suara : ${c.voiceArchetype}\n`
+      prompt += `  ElevenLabs     : ${c.settings}\n`
+    }
+    prompt += '\n'
+  }
+
+  prompt += `💡 INSTRUKSI:\n`
+  prompt += `Baca dialog di atas dengan penuh emosi sesuai karakter. `
+  prompt += `Pastikan intonasi alami dan sesuai konteks adegan film drama post-apocalyptic. `
+  prompt += `Simpan hasil audio dengan nama file: ${String(shotNum).padStart(2, '0')}.mp3`
+
+  await copyText(prompt, `Prompt Final Shot #${shotNum}`)
+}
+
 async function copyAllAudioDialogue() {
-  const parts = workbenchVoiceSpecs.value.map(v => `=== @${v.name} (${v.role}) ===\nElevenLabs: ${v.settings}\nKarakter Suara: ${v.voiceArchetype}\n\nDialog:\n${v.dialogueText}`)
-  await copyText(parts.join('\n\n--------------------\n\n'), 'Semua Dialog Karakter')
+  const epTitle = episode.value?.title || 'Episode'
+  let prompt = `=== PROMPT FINAL VOICEOVER — ${epTitle} (LENGKAP 1 EPISODE) ===\n\n`
+
+  // Daftar pengaturan suara per karakter
+  prompt += `🎙️ PENGATURAN SUARA KARAKTER:\n`
+  for (const v of workbenchVoiceSpecs.value) {
+    prompt += `\n@${v.name} (${v.role})\n`
+    prompt += `  Karakter Suara : ${v.voiceArchetype}\n`
+    prompt += `  ElevenLabs     : ${v.settings}\n`
+  }
+
+  prompt += `\n${'─'.repeat(60)}\n`
+  prompt += `📋 NASKAH LENGKAP PER SHOT:\n\n`
+
+  sbs.value.forEach((sb, i) => {
+    const info = getShotAudioInfo(sb)
+    if (!info.hasDialogue) return
+    prompt += `Shot #${i + 1} — ${sb.title || `Shot ${i + 1}`}\n`
+    prompt += `${info.dialogue}\n`
+    prompt += `[Simpan sebagai: ${String(i + 1).padStart(2, '0')}.mp3]\n\n`
+  })
+
+  prompt += `${'─'.repeat(60)}\n`
+  prompt += `💡 INSTRUKSI:\n`
+  prompt += `Baca setiap dialog dengan penuh emosi sesuai karakter dan konteks adegan. `
+  prompt += `Intonasi harus alami, sinematik, sesuai film drama post-apocalyptic. `
+  prompt += `Ekspor setiap shot sebagai file terpisah sesuai nama yang tertera (01.mp3, 02.mp3, dst.) `
+  prompt += `ATAU ekspor sebagai 1 file audio utuh episode.`
+
+  await copyText(prompt, 'Prompt Final Voiceover Lengkap Episode')
 }
 
 const episodeHasBgm = computed(() => !!(episode.value?.bgm_audio_url || episode.value?.bgmAudioUrl))
