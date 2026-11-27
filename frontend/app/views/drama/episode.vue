@@ -1191,63 +1191,38 @@
                   </div>
                 </div>
 
-                <!-- Panel 1: Musik Latar Utama Episode (BGM Suno AI - Cukup 1 Lagu!) -->
-                <div class="ac-card ac-bgm-card">
-                  <div class="ac-card-head">
-                    <div class="flex items-center gap-2">
-                      <Music :size="15" class="text-purple" />
-                      <strong>Musik Latar (BGM) Episode</strong>
-                    </div>
-                    <span v-if="episodeHasBgm" class="as-status-chip ready">✓ BGM Terpasang</span>
-                    <span v-else class="as-status-chip pending">Menunggu Lagu</span>
-                  </div>
-
-                  <p class="ac-card-desc">
-                    Cukup siapkan <strong>1 file lagu instrumental (1-2 menit)</strong> dari Suno AI untuk mengiringi keseluruhan episode ini. Tidak perlu membuat BGM per shot.
-                  </p>
-
-                  <div class="ac-bgm-prompt-box">
-                    <div class="prompt-box-header">
-                      <span>Rekomendasi Prompt Suno AI:</span>
-                      <button type="button" class="btn btn-xs btn-ghost" @click="copyText(episodeBgmPrompt, 'Prompt Suno BGM')">
-                        <Copy :size="11" /> Salin
-                      </button>
-                    </div>
-                    <pre class="prompt-box-code font-mono">{{ episodeBgmPrompt }}</pre>
-                  </div>
-
-                  <!-- Slot Upload & Player BGM Episode -->
-                  <div v-if="episodeHasBgm" class="ac-bgm-player-wrap mt-2">
-                    <div class="font-mono text-xs text-purple truncate mb-1">
-                      🎵 {{ episode?.bgm_audio_name || episode?.bgmAudioName || 'soundtrack-episode.mp3' }}
-                    </div>
-                    <div class="flex items-center gap-2">
-                      <audio controls :src="'/' + (episode?.bgm_audio_url || episode?.bgmAudioUrl)" class="as-native-audio"></audio>
-                      <button class="btn btn-xs btn-ghost text-danger" @click="removeEpisodeBgm" title="Hapus BGM">
-                        <Trash2 :size="12" />
-                      </button>
-                    </div>
-                  </div>
-                  <div v-else class="mt-2">
-                    <label class="btn btn-sm btn-primary w-full cursor-pointer justify-center">
-                      <Upload :size="12" /> Unggah Lagu BGM Episode (.mp3)
-                      <input type="file" accept="audio/*" class="sr-only" @change="uploadEpisodeBgm" />
-                    </label>
-                  </div>
-                </div>
-
-                <!-- Panel 2: Otomatisasi SFX Callout -->
-                <div class="ac-card ac-sfx-info-card">
-                  <div class="flex items-center gap-2 mb-1">
+                  <!-- Panel 1: Panduan Alur Kerja -->
+                <div class="ac-card ac-guide-card">
+                  <div class="flex items-center gap-2 mb-2">
                     <Sparkles :size="14" class="text-warning" />
-                    <strong class="text-sm">Efek Suara (SFX) Otomatis</strong>
+                    <strong class="text-sm">Panduan Alur Kerja</strong>
                   </div>
-                  <p class="text-xs text-dim m-0 leading-relaxed">
-                    Efek suara aksi dan ambient (langkah kaki, pintu, tamparan, sirene) akan <strong>otomatis dibangkitkan oleh AI generator video</strong> saat pembuatan video klip. Anda tidak perlu repot mencari atau mengunggah efek suara satu per satu.
-                  </p>
+                  <ol class="ac-guide-steps">
+                    <li>
+                      <span class="ac-guide-num">1</span>
+                      <div>
+                        <strong>Lihat & Salin Dialog per Shot</strong>
+                        <div class="ac-guide-sub">Klik "Salin Dialog" atau "Salin Naskah @Karakter" → tempel ke ElevenLabs / AI Chat</div>
+                      </div>
+                    </li>
+                    <li>
+                      <span class="ac-guide-num">2</span>
+                      <div>
+                        <strong>Import Voiceover</strong>
+                        <div class="ac-guide-sub">Unggah per shot <em>atau</em> 1 file voiceover utuh episode di bawah</div>
+                      </div>
+                    </li>
+                    <li>
+                      <span class="ac-guide-num">3</span>
+                      <div>
+                        <strong>Lanjut ke Produksi Video</strong>
+                        <div class="ac-guide-sub">BGM & SFX akan dibuat otomatis saat proses render video</div>
+                      </div>
+                    </li>
+                  </ol>
                 </div>
 
-                <!-- Panel 3: Profil Suara Karakter (ElevenLabs) -->
+                <!-- Panel 2: Profil Suara Karakter (ElevenLabs) -->
                 <div class="ac-card ac-voice-list-card">
                   <div class="ac-card-head">
                     <div class="flex items-center gap-2">
@@ -4603,6 +4578,26 @@ function detectAudioShotIndex(filename, totalShots) {
   return -1
 }
 
+/**
+ * Returns audio/dialogue info for a storyboard shot.
+ * - hasDialogue: true when the shot has actual spoken dialogue
+ * - isSilent: true when it's a visual-only shot (no dialogue)
+ * - dialogue: the full dialogue text (may be multi-character)
+ * - sceneDesc: truncated scene description for silent shots
+ */
+function getShotAudioInfo(sb) {
+  const dialogueText = ((sb.dialogue ?? sb.dialog ?? '') + '').trim()
+  const hasDialogue = dialogueText.length > 0
+  const rawDesc = sb.description || sb.result || ''
+  const sceneDesc = rawDesc.length > 120 ? rawDesc.slice(0, 120) + '…' : rawDesc
+  return {
+    hasDialogue,
+    isSilent: !hasDialogue,
+    dialogue: dialogueText,
+    sceneDesc,
+  }
+}
+
 async function uploadShotSfx(sb, event) {
   const file = event?.target?.files?.[0]
   if (!file || !sb) return
@@ -5083,6 +5078,108 @@ function dataURLtoFile(dataurl, filename) {
   background: rgba(217, 119, 6, 0.12);
   color: #b45309;
   border: 1px solid rgba(217, 119, 6, 0.25);
+}
+/* silent shot muted gray badge */
+.as-status-chip.silent {
+  background: var(--bg-2, #f1f3f6);
+  color: var(--text-2, #5c6370);
+  border: 1px solid var(--border, #e7e9ee);
+}
+
+/* Dialogue block — green tinted box for shots with dialogue */
+.as-dialogue-block {
+  background: rgba(22, 163, 74, 0.07);
+  border: 1px solid rgba(22, 163, 74, 0.22);
+  border-radius: 8px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.dialogue-block-label {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #15803d;
+  letter-spacing: 0.01em;
+}
+
+/* Silent block — muted gray for visual-only shots */
+.as-silent-block {
+  background: var(--bg-2, #f1f3f6);
+  border: 1px solid var(--border, #e7e9ee);
+  border-radius: 8px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.silent-block-label {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--text-2, #5c6370);
+  letter-spacing: 0.01em;
+}
+.as-scene-desc-text {
+  font-size: 11.5px;
+  color: var(--text-1, #3a3f47);
+  line-height: 1.5;
+  font-style: italic;
+}
+.silent-note-text {
+  font-size: 11px;
+  color: var(--text-2, #5c6370);
+  line-height: 1.4;
+  margin-top: 2px;
+}
+
+/* Silent shot card — slightly dimmer */
+.as-shot-audio-card.is-silent-shot {
+  opacity: 0.80;
+}
+
+/* Workflow guide card in sidebar */
+.ac-guide-card {
+  background: var(--surface-raised, #ffffff);
+  border: 1px solid var(--border, #e7e9ee);
+  border-radius: var(--radius, 10px);
+  padding: 12px 14px;
+}
+.ac-guide-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.ac-guide-steps li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.ac-guide-num {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  min-width: 20px;
+  border-radius: 50%;
+  background: var(--accent, #f97316);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  margin-top: 1px;
+}
+.ac-guide-steps strong {
+  font-size: 12.5px;
+  color: var(--text-0, #17181a);
+}
+.ac-guide-sub {
+  font-size: 11px;
+  color: var(--text-2, #5c6370);
+  margin-top: 2px;
+  line-height: 1.4;
 }
 .as-dialogue-quote {
   font-size: 12.5px;
