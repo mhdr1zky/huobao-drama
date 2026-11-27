@@ -1021,22 +1021,29 @@
                 {{ episodeHasVoice ? '✓ 1 Voiceover Episode Siap' : 'Opsional: 1 Voiceover Utuh' }}
               </span>
 
-              <div class="ml-auto flex gap-1 audio-bar-actions">
+              <div class="ml-auto flex gap-1 audio-bar-actions flex-wrap">
+                <!-- Ekstrak Dialog dari AI Chat -->
+                <button class="btn btn-sm btn-secondary" :disabled="!sbs.length" @click="copyExtractDialoguePrompt" title="Salin prompt untuk mengekstrak dialog dari AI Chat lain (ChatGPT, Gemini, dll.)">
+                  <FileText :size="12" />
+                  Prompt Ekstrak Dialog
+                </button>
+                <!-- Import hasil ekstrak dari AI -->
+                <button class="btn btn-sm btn-secondary" :disabled="!sbs.length" @click="showImportDialogueModal = true" title="Import hasil ekstrak dialog dari AI Chat">
+                  <FileInput :size="12" />
+                  Import Hasil AI
+                </button>
                 <button class="btn btn-sm btn-primary" :disabled="!sbs.length" @click="showAudioBatchModal = true" title="Unggah Banyak Audio Dialog ElevenLabs Sekaligus">
                   <FolderUp :size="12" />
                   Unggah Batch Dialog
                 </button>
-                <button class="btn btn-sm btn-secondary" :disabled="!sbs.length" @click="showAudioPdfModal = true" title="Ekspor Lembar Panduan Audio PDF">
-                  <Printer :size="12" />
-                  Ekspor PDF Audio
-                </button>
-                <button class="btn btn-sm btn-ghost" @click="copyAllAudioDialogue" title="Salin Seluruh Naskah Dialog Karakter">
+                <button class="btn btn-sm btn-ghost" @click="copyAllAudioDialogue" title="Salin Prompt Final Voiceover Lengkap">
                   <Copy :size="12" />
-                  Salin Semua Dialog
+                  Prompt Final VO
                 </button>
-                <button class="btn btn-sm btn-ghost" @click="copyText(episodeBgmPrompt, 'Prompt BGM Episode')" title="Salin Prompt Musik Suno AI untuk 1 Episode">
-                  <Music :size="12" />
-                  Salin Prompt BGM
+                <!-- Reset semua audio produksi -->
+                <button class="btn btn-sm btn-ghost text-danger" :disabled="!sbs.length" @click="resetAllAudio" title="Hapus semua audio yang sudah diunggah (reset produksi audio)">
+                  <RotateCcw :size="12" />
+                  Reset Audio
                 </button>
               </div>
             </div>
@@ -1249,6 +1256,77 @@
                   </div>
                 </div>
               </aside>
+            </div>
+          </div>
+
+          <!-- ===== MODAL: Import Hasil Ekstrak Dialog dari AI ===== -->
+          <div v-if="showImportDialogueModal" class="modal-overlay" @click.self="showImportDialogueModal = false">
+            <div class="modal-box aidialog-import-box">
+              <div class="modal-box-head">
+                <span class="modal-box-title">
+                  <FileInput :size="15" class="text-primary" />
+                  Import Hasil Ekstrak Dialog dari AI Chat
+                </span>
+                <button class="btn btn-xs btn-ghost" @click="showImportDialogueModal = false">✕</button>
+              </div>
+
+              <!-- Step 1: Salin prompt ekstrak -->
+              <div class="aidialog-step">
+                <div class="aidialog-step-num">1</div>
+                <div class="aidialog-step-body">
+                  <strong>Salin Prompt Ekstrak Dialog</strong>
+                  <div class="aidialog-step-sub">Tempel ke ChatGPT / Gemini / Claude bersama PDF/naskah dramamu</div>
+                  <button class="btn btn-xs btn-secondary mt-1" @click="copyExtractDialoguePrompt">
+                    <Copy :size="11" /> Salin Prompt Ekstrak Dialog
+                  </button>
+                </div>
+              </div>
+
+              <!-- Step 2: Paste hasil JSON -->
+              <div class="aidialog-step">
+                <div class="aidialog-step-num">2</div>
+                <div class="aidialog-step-body">
+                  <strong>Paste Hasil JSON dari AI</strong>
+                  <div class="aidialog-step-sub">AI akan mengembalikan JSON array. Paste di bawah ini:</div>
+                  <textarea
+                    v-model="importDialogueJson"
+                    class="aidialog-textarea font-mono"
+                    placeholder='Contoh output AI:
+[
+  { "shot": 1, "dialogue": "" },
+  { "shot": 2, "dialogue": "Sun Jiao: \"Nama?\"\nJiang Chen: \"Jiang Chen...\"" },
+  { "shot": 3, "dialogue": "Sun Jiao: \"Jawab pertanyaanku!\"" }
+]'
+                    rows="10"
+                  ></textarea>
+                </div>
+              </div>
+
+              <!-- Preview & Validasi -->
+              <div v-if="importDialogueParsed.length" class="aidialog-preview">
+                <div class="aidialog-preview-title">📋 Preview ({{ importDialogueParsed.filter(x => x.dialogue).length }} shot ada dialog, {{ importDialogueParsed.filter(x => !x.dialogue).length }} kosong)</div>
+                <div class="aidialog-preview-list">
+                  <div v-for="item in importDialogueParsed" :key="item.shot" class="aidialog-preview-row" :class="{ 'has-dialog': item.dialogue }">
+                    <span class="aidialog-shot-num">Shot #{{ item.shot }}</span>
+                    <span class="aidialog-preview-text">{{ item.dialogue || '(hening/visual)' }}</span>
+                  </div>
+                </div>
+              </div>
+              <div v-else-if="importDialogueJson.trim() && !importDialogueParsed.length" class="aidialog-error">
+                ⚠️ Format JSON tidak valid. Pastikan format sesuai contoh di atas.
+              </div>
+
+              <!-- Aksi -->
+              <div class="modal-box-foot">
+                <button class="btn btn-sm btn-ghost" @click="showImportDialogueModal = false">Batal</button>
+                <button
+                  class="btn btn-sm btn-primary"
+                  :disabled="!importDialogueParsed.length"
+                  @click="applyImportedDialogue"
+                >
+                  <FileInput :size="12" /> Terapkan ke Storyboard
+                </button>
+              </div>
             </div>
           </div>
 
@@ -1943,6 +2021,7 @@ import {
   Users, FileText, FolderKanban, Clapperboard, Download, Loader2,
   Plus, X, ListTodo, CircleHelp, Sparkles, Film, Printer, Anchor, Volume2,
   Copy, Mic, Music, Upload, Trash2, Check, UploadCloud, FolderUp, Layers,
+  FileInput, RotateCcw,
 } from 'lucide-vue-next'
 import { api, dramaAPI, episodeAPI, storyboardAPI, characterAPI, sceneAPI, propAPI, taskAPI, mergeAPI, aiConfigAPI, uploadAPI, settingsAPI } from '~/composables/useApi'
 import { startTour, autoTour } from '~/composables/useTour'
@@ -4381,6 +4460,113 @@ async function copyText(text, label = 'Teks') {
   }
 }
 
+// ====== RESET PRODUKSI AUDIO ======
+async function resetAllAudio() {
+  const count = sbs.value.filter(s => s.audio_url || s.audioUrl).length
+  const hasVoice = episodeHasVoice.value
+  if (!count && !hasVoice) {
+    toast('Tidak ada audio yang perlu direset.')
+    return
+  }
+  const msg = `Ini akan menghapus semua audio yang sudah diunggah:\n• ${count} audio dialog per shot\n${hasVoice ? '• 1 voiceover utuh episode\n' : ''}Lanjutkan?`
+  if (!window.confirm(msg)) return
+
+  const toastId = toast.loading('Mereset semua data audio produksi...')
+  let errors = 0
+  for (const sb of sbs.value) {
+    if (sb.audio_url || sb.audioUrl) {
+      try {
+        await storyboardAPI.update(sb.id, { audio_url: '', audio_name: '' })
+      } catch { errors++ }
+    }
+  }
+  if (hasVoice) {
+    try {
+      await episodeAPI.update(epId.value, { voice_audio_url: '', voice_audio_name: '' })
+    } catch { errors++ }
+  }
+  await refresh()
+  if (errors) {
+    toast.error(`Reset selesai dengan ${errors} error.`, { id: toastId })
+  } else {
+    toast.success('Semua data audio produksi berhasil direset!', { id: toastId })
+  }
+}
+
+// ====== PROMPT EKSTRAK DIALOG DARI AI CHAT ======
+async function copyExtractDialoguePrompt() {
+  const sbList = sbs.value.map((sb, i) => {
+    const desc = (sb.description || sb.result || '').slice(0, 300)
+    return `Shot #${i + 1} — ${sb.title || `Shot ${i + 1}`}\nDeskripsi: ${desc}`
+  }).join('\n\n')
+
+  const prompt = `Kamu adalah asisten penulis naskah drama. Tugasmu adalah mengekstrak HANYA kalimat dialog yang diucapkan oleh karakter dari deskripsi storyboard berikut.
+
+ATURAN WAJIB:
+1. Format output HARUS berupa JSON array saja, tidak ada teks lain di luar JSON
+2. Setiap elemen berisi: { "shot": <nomor shot>, "dialogue": "<dialog>" }
+3. Jika shot TIDAK memiliki dialog (adegan visual/narasi/hening), isi "dialogue" dengan string kosong ""
+4. Format dialog: "NamaKarakter: \\"kalimat ucapan\\"" (pisahkan antar karakter dengan newline \\n)
+5. JANGAN tambahkan deskripsi aksi, narasi, atau keterangan — hanya kalimat yang benar-benar diucapkan
+
+STORYBOARD EPISODE:
+${sbList}
+
+OUTPUT (JSON array saja):
+[
+  { "shot": 1, "dialogue": "" },
+  ...
+]`
+
+  await copyText(prompt, 'Prompt Ekstrak Dialog')
+}
+
+// ====== IMPORT HASIL EKSTRAK DIALOG DARI AI ======
+const showImportDialogueModal = ref(false)
+const importDialogueJson = ref('')
+
+const importDialogueParsed = computed(() => {
+  const raw = importDialogueJson.value.trim()
+  if (!raw) return []
+  try {
+    let jsonStr = raw
+    const match = raw.match(/\[[\s\S]*\]/)
+    if (match) jsonStr = match[0]
+    const arr = JSON.parse(jsonStr)
+    if (!Array.isArray(arr)) return []
+    return arr.filter(x => typeof x.shot === 'number').map(x => ({
+      shot: x.shot,
+      dialogue: (x.dialogue || '').trim(),
+    }))
+  } catch {
+    return []
+  }
+})
+
+async function applyImportedDialogue() {
+  const items = importDialogueParsed.value
+  if (!items.length) return
+  const toastId = toast.loading(`Menerapkan ${items.length} data dialog ke storyboard...`)
+  let updated = 0
+  let errors = 0
+  for (const item of items) {
+    const sb = sbs.value[item.shot - 1]
+    if (!sb) continue
+    try {
+      await storyboardAPI.update(sb.id, { dialogue: item.dialogue })
+      updated++
+    } catch { errors++ }
+  }
+  await refresh()
+  showImportDialogueModal.value = false
+  importDialogueJson.value = ''
+  if (errors) {
+    toast.error(`Selesai: ${updated} berhasil, ${errors} error.`, { id: toastId })
+  } else {
+    toast.success(`${updated} dialog berhasil diimpor ke storyboard!`, { id: toastId })
+  }
+}
+
 async function copyShotPromptFinal(sb, idx) {
   const info = getShotAudioInfo(sb)
   if (!info.hasDialogue) return
@@ -5241,6 +5427,154 @@ function dataURLtoFile(dataurl, filename) {
   color: var(--text-2, #5c6370);
   margin-top: 2px;
   line-height: 1.4;
+}
+
+/* ===== MODAL: Import Dialog dari AI ===== */
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.55);
+  z-index: 999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+.modal-box {
+  background: var(--surface-raised, #ffffff);
+  border: 1px solid var(--border, #e7e9ee);
+  border-radius: 14px;
+  box-shadow: 0 8px 40px rgba(0,0,0,0.18);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 20px 22px;
+  width: 100%;
+  max-height: 90vh;
+  overflow-y: auto;
+}
+.aidialog-import-box {
+  max-width: 620px;
+}
+.modal-box-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.modal-box-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-0, #17181a);
+}
+.modal-box-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  border-top: 1px solid var(--border, #e7e9ee);
+  padding-top: 12px;
+}
+.aidialog-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+.aidialog-step-num {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  min-width: 24px;
+  border-radius: 50%;
+  background: var(--accent, #f97316);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  margin-top: 2px;
+}
+.aidialog-step-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.aidialog-step-body strong {
+  font-size: 13px;
+  color: var(--text-0, #17181a);
+}
+.aidialog-step-sub {
+  font-size: 11.5px;
+  color: var(--text-2, #5c6370);
+}
+.aidialog-textarea {
+  width: 100%;
+  background: var(--bg-2, #f1f3f6);
+  border: 1px solid var(--border, #e7e9ee);
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 11.5px;
+  color: var(--text-0, #17181a);
+  resize: vertical;
+  min-height: 160px;
+  margin-top: 6px;
+  outline: none;
+  line-height: 1.5;
+}
+.aidialog-textarea:focus {
+  border-color: var(--accent, #f97316);
+}
+.aidialog-preview {
+  background: var(--bg-2, #f1f3f6);
+  border: 1px solid var(--border, #e7e9ee);
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+.aidialog-preview-title {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text-1, #3a3f47);
+  margin-bottom: 8px;
+}
+.aidialog-preview-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 200px;
+  overflow-y: auto;
+}
+.aidialog-preview-row {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  font-size: 11px;
+  opacity: 0.55;
+}
+.aidialog-preview-row.has-dialog {
+  opacity: 1;
+}
+.aidialog-shot-num {
+  font-weight: 700;
+  color: var(--accent, #f97316);
+  min-width: 56px;
+  font-family: monospace;
+  font-size: 10.5px;
+}
+.aidialog-preview-text {
+  color: var(--text-1, #3a3f47);
+  line-height: 1.4;
+  white-space: pre-line;
+}
+.aidialog-error {
+  font-size: 12px;
+  color: #dc2626;
+  background: rgba(220, 38, 38, 0.08);
+  border: 1px solid rgba(220, 38, 38, 0.25);
+  border-radius: 6px;
+  padding: 8px 12px;
 }
 .as-dialogue-quote {
   font-size: 12.5px;
