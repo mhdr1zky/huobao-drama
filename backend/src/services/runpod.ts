@@ -1,4 +1,4 @@
-import { logTaskError, logTaskProgress, logTaskSuccess } from '../utils/task-logger.js'
+import { logTaskError, logTaskProgress, logTaskSuccess, logTaskWarn } from '../utils/task-logger.js'
 
 // ─── RunPod GraphQL API base ──────────────────────────────────────────────────
 export const RUNPOD_GRAPHQL_ENDPOINT = 'https://api.runpod.io/graphql'

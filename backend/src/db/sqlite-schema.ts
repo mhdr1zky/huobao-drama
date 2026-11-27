@@ -109,6 +109,8 @@ export const sqliteSchemaStatements = [
     last_frame_image TEXT,
     reference_images TEXT,
     video_url TEXT,
+    audio_url TEXT,
+    audio_name TEXT,
     subtitle_url TEXT,
     composed_video_url TEXT,
     status TEXT DEFAULT 'pending',
@@ -389,6 +391,11 @@ export function initSqliteSchema(sqlite: Database.Database) {
   const characterColumns = new Set((sqlite.prepare('PRAGMA table_info(characters)').all() as { name: string }[]).map(c => c.name))
   for (const name of ['voice_audio_url', 'voice_audio_name']) {
     if (!characterColumns.has(name)) sqlite.exec(`ALTER TABLE characters ADD COLUMN ${name} TEXT`)
+  }
+  // 分镜镜头对白音频与 Lip-Sync 音轨；旧库补充可空字段
+  const storyboardColumns = new Set((sqlite.prepare('PRAGMA table_info(storyboards)').all() as { name: string }[]).map(c => c.name))
+  for (const name of ['audio_url', 'audio_name']) {
+    if (!storyboardColumns.has(name)) sqlite.exec(`ALTER TABLE storyboards ADD COLUMN ${name} TEXT`)
   }
   const insertSeed = sqlite.prepare(SEED_SQL)
   const upgradeSeed = sqlite.prepare(UPGRADE_SQL)

@@ -131,6 +131,8 @@ export const storyboards = sqliteTable('storyboards', {
   lastFrameImage: text('last_frame_image'),
   referenceImages: text('reference_images'),
   videoUrl: text('video_url'),
+  audioUrl: text('audio_url'),
+  audioName: text('audio_name'),
   subtitleUrl: text('subtitle_url'),
   composedVideoUrl: text('composed_video_url'),
   status: text('status').default('pending'),

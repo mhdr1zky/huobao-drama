@@ -655,6 +655,10 @@
                         <span class="video-task-sep">·</span>
                         <span class="video-task-loc truncate">{{ task.meta }}</span>
                       </template>
+                      <template v-if="task.storyboard.audio_url || task.storyboard.audioUrl">
+                        <span class="video-task-sep">·</span>
+                        <span class="video-task-audio-tag" title="Trek audio dialog ready untuk Lip-Sync">🎙️ Audio</span>
+                      </template>
                     </div>
                     <div v-if="task.error" class="video-task-error" :title="task.error">
                       {{ videoErrorLabel(task.id, task.error) }}
@@ -880,6 +884,48 @@
                     </div>
                     <div v-else class="video-bound-refs-empty">{{ t('episode.inspector.noBoundRefs') }}</div>
                   </section>
+
+                  <!-- Audio & Lip-Sync Cue Section -->
+                  <section class="video-inspector-section video-audio-lipsync-section">
+                    <div class="video-inspector-prompt-head">
+                      <div class="flex items-center gap-1">
+                        <Mic :size="12" class="text-primary" />
+                        <span class="video-inspector-label">Trek Audio Dialog & Lip-Sync</span>
+                      </div>
+                      <span v-if="selectedSb?.audio_url || selectedSb?.audioUrl" class="tag is-success mono">Ready</span>
+                      <span v-else class="tag mono">Belum Ada</span>
+                    </div>
+
+                    <div v-if="selectedSb?.audio_url || selectedSb?.audioUrl" class="video-audio-player-card">
+                      <div class="audio-head-row">
+                        <span class="audio-filename font-mono truncate" :title="selectedSb.audio_name || selectedSb.audioName || 'dialog-audio.mp3'">
+                          🎵 {{ selectedSb.audio_name || selectedSb.audioName || 'dialog-audio.mp3' }}
+                        </span>
+                        <button class="btn btn-xs btn-ghost text-danger" @click="removeShotAudio(selectedSb)" title="Hapus Audio">
+                          <Trash2 :size="11" />
+                        </button>
+                      </div>
+                      <audio controls :src="'/' + (selectedSb.audio_url || selectedSb.audioUrl)" class="video-audio-ctrl"></audio>
+                      <div class="audio-status-callout">
+                        ✨ Trek audio ini otomatis diumpankan ke AI video untuk sinkronisasi Lip-Sync bibir saat generate.
+                      </div>
+                    </div>
+
+                    <div v-else class="video-audio-upload-card">
+                      <div class="audio-cue-text font-mono truncate" :title="selectedSb.dialogue || selectedSb.result || selectedSb.description">
+                        "{{ selectedSb.dialogue || selectedSb.result || selectedSb.description || 'Dialog Shot' }}"
+                      </div>
+                      <div class="flex gap-1 mt-1">
+                        <label class="btn btn-xs btn-secondary cursor-pointer">
+                          <Upload :size="11" /> Unggah Audio Dialog (.mp3/.wav)
+                          <input type="file" accept="audio/*" class="sr-only" @change="uploadShotAudio(selectedSb, $event)" />
+                        </label>
+                        <button class="btn btn-xs btn-ghost" @click="prodTab = 'audio'" title="Ke Meja Kerja Produksi Audio">
+                          Ke Meja Audio
+                        </button>
+                      </div>
+                    </div>
+                  </section>
                 </div>
 
                 <!-- 分镜时长 + 生成操作常驻底部：不随检查器内容滚动 -->
@@ -936,10 +982,15 @@
             <div class="prod-section-bar">
               <span class="dim" style="font-size:12px">Produksi Audio</span>
               <span class="tag mono">{{ chars.length }} Karakter Suara</span>
+              <span class="tag mono">{{ sbs.filter(s => s.audio_url || s.audioUrl).length }}/{{ sbs.length }} Audio Shot Siap</span>
               <span class="tag mono">{{ workbenchSfxList.length }} Efek Suara (SFX)</span>
               <span class="tag mono">3 Track BGM</span>
               <div class="ml-auto flex gap-1 audio-bar-actions">
-                <button class="btn btn-sm" @click="showAudioModal = true" title="Buka Dialog Studio Audio Lengkap">
+                <button class="btn btn-sm btn-primary" :disabled="!sbs.length" @click="showAudioPdfModal = true">
+                  <Printer :size="12" />
+                  Ekspor PDF Lembar Audio
+                </button>
+                <button class="btn btn-sm btn-ghost" @click="showAudioModal = true" title="Buka Dialog Studio Audio Lengkap">
                   <Volume2 :size="12" />
                   Dialog Studio Audio
                 </button>
@@ -955,20 +1006,65 @@
                   <Music :size="12" />
                   Salin Prompt BGM
                 </button>
-                <button class="btn btn-sm btn-ghost" :disabled="!sbs.length" @click="showPdfExportModal = true">
-                  <Printer :size="12" />
-                  Ekspor PDF
-                </button>
               </div>
             </div>
 
-            <!-- Grid 3 Kolom Studio Audio -->
-            <div class="audio-studio-workbench">
-              <!-- Kolom 1: Voiceover & TTS Karakter -->
-              <section class="as-col as-col-tts">
+            <!-- Grid 4 Kolom Studio Audio -->
+            <div class="audio-studio-workbench is-four-cols">
+              <!-- Kolom 1: Trek Audio Dialog & Lip-Sync per Shot -->
+              <section class="as-col as-col-shots">
                 <div class="as-col-header">
                   <div class="as-col-title">
                     <Mic :size="15" class="text-primary" />
+                    <strong>Trek Dialog & Lip-Sync per Shot</strong>
+                  </div>
+                  <span class="as-count">{{ sbs.filter(s => s.audio_url || s.audioUrl).length }}/{{ sbs.length }} Siap</span>
+                </div>
+                <div class="as-col-body">
+                  <div v-if="!sbs.length" class="as-empty-note">
+                    Belum ada storyboard. Buat atau impor storyboard di tab Produksi Video.
+                  </div>
+                  <div v-for="(sb, idx) in sbs" :key="sb.id || idx" class="as-shot-audio-card">
+                    <div class="as-shot-top">
+                      <span class="as-shot-num font-mono">Shot #{{ idx + 1 }}</span>
+                      <strong class="as-shot-title truncate">{{ sb.title || `Shot ${idx + 1}` }}</strong>
+                      <span v-if="sb.audio_url || sb.audioUrl" class="as-status-chip ready">✓ Siap Lip-Sync</span>
+                      <span v-else class="as-status-chip pending">Menunggu Audio</span>
+                    </div>
+
+                    <div class="as-dialogue-quote">
+                      "{{ sb.dialogue || sb.result || sb.description || 'Tidak ada teks dialog' }}"
+                    </div>
+
+                    <div v-if="sb.audio_url || sb.audioUrl" class="as-audio-playback">
+                      <div class="as-audio-filename font-mono truncate">
+                        🎵 {{ sb.audio_name || sb.audioName || 'audio-dialog.mp3' }}
+                      </div>
+                      <div class="flex items-center gap-2">
+                        <audio controls :src="'/' + (sb.audio_url || sb.audioUrl)" class="as-native-audio"></audio>
+                        <button class="btn btn-xs btn-ghost text-danger" @click="removeShotAudio(sb)" title="Hapus Audio">
+                          <Trash2 :size="12" />
+                        </button>
+                      </div>
+                    </div>
+                    <div v-else class="as-audio-upload-action">
+                      <label class="btn btn-xs btn-primary cursor-pointer">
+                        <Upload :size="11" /> Unggah Audio Dialog (.mp3/.wav)
+                        <input type="file" accept="audio/*" class="sr-only" @change="uploadShotAudio(sb, $event)" />
+                      </label>
+                      <button class="btn btn-xs btn-ghost" @click="copyText(sb.dialogue || sb.result || sb.description, `Dialog Shot #${idx + 1}`)">
+                        <Copy :size="11" /> Salin Teks
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+              <!-- Kolom 2: Voiceover & TTS Karakter -->
+              <section class="as-col as-col-tts">
+                <div class="as-col-header">
+                  <div class="as-col-title">
+                    <Users :size="15" class="text-primary" />
                     <strong>Voiceover & TTS (ElevenLabs)</strong>
                   </div>
                   <span class="as-count">{{ chars.length }} Karakter</span>
@@ -995,7 +1091,7 @@
                 </div>
               </section>
 
-              <!-- Kolom 2: Foley & Sound Effects (SFX) -->
+              <!-- Kolom 3: Foley & Sound Effects (SFX) -->
               <section class="as-col as-col-sfx">
                 <div class="as-col-header">
                   <div class="as-col-title">
@@ -1018,7 +1114,7 @@
                 </div>
               </section>
 
-              <!-- Kolom 3: Soundtrack & BGM (Suno AI) -->
+              <!-- Kolom 4: Soundtrack & BGM (Suno AI) -->
               <section class="as-col as-col-bgm">
                 <div class="as-col-header">
                   <div class="as-col-title">
@@ -1684,6 +1780,15 @@
         @close="showPdfExportModal = false"
       />
 
+      <AudioPdfExportModal
+        :open="showAudioPdfModal"
+        :drama-title="drama?.title"
+        :episode-number="episodeNumber"
+        :characters-list="chars"
+        :storyboards="sbs"
+        @close="showAudioPdfModal = false"
+      />
+
       <AudioProductionModal
         :open="showAudioModal"
         :characters-list="chars"
@@ -1709,7 +1814,7 @@ import { useI18n } from 'vue-i18n'
 import {
   Users, FileText, FolderKanban, Clapperboard, Download, Loader2,
   Plus, X, ListTodo, CircleHelp, Sparkles, Film, Printer, Anchor, Volume2,
-  Copy, Mic, Music,
+  Copy, Mic, Music, Upload, Trash2, Check,
 } from 'lucide-vue-next'
 import { api, dramaAPI, episodeAPI, storyboardAPI, characterAPI, sceneAPI, propAPI, taskAPI, mergeAPI, aiConfigAPI, uploadAPI, settingsAPI } from '~/composables/useApi'
 import { startTour, autoTour } from '~/composables/useTour'
@@ -1722,6 +1827,7 @@ import AiChatPromptModal from '~/components/AiChatPromptModal.vue'
 import AssetImportModal from '~/components/AssetImportModal.vue'
 import StoryboardImportModal from '~/components/StoryboardImportModal.vue'
 import StoryboardPdfExportModal from '~/components/StoryboardPdfExportModal.vue'
+import AudioPdfExportModal from '~/components/AudioPdfExportModal.vue'
 import AudioProductionModal from '~/components/AudioProductionModal.vue'
 import EpisodeAnchorModal from '~/components/EpisodeAnchorModal.vue'
 
@@ -1763,6 +1869,7 @@ const showImportModal = ref(false)
 const importModalTarget = ref('all')
 const showStoryboardImportModal = ref(false)
 const showPdfExportModal = ref(false)
+const showAudioPdfModal = ref(false)
 const showAudioModal = ref(false)
 const showAnchorModal = ref(false)
 
@@ -2778,13 +2885,14 @@ const assetReadyCount = computed(() => charImgCount.value + sceneImgCount.value 
 
 const prodTabDefs = computed(() => [
   { id: 'assets', label: t('episode.prod.assets'), icon: FolderKanban, badge: assetTotalCount.value ? `${assetReadyCount.value}/${assetTotalCount.value}` : '' },
-  { id: 'videos', label: t('episode.prod.videos'), icon: Clapperboard, badge: sbs.value.length ? `${shotVidCount.value}/${sbs.value.length}` : '' },
   { id: 'audio', label: 'Produksi Audio', icon: Volume2, badge: `${chars.value.length} Suara` },
+  { id: 'videos', label: t('episode.prod.videos'), icon: Clapperboard, badge: sbs.value.length ? `${shotVidCount.value}/${sbs.value.length}` : '' },
 ])
 
 const mainStageDefs = computed(() => ([
   { id: 'script', label: t('episode.stage.script'), desc: t('episode.stage.scriptDesc'), icon: FileText },
   { id: 'assets', label: t('episode.prod.assets'), desc: t('episode.stage.assetsDesc'), icon: FolderKanban },
+  { id: 'audio', label: 'Produksi Audio', desc: 'Voiceover, SFX & Lip-Sync', icon: Volume2 },
   { id: 'videos', label: t('episode.stage.videos'), desc: t('episode.stage.videosDesc'), icon: Clapperboard },
   { id: 'export', label: t('episode.stage.export'), desc: t('episode.stage.exportDesc'), icon: Download },
 ]))
@@ -2803,8 +2911,8 @@ const sidebarSections = computed(() => ([
     label: t('episode.stage.production'),
     items: [
       { key: 'prod:assets', label: t('episode.prod.assets'), desc: '', icon: Users },
-      { key: 'prod:videos', label: t('episode.prod.videos'), desc: '', icon: Clapperboard },
       { key: 'prod:audio', label: 'Produksi Audio', desc: '', icon: Volume2 },
+      { key: 'prod:videos', label: t('episode.prod.videos'), desc: '', icon: Clapperboard },
     ],
   },
   {
@@ -2890,6 +2998,7 @@ const activeSubStepKey = computed(() => {
 const mainProgressSteps = computed(() => [
   { id: 'script', label: t('episode.stage.script') },
   { id: 'assets', label: t('episode.prod.assets') },
+  { id: 'audio', label: 'Produksi Audio' },
   { id: 'videos', label: t('episode.stage.videos') },
   { id: 'export', label: t('episode.stage.export') },
 ])
@@ -3847,6 +3956,11 @@ async function genVid(sb, opts = {}) {
   }
 
   const referenceImages = getShotReferenceImages(sb)
+  const audioUrls = []
+  const sbAudio = sb.audio_url || sb.audioUrl
+  if (sbAudio) {
+    audioUrls.push(sbAudio)
+  }
   // 参考素材完全来自分镜绑定的角色/场景/道具图片
   const params = {
     storyboard_id: sb.id,
@@ -3858,6 +3972,7 @@ async function genVid(sb, opts = {}) {
     model: bareModelName(videoModel.value) || undefined,
     config_id: ownerConfigId(videoModelOptions.value, videoModel.value),
     reference_image_urls: referenceImages,
+    reference_audio_urls: audioUrls.length ? audioUrls : undefined,
   }
   if (!params.prompt && !referenceImages.length) {
     toast.error(t('episode.vid.needRefOrPrompt'))
@@ -4095,6 +4210,42 @@ async function copyAllBgmPrompts() {
   const parts = workbenchBgmSpecs.map(b => `${b.phase} - ${b.title} (${b.tempo}):\nPrompt: ${b.prompt}`)
   await copyText(parts.join('\n\n'), 'Semua Prompt Soundtrack BGM')
 }
+
+async function uploadShotAudio(sb, event) {
+  const file = event?.target?.files?.[0]
+  if (!file || !sb) return
+  const shotNum = sbs.value.indexOf(sb) + 1
+  const toastId = toast.loading(`Mengunggah trek audio dialog Shot #${shotNum}...`)
+  try {
+    const res = await uploadAPI.audio(file)
+    await storyboardAPI.update(sb.id, {
+      audio_url: res.url,
+      audio_name: file.name,
+    })
+    await refresh()
+    toast.success(`Audio dialog Shot #${shotNum} berhasil diunggah! Siap untuk Lip-Sync video.`, { id: toastId })
+  } catch (err) {
+    toast.error('Gagal mengunggah audio: ' + (err.message || 'Error'), { id: toastId })
+  } finally {
+    if (event?.target) event.target.value = ''
+  }
+}
+
+async function removeShotAudio(sb) {
+  if (!sb) return
+  const shotNum = sbs.value.indexOf(sb) + 1
+  if (!window.confirm(`Hapus audio dialog untuk Shot #${shotNum}?`)) return
+  try {
+    await storyboardAPI.update(sb.id, {
+      audio_url: '',
+      audio_name: '',
+    })
+    await refresh()
+    toast.success(`Audio dialog Shot #${shotNum} telah dihapus.`)
+  } catch (err) {
+    toast.error('Gagal menghapus audio.')
+  }
+}
 </script>
 
 <style scoped>
@@ -4121,10 +4272,155 @@ async function copyAllBgmPrompts() {
   overflow-y: auto;
   box-sizing: border-box;
 }
-@media (max-width: 1200px) {
-  .audio-studio-workbench {
+.audio-studio-workbench.is-four-cols {
+  grid-template-columns: 1.25fr 1fr 1fr 1fr;
+}
+@media (max-width: 1400px) {
+  .audio-studio-workbench.is-four-cols {
+    grid-template-columns: 1.2fr 1fr;
+  }
+}
+@media (max-width: 900px) {
+  .audio-studio-workbench.is-four-cols {
     grid-template-columns: 1fr;
   }
+}
+@media (max-width: 1200px) {
+  .audio-studio-workbench:not(.is-four-cols) {
+    grid-template-columns: 1fr;
+  }
+}
+/* Shot Audio Card */
+.as-shot-audio-card {
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 8px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.as-shot-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.as-shot-num {
+  font-size: 11px;
+  font-weight: 700;
+  color: #38bdf8;
+  background: rgba(56, 189, 248, 0.12);
+  padding: 1px 6px;
+  border-radius: 4px;
+}
+.as-shot-title {
+  font-size: 12.5px;
+  color: #f3f4f6;
+  flex: 1;
+}
+.as-status-chip {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 4px;
+}
+.as-status-chip.ready {
+  background: rgba(34, 197, 94, 0.15);
+  color: #4ade80;
+}
+.as-status-chip.pending {
+  background: rgba(234, 179, 8, 0.12);
+  color: #facc15;
+}
+.as-dialogue-quote {
+  font-size: 11.5px;
+  color: #cbd5e1;
+  font-style: italic;
+  line-height: 1.4;
+  background: rgba(0, 0, 0, 0.2);
+  padding: 6px 10px;
+  border-radius: 6px;
+  border-left: 2px solid #38bdf8;
+}
+.as-audio-playback {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  background: rgba(34, 197, 94, 0.05);
+  border: 1px solid rgba(34, 197, 94, 0.2);
+  border-radius: 6px;
+  padding: 6px 8px;
+}
+.as-audio-filename {
+  font-size: 10.5px;
+  color: #86efac;
+}
+.as-native-audio {
+  height: 28px;
+  width: 100%;
+}
+.as-audio-upload-action {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* Inspector Lip-Sync & Audio */
+.video-audio-lipsync-section {
+  border-top: 1px solid var(--border-color, #1f2937);
+  padding-top: 12px;
+  margin-top: 8px;
+}
+.video-audio-player-card {
+  background: rgba(34, 197, 94, 0.05);
+  border: 1px solid rgba(34, 197, 94, 0.25);
+  border-radius: 8px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.audio-head-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.audio-filename {
+  font-size: 11px;
+  color: #86efac;
+  max-width: 240px;
+}
+.video-audio-ctrl {
+  width: 100%;
+  height: 28px;
+}
+.audio-status-callout {
+  font-size: 10.5px;
+  color: #a7f3d0;
+  line-height: 1.35;
+}
+.video-audio-upload-card {
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px dashed rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.audio-cue-text {
+  font-size: 11px;
+  color: #9ca3af;
+  font-style: italic;
+}
+.video-task-audio-tag {
+  font-size: 10.5px;
+  color: #34d399;
+  background: rgba(52, 211, 153, 0.12);
+  padding: 1px 5px;
+  border-radius: 3px;
+  font-weight: 600;
 }
 .as-col {
   display: flex;

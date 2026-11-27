@@ -61,7 +61,7 @@
             </label>
             <label class="opt-checkbox">
               <input type="checkbox" v-model="opts.includeAudioSpecs" />
-              <span>🎙️ Produksi Audio (ElevenLabs & BGM)</span>
+              <span>🎙️ Lampiran Detail Audio (Opsional)</span>
             </label>
             <label class="opt-checkbox">
               <input type="checkbox" v-model="opts.includeVideoPrompts" />
@@ -422,7 +422,10 @@
                     <div v-if="opts.includeDialogue && (sb.dialogue || sb.result)" class="shot-row">
                       <div class="row-label">Dialog / Audio:</div>
                       <div class="row-content text-dialogue">
-                        {{ sb.dialogue || sb.result }}
+                        <div>{{ sb.dialogue || sb.result }}</div>
+                        <div v-if="sb.audio_url || sb.audioUrl" class="shot-audio-ready-tag">
+                          🎙️ Audio Dialog Ready (Lip-Sync Active)
+                        </div>
                       </div>
                     </div>
 
@@ -659,7 +662,7 @@ const opts = reactive({
   includePropSheets: true,
   includeStoryboards: true,
   includeEpisodeAnchor: true,
-  includeAudioSpecs: true,
+  includeAudioSpecs: false,
   includeVideoPrompts: true,
   includeImagePrompts: true,
   includeDialogue: true,
@@ -1393,6 +1396,17 @@ const PRINT_CSS = `
     font-size: 9px;
     color: #1e293b;
     line-height: 1.35;
+  }
+  .shot-audio-ready-tag {
+    display: inline-block;
+    font-size: 8.5px;
+    font-weight: 700;
+    color: #15803d;
+    background: #dcfce7;
+    border: 1px solid #bbf7d0;
+    padding: 1px 6px;
+    border-radius: 4px;
+    margin-top: 4px;
   }
 
   /* AUDIO SECTION */
@@ -2720,6 +2734,18 @@ function downloadStandaloneHtml() {
   color: #0f172a;
   line-height: 1.4;
   word-break: break-word;
+}
+
+.shot-audio-ready-tag {
+  display: inline-block;
+  font-size: 10px;
+  font-weight: 700;
+  color: #15803d;
+  background: #dcfce7;
+  border: 1px solid #bbf7d0;
+  padding: 2px 7px;
+  border-radius: 4px;
+  margin-top: 5px;
 }
 
 /* FOOTER */
