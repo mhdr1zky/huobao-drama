@@ -63,7 +63,7 @@ test('the native read/save path preserves the original and saves the supplied sc
 })
 
 test('all localized skills use read, model rewrite, save without requesting a second source tool', () => {
-  for (const file of ['SKILL.md', 'SKILL.en.md', 'SKILL.ja.md', 'SKILL.ko.md']) {
+  for (const file of ['SKILL.md', 'SKILL.en.md', 'SKILL.ja.md', 'SKILL.ko.md', 'SKILL.id.md']) {
     const skill = readFileSync(new URL(`../workspace/skills/script-rewriter/${file}`, import.meta.url), 'utf8')
     assert.match(skill, /read_episode_script/, file)
     assert.match(skill, /save_script/, file)
