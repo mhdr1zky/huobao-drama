@@ -544,6 +544,10 @@
                   <Printer :size="12" />
                   Ekspor PDF
                 </button>
+                <button class="btn btn-sm btn-primary" :disabled="!sbs.length" @click="showExtVideoModal = true" title="Akomodasi & Impor Video Hasil Luar (Google Flow, Muse, Runway, dll.)">
+                  <UploadCloud :size="12" />
+                  Impor Video Luar
+                </button>
                 <button class="btn btn-sm" :disabled="rn" @click="doBreakdown">
                   <Loader2 v-if="rt === 'storyboard_breaker'" :size="11" class="animate-spin" />
                   <svg v-else width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
@@ -587,6 +591,10 @@
                 <button class="btn btn-ghost" @click="openStoryboardImportModal">
                   <Film :size="13" />
                   Impor Storyboard / JSON
+                </button>
+                <button class="btn btn-ghost" @click="showExtVideoModal = true">
+                  <UploadCloud :size="13" />
+                  Impor Video Luar (Google Flow / Muse)
                 </button>
               </div>
             </div>
@@ -924,6 +932,28 @@
                           Ke Meja Audio
                         </button>
                       </div>
+                    </div>
+                  </section>
+
+                  <!-- Akomodasi Video Luar Single Shot -->
+                  <section class="video-inspector-section ext-video-single-section">
+                    <div class="video-inspector-prompt-head">
+                      <span class="video-inspector-label">Video Hasil Luar (Google Flow / Muse)</span>
+                      <label class="btn btn-xs btn-ghost cursor-pointer">
+                        <Upload :size="11" /> Unggah Video
+                        <input type="file" accept="video/*" class="sr-only" @change="uploadShotVideo(selectedSb, $event)" />
+                      </label>
+                    </div>
+                    <div v-if="selectedSb?.last_frame_image || selectedSb?.lastFrameImage" class="last-frame-preview-box">
+                      <div class="flex items-center justify-between mb-1">
+                        <span class="text-warning font-bold" style="font-size: 11px;">⚓ Frame Jangkar Terakhir:</span>
+                      </div>
+                      <img :src="'/' + (selectedSb.last_frame_image || selectedSb.lastFrameImage)" alt="Anchor Frame" class="last-frame-thumb" />
+                    </div>
+                    <div v-else-if="selectedSb && sbs.indexOf(selectedSb) === sbs.length - 1 && hasVid(selectedSb)" class="capture-anchor-action">
+                      <button class="btn btn-xs btn-warning w-full" @click="captureAndSaveLastFrame(selectedSb)">
+                        ⚓ Tangkap Frame Akhir sebagai Jangkar Kontinuitas
+                      </button>
                     </div>
                   </section>
                 </div>
@@ -1803,6 +1833,14 @@
         :characters-list="chars"
         @close="showAnchorModal = false"
       />
+
+      <ExternalVideoImportModal
+        :open="showExtVideoModal"
+        :episode-number="episodeNumber"
+        :storyboards="sbs"
+        @close="showExtVideoModal = false"
+        @applied="refresh"
+      />
     </main>
     </div>
   </div>
@@ -1814,7 +1852,7 @@ import { useI18n } from 'vue-i18n'
 import {
   Users, FileText, FolderKanban, Clapperboard, Download, Loader2,
   Plus, X, ListTodo, CircleHelp, Sparkles, Film, Printer, Anchor, Volume2,
-  Copy, Mic, Music, Upload, Trash2, Check,
+  Copy, Mic, Music, Upload, Trash2, Check, UploadCloud,
 } from 'lucide-vue-next'
 import { api, dramaAPI, episodeAPI, storyboardAPI, characterAPI, sceneAPI, propAPI, taskAPI, mergeAPI, aiConfigAPI, uploadAPI, settingsAPI } from '~/composables/useApi'
 import { startTour, autoTour } from '~/composables/useTour'
@@ -1830,6 +1868,7 @@ import StoryboardPdfExportModal from '~/components/StoryboardPdfExportModal.vue'
 import AudioPdfExportModal from '~/components/AudioPdfExportModal.vue'
 import AudioProductionModal from '~/components/AudioProductionModal.vue'
 import EpisodeAnchorModal from '~/components/EpisodeAnchorModal.vue'
+import ExternalVideoImportModal from '~/components/ExternalVideoImportModal.vue'
 
 definePageMeta({ layout: 'studio' })
 
@@ -1872,6 +1911,7 @@ const showPdfExportModal = ref(false)
 const showAudioPdfModal = ref(false)
 const showAudioModal = ref(false)
 const showAnchorModal = ref(false)
+const showExtVideoModal = ref(false)
 
 function openPromptModal(type = 'rewrite') {
   promptModalType.value = type
@@ -4246,6 +4286,106 @@ async function removeShotAudio(sb) {
     toast.error('Gagal menghapus audio.')
   }
 }
+
+// ===== AKOMODASI VIDEO EKSTERNAL & EKSTRAKSI JANGKAR AKHIR =====
+async function uploadShotVideo(sb, event) {
+  const file = event?.target?.files?.[0]
+  if (!file || !sb) return
+  const shotNum = sbs.value.indexOf(sb) + 1
+  const toastId = toast.loading(`Mengunggah video untuk Shot #${shotNum}...`)
+  try {
+    const res = await uploadAPI.video(file)
+    const updatePayload = {
+      video_url: res.url.replace(/^\/+/, ''),
+    }
+
+    // Jika ini shot terakhir, ekstrak frame akhirnya secara otomatis
+    if (sbs.value.indexOf(sb) === sbs.value.length - 1) {
+      try {
+        const frameDataUrl = await extractVideoEndingFrame(file)
+        if (frameDataUrl) {
+          const imgFile = dataURLtoFile(frameDataUrl, `anchor_shot_${shotNum}.jpg`)
+          const imgRes = await uploadAPI.image(imgFile)
+          updatePayload.last_frame_image = imgRes.url.replace(/^\/+/, '')
+        }
+      } catch (e) {
+        console.warn('Gagal ekstrak frame akhir otomatis:', e)
+      }
+    }
+
+    await storyboardAPI.update(sb.id, updatePayload)
+    await refresh()
+    toast.success(`Video untuk Shot #${shotNum} berhasil diperbarui!`, { id: toastId })
+  } catch (err) {
+    toast.error('Gagal mengunggah video: ' + (err.message || 'Error'), { id: toastId })
+  } finally {
+    if (event?.target) event.target.value = ''
+  }
+}
+
+async function captureAndSaveLastFrame(sb) {
+  if (!sb) return
+  const videoUrl = getVideoUrl(sb)
+  if (!videoUrl) return
+  const shotNum = sbs.value.indexOf(sb) + 1
+  const toastId = toast.loading('Mengekstrak frame akhir dari video...')
+  try {
+    const fullUrl = videoSourceUrl(videoUrl)
+    const frameDataUrl = await extractVideoEndingFrame(fullUrl)
+    if (!frameDataUrl) throw new Error('Gagal mengekstrak frame dari video.')
+    const imgFile = dataURLtoFile(frameDataUrl, `anchor_shot_${shotNum}.jpg`)
+    const imgRes = await uploadAPI.image(imgFile)
+    await storyboardAPI.update(sb.id, {
+      last_frame_image: imgRes.url.replace(/^\/+/, ''),
+    })
+    await refresh()
+    toast.success('Frame akhir berhasil ditangkap sebagai Jangkar Kontinuitas Episode!', { id: toastId })
+  } catch (err) {
+    toast.error('Gagal menangkap frame: ' + (err.message || 'Error'), { id: toastId })
+  }
+}
+
+function extractVideoEndingFrame(source) {
+  return new Promise((resolve, reject) => {
+    try {
+      const video = document.createElement('video')
+      video.crossOrigin = 'anonymous'
+      video.preload = 'metadata'
+      video.src = typeof source === 'string' ? source : URL.createObjectURL(source)
+      video.onloadedmetadata = () => {
+        const dur = video.duration || 1
+        video.currentTime = Math.max(0, dur - 0.05)
+      }
+      video.onseeked = () => {
+        const canvas = document.createElement('canvas')
+        canvas.width = video.videoWidth || 1280
+        canvas.height = video.videoHeight || 720
+        const ctx = canvas.getContext('2d')
+        if (ctx) {
+          ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
+          resolve(canvas.toDataURL('image/jpeg', 0.92))
+        } else {
+          resolve('')
+        }
+      }
+      video.onerror = () => reject(new Error('Gagal memuat video.'))
+    } catch (e) {
+      reject(e)
+    }
+  })
+}
+
+function dataURLtoFile(dataurl, filename) {
+  const arr = dataurl.split(',')
+  const mime = arr[0].match(/:(.*?);/)?.[1] || 'image/jpeg'
+  const bstr = atob(arr[1])
+  let n = bstr.length
+  const u8arr = new Uint8Array(n)
+  while (n--) {
+    u8arr[n] = bstr.charCodeAt(n)
+  }
+  return new File([u8arr], filename, { type: mime })
+}
 </script>
 
 <style scoped>
@@ -4421,6 +4561,27 @@ async function removeShotAudio(sb) {
   padding: 1px 5px;
   border-radius: 3px;
   font-weight: 600;
+}
+.ext-video-single-section {
+  border-top: 1px solid var(--border-color, #1f2937);
+  padding-top: 12px;
+  margin-top: 8px;
+}
+.last-frame-preview-box {
+  background: #000000;
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  border-radius: 6px;
+  padding: 6px;
+}
+.last-frame-thumb {
+  width: 100%;
+  max-height: 140px;
+  object-fit: cover;
+  border-radius: 4px;
+  display: block;
+}
+.capture-anchor-action {
+  margin-top: 4px;
 }
 .as-col {
   display: flex;
