@@ -6,6 +6,7 @@ import { db, getInsertId, schema } from '../db/index.js'
 import { and, eq, isNull } from 'drizzle-orm'
 import { now } from '../utils/response.js'
 import { logTaskError, logTaskProgress, logTaskSuccess } from '../utils/task-logger.js'
+import { sanitizeShotTags } from '../agents/tools/storyboard-tools.js'
 
 export interface RawStoryboardInput {
   shot_number?: number
@@ -145,17 +146,17 @@ export async function importStoryboardsForEpisode(
   for (let i = 0; i < rawList.length; i++) {
     const raw = rawList[i]
     const shotNumber = Number(raw.shot_number || raw.storyboard_number || raw.index || (i + 1))
-    const title = (raw.title || `Shot ${shotNumber}`).trim()
+    const title = sanitizeShotTags((raw.title || `Shot ${shotNumber}`).trim())
     const shotType = (raw.shot_type || raw.shotType || 'Medium Shot').trim()
     const angle = (raw.angle || 'Eye-level').trim()
     const movement = (raw.movement || 'Static').trim()
     const location = (raw.location || '').trim()
     const time = (raw.time || 'Siang').trim()
-    const description = (raw.description || '').trim()
+    const description = sanitizeShotTags((raw.description || '').trim())
     const atmosphere = (raw.atmosphere || '').trim()
     const result = (raw.result || '').trim()
     const imagePrompt = (raw.image_prompt || raw.imagePrompt || '').trim()
-    const videoPrompt = (raw.video_prompt || raw.videoPrompt || '').trim()
+    const videoPrompt = sanitizeShotTags((raw.video_prompt || raw.videoPrompt || '').trim())
     const duration = Number(raw.duration) > 0 ? Number(raw.duration) : 4
 
     totalDuration += duration

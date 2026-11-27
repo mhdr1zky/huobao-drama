@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { db, schema } from '../src/db/index.js'
 import { eq } from 'drizzle-orm'
 import { importStoryboardsForEpisode } from '../src/services/storyboard-import.js'
+import { sanitizeShotTags } from '../src/agents/tools/storyboard-tools.js'
 import { now } from '../src/utils/response.js'
 
 test('Storyboard import service normalizes and inserts shots with character/scene bindings', async () => {
@@ -108,4 +109,18 @@ test('Storyboard import service normalizes and inserts shots with character/scen
   const epCharLinks = await db.select().from(schema.episodeCharacters)
     .where(eq(schema.episodeCharacters.episodeId, ep.id))
   assert.ok(epCharLinks.some(l => l.characterId === charRangga.id))
+})
+
+test('sanitizeShotTags converts Chinese shot tags to Shot tags', () => {
+  const input = '【镜头1】 Dust particles dance in the sunlight. 【镜头2】 Sun Jiao stands over him. 【镜头3】 Close-up on cold face.'
+  const sanitized = sanitizeShotTags(input, 'id')
+  assert.equal(sanitized, '【Shot 1】 Dust particles dance in the sunlight. 【Shot 2】 Sun Jiao stands over him. 【Shot 3】 Close-up on cold face.')
+
+  // Mempertahankan jika bahasa zh
+  const zhOutput = sanitizeShotTags(input, 'zh')
+  assert.equal(zhOutput, input)
+
+  // Variasi bracket siku [镜头1] dan 镜头1:
+  assert.equal(sanitizeShotTags('[镜头1] Aksi', 'en'), '【Shot 1】 Aksi')
+  assert.equal(sanitizeShotTags('镜头2: Suara', 'en'), 'Shot 2: Suara')
 })

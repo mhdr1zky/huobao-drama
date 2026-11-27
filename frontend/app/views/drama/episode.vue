@@ -673,7 +673,7 @@
                     <span class="video-inspector-label">{{ t('episode.sb.descSection') }}</span>
                     <label class="field">
                       <span class="field-label">{{ t('episode.sb.descLabel') }} <span class="dim">({{ t('episode.sb.descHint') }})</span></span>
-                      <textarea :value="selectedSb.description || ''" class="textarea" rows="7" @blur="updateField(selectedSb, 'description', $event.target.value)" :placeholder="t('episode.sb.descPlaceholder')" />
+                      <textarea :value="normalizeShotText(selectedSb.description) || ''" class="textarea" rows="7" @blur="updateField(selectedSb, 'description', $event.target.value)" :placeholder="t('episode.sb.descPlaceholder')" />
                     </label>
                     <label class="field">
                       <span class="field-label">{{ t('episode.sb.atmosphere') }}</span>
@@ -2188,6 +2188,15 @@ function videoTaskActionLabel(sb) {
   return t('episode.asset.generate')
 }
 
+function normalizeShotText(text) {
+  if (!text || typeof text !== 'string') return text || ''
+  if (locale.value === 'zh') return text
+  return text
+    .replace(/【镜头\s*(\d+)】/g, '【Shot $1】')
+    .replace(/\[镜头\s*(\d+)\]/g, '【Shot $1】')
+    .replace(/镜头\s*(\d+)[:：]/g, 'Shot $1:')
+}
+
 const allVideoTaskRows = computed(() => sbs.value.map((sb, index) => {
   const duration = Number(sb.duration || 5)
   const referenceCount = getShotReferenceImages(sb).length
@@ -2196,7 +2205,7 @@ const allVideoTaskRows = computed(() => sbs.value.map((sb, index) => {
     id: sb.id,
     index,
     storyboard: sb,
-    title: sb.description || t('episode.vid.shotN', { n: String(index + 1).padStart(2, '0') }),
+    title: normalizeShotText(sb.description) || t('episode.vid.shotN', { n: String(index + 1).padStart(2, '0') }),
     meta: sceneName,
     duration: Number.isFinite(duration) ? duration : 5,
     referenceCount,
@@ -2748,12 +2757,16 @@ const selectedVideoTaskNumber = computed(() => {
 })
 
 function updateField(sb, field, value) {
+  let val = value
+  if (field === 'description' || field === 'title' || field === 'video_prompt') {
+    val = normalizeShotText(value)
+  }
   const current = sb[field] ?? sb[toCamel(field)]
-  if (current === value) return
-  sb[field] = value
+  if (current === val) return
+  sb[field] = val
   const camelField = toCamel(field)
-  if (camelField !== field) sb[camelField] = value
-  storyboardAPI.update(sb.id, { [field]: value }).catch(e => toastError(e))
+  if (camelField !== field) sb[camelField] = val
+  storyboardAPI.update(sb.id, { [field]: val }).catch(e => toastError(e))
 }
 
 function toCamel(field) {
@@ -2836,7 +2849,14 @@ async function refresh() {
       try { chars.value = await episodeAPI.characters(ep.id) } catch { chars.value = [] }
       try { scenes.value = await episodeAPI.scenes(ep.id) } catch { scenes.value = [] }
       try { propItems.value = await episodeAPI.props(ep.id) } catch { propItems.value = [] }
-      sbs.value = await episodeAPI.storyboards(ep.id)
+      const rawSbs = await episodeAPI.storyboards(ep.id)
+      sbs.value = (rawSbs || []).map(sb => ({
+        ...sb,
+        title: normalizeShotText(sb.title),
+        description: normalizeShotText(sb.description),
+        videoPrompt: normalizeShotText(sb.videoPrompt),
+        video_prompt: normalizeShotText(sb.video_prompt),
+      }))
       selectedVideoSbIds.value = selectedVideoSbIds.value.filter(id => sbs.value.some(sb => sb.id === id))
       if (sbs.value.length) {
         const currentSelectedId = selectedSb.value?.id
@@ -3024,14 +3044,47 @@ function pollVideoPromptBatch(attempts = 240) {
 function doBreakdown() {
   const charList = chars.value.length
     ? chars.value.map(c => `${c.name}(ID:${c.id})`).join('、')
-    : '（当前集还没有角色）'
+    : (locale.value === 'id' ? '（Belum ada karakter di episode ini）' : locale.value === 'en' ? '(No characters in this episode yet)' : '（当前集还没有角色）')
   const sceneList = scenes.value.length
-    ? scenes.value.map(s => `${s.location} · ${s.time || '未设时间'}(ID:${s.id})`).join('、')
-    : '（当前集还没有场景）'
+    ? scenes.value.map(s => `${s.location} · ${s.time || (locale.value === 'id' ? 'Waktu belum diatur' : locale.value === 'en' ? 'Time unset' : '未设时间')}(ID:${s.id})`).join('、')
+    : (locale.value === 'id' ? '（Belum ada adegan di episode ini）' : locale.value === 'en' ? '(No scenes in this episode yet)' : '（当前集还没有场景）')
   const propList = propItems.value.length
     ? propItems.value.map(p => `${p.name}(ID:${p.id})`).join('、')
-    : '（当前集还没有道具）'
-  runAgent('storyboard_breaker', `请基于当前集剧本拆分分镜，并为每个分镜段落同时生成 video_prompt（视频生成提示词）。
+    : (locale.value === 'id' ? '（Belum ada properti di episode ini）' : locale.value === 'en' ? '(No props in this episode yet)' : '（当前集还没有道具）')
+
+  let promptMsg = ''
+  if (locale.value === 'id') {
+    promptMsg = `Silakan baca naskah episode saat ini dan pecah menjadi segmen storyboard, serta buatkan video_prompt sekaligus untuk setiap segmen.
+Model video saat ini: ${effectiveVideoModelLabel.value}. Sesuaikan video_prompt dengan batas durasi dan karakteristik model tersebut.
+
+Karakter yang ada di episode: ${charList}
+Adegan yang ada di episode: ${sceneList}
+Properti yang ada di episode: ${propList}
+
+Aturan format dan pengikatan (SANGAT PENTING):
+- Deskripsikan sub-shot di dalam description menggunakan format 【Shot 1】【Shot 2】... (JANGAN pernah gunakan karakter Cina seperti 【镜头】).
+- Tulis aksi visual terlebih dahulu, lalu dialog/narasi di dalam format 【Shot N】 terkait.
+- Setiap segmen harus mengikat character_ids dari daftar karakter di atas jika karakternya muncul.
+- Setiap segmen sedapat mungkin mencocokkan scene_id dari daftar adegan di atas.
+- Ikat prop_ids jika ada properti kunci yang muncul.
+- Hanya shot lingkungan kosong murni yang boleh tanpa karakter.`
+  } else if (locale.value === 'en') {
+    promptMsg = `Please break down the script of this episode into storyboard segments, and generate video_prompt for each segment simultaneously.
+Video model: ${effectiveVideoModelLabel.value}. Adjust video_prompt to this model's duration limits and characteristics.
+
+Existing characters: ${charList}
+Existing scenes: ${sceneList}
+Existing props: ${propList}
+
+Binding & formatting requirements (MANDATORY):
+- Describe sub-shots inside description using 【Shot 1】【Shot 2】... (NEVER use Chinese characters like 【镜头】).
+- Write visual actions first, then dialogue/narration within the corresponding 【Shot N】 tag.
+- Bind character_ids from the existing characters list whenever characters appear.
+- Match scene_id from existing scenes where applicable.
+- Bind prop_ids if key props appear.
+- Only pure empty environmental shots may omit characters.`
+  } else {
+    promptMsg = `请基于当前集剧本拆分分镜，并为每个分镜段落同时生成 video_prompt（视频生成提示词）。
 本次视频模型：${effectiveVideoModelLabel.value}，请按该模型的特性与时长限制生成 video_prompt。
 
 当前集已有角色：${charList}
@@ -3042,7 +3095,10 @@ function doBreakdown() {
 - 每个镜头必须根据剧本内容，从上述当前集已有角色中选出出场的角色绑定 character_ids（ID 必须来自上述列表；有角色出场就必须绑定，不要遗漏）
 - 每个镜头尽量匹配上述已有场景填写 scene_id（ID 必须来自上述列表），不要凭空创造新场景
 - 每个镜头出现关键道具（被使用、交接、特写或在画面中明显可见）时，从上述当前集已有道具中绑定 prop_ids（ID 必须来自上述列表）；没有道具出现可传空数组
-- 只有纯环境空镜头才可以不绑定角色`, dramaId, epId.value, onBreakdownDone, chatModelOverride(), chatConfigId())
+- 只有纯环境空镜头才可以不绑定角色`
+  }
+
+  runAgent('storyboard_breaker', promptMsg, dramaId, epId.value, onBreakdownDone, chatModelOverride(), chatConfigId())
 }
 
 /** 拆分完成后刷新并自动补齐缺失的视频提示词（兜住 Agent 漏写/截断） */
@@ -3061,13 +3117,28 @@ async function genVideoPrompt(sb) {
   const charNames = getStoryboardCharacters(sb).map(c => c.name).join('、') || '无'
   const propNames = getStoryboardProps(sb).map(p => p.name).join('、') || '无'
   videoPromptGeneratingIds.value.push(sb.id)
-  try {
-    await api.post(`/agent/prompt_generator/chat`, {
-      message: `请为分镜 #${idx}(ID:${sb.id})生成视频提示词(video_prompt)。视频模型:${label},请根据该模型的特性和时长限制生成。
+  let genMsg = ''
+  if (locale.value === 'id') {
+    genMsg = `Silakan buatkan video_prompt untuk storyboard #${idx}(ID:${sb.id}). Model video: ${label}.
+Info storyboard: durasi ${sb.duration || 10}s; adegan: ${getSceneName(sb) || 'Belum diikat'}; karakter: ${charNames}; properti: ${propNames}.
+
+Panggil read_storyboard_context untuk membaca deskripsi visual (memuat sub-shot 【Shot N】 dan dialog/narasi), suasana, serta durasi. Hasilkan video_prompt dengan segmen waktu 3 detik berurutan, gunakan @NamaKarakter / @NamaAdegan / @NamaProperti, lalu simpan dengan update_storyboard. DILARANG menggunakan karakter Cina seperti 【镜头}.`
+  } else if (locale.value === 'en') {
+    genMsg = `Please generate video_prompt for storyboard #${idx}(ID:${sb.id}). Video model: ${label}.
+Storyboard info: duration ${sb.duration || 10}s; scene: ${getSceneName(sb) || 'None'}; characters: ${charNames}; props: ${propNames}.
+
+Call read_storyboard_context to read the visual description (containing sub-shots 【Shot N】 and dialogue/narration), atmosphere, and duration. Produce video_prompt in 3-second segments, use @CharacterName / @SceneName / @PropName, then save with update_storyboard. DO NOT use Chinese characters like 【镜头}.`
+  } else {
+    genMsg = `请为分镜 #${idx}(ID:${sb.id})生成视频提示词(video_prompt)。视频模型:${label},请根据该模型的特性和时长限制生成。
 
 该分镜信息:时长 ${sb.duration || 10}s;场景:${getSceneName(sb) || '未绑定'};角色:${charNames};道具:${propNames}。
 
-请先调用 read_storyboard_context 获取该分镜的画面描述(含【镜头N】子镜头与台词/旁白)、氛围及时长,据此生成 video_prompt(按 3 秒分段换行、用 @角色名/@场景名/@道具名 引用参考素材；段落内允许多镜头切镜,但不跨场景,切镜点对齐 description 的【镜头N】结构),然后调用 update_storyboard 保存到分镜 ID:${sb.id}。只更新 video_prompt 字段,不要改动其他字段,不要重新拆分整集。`,
+请先调用 read_storyboard_context 获取该分镜的画面描述(含【Shot N】或【镜头N】子镜头与台词/旁白)、氛围及时长,据此生成 video_prompt(按 3 秒分段换行、用 @角色名/@场景名/@道具名 引用参考素材；段落内允许多镜头切镜,但不跨场景,切镜点对齐 description 的子镜头结构),然后调用 update_storyboard 保存到分镜 ID:${sb.id}。只更新 video_prompt 字段,不要改动其他字段,不要重新拆分整集。`
+  }
+
+  try {
+    await api.post(`/agent/prompt_generator/chat`, {
+      message: genMsg,
       drama_id: dramaId,
       episode_id: epId.value,
       model: chatModelOverride() || undefined,

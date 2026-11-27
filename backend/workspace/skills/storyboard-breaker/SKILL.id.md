@@ -36,3 +36,30 @@ Tentukan durasi berdasarkan fungsi segmen:
 **Durasi segmen ≥ total jumlah karakter dialog dan narasi dalam segmen (bagian yang tertulis di description) ÷ 4.5 karakter/detik + 2 detik ruang gerak akting**
 
 Dialog yang tidak muat harus dipindahkan ke segmen berikutnya; memaksakan dialog panjang ke dalam durasi pendek dilarang.
+
+## Elemen Shot
+
+1. **Judul shot**: ringkasan 3-5 kata tentang isi utama segmen (misal: "Terbangun dari Mimpi Buruk")
+2. **Waktu**: waktu spesifik + deskripsi pencahayaan
+3. **Lokasi**: deskripsi adegan lengkap + tata ruang + detail lingkungan
+4. **Ukuran shot**: ukuran shot dominan dalam segmen; untuk segmen multi-ukuran tulis kombinasinya, misal "medium shot + close-up"
+5. **Sudut**: sejajar mata / low angle / high angle / samping / belakang
+6. **Pergerakan kamera**: statis / push-in / pull-back / pan / tracking / dolly
+7. **Deskripsi visual** `description`: deskripsikan sub-shot demi sub-shot sebagai `【Shot 1】…【Shot 2】…` apa yang sebenarnya dilihat dan didengar penonton — visual (siapa + aksi spesifik + detail bahasa tubuh + ekspresi) ditulis pertama; ketika sub-shot memiliki dialog, tulis di dalam `【Shot N】` terkait sebagai "NamaKarakter berkata: "dialog"", dan narasi sebagai "Narator: isi" (JANGAN gunakan karakter Cina seperti 【镜头】)
+8. **Hasil visual** `result`: konsekuensi langsung di akhir segmen + detail visual
+9. **Suasana** `atmosphere`: pencahayaan + nada warna + suara + suasana keseluruhan
+10. **Durasi** `duration`: total durasi segmen 8-15 detik, dan harus memenuhi batas durasi dialog
+11. **Pengikatan adegan**: jika cocok dengan adegan yang ada, `scene_id` wajib diisi
+12. **Pengikatan karakter**: isi `character_ids`, mengikat 0 hingga beberapa karakter yang terlibat
+13. **Pengikatan properti**: isi `prop_ids`, mengikat properti kunci yang muncul
+
+## Aturan Pengikatan Adegan & Karakter
+
+- Utamakan menggunakan `scenes` dan `characters` yang dikembalikan oleh `read_storyboard_context`
+- Jangan mengarang ID adegan atau karakter baru yang tidak ada dalam daftar
+
+## Kualitas Storyboard
+
+- `description` harus mudah dibaca oleh manusia, merinci sub-shot demi sub-shot apa yang dilihat dan didengar penonton; dialog/narasi ditulis langsung di dalam `【Shot N】` terkait
+- `image_prompt` menonjolkan komposisi frame tunggal, penampilan karakter, lingkungan, dan pencahayaan (sesuai sub-shot pertama segmen)
+- Format sub-shot selalu menggunakan penanda `【Shot 1】`, `【Shot 2】`, dst. Jangan gunakan karakter Cina.

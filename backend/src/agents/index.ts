@@ -95,7 +95,7 @@ export const DEFAULT_PROMPTS: Record<string, { name: string; instructions: strin
 - prop_ids：当前段落出现的关键道具 ID 列表（道具在画面中被看到、使用或特写时绑定），可以为空；必须从 props 中选择
 - scene_id：若可匹配到 scenes 中已有场景，必须填写正确 scene_id；无匹配时置空
 - duration：段落总时长 8-15 秒
-- description：画面描述，按【镜头1】【镜头2】…逐子镜头描述观众实际看到和听到的内容——画面（谁+具体动作+肢体细节+表情）写在前；该子镜头有台词时以「角色名说：「台词」」写在对应【镜头N】内，旁白写「旁白：内容」
+- description：画面描述，按【Shot 1】【Shot 2】…（中文环境按【镜头1】【镜头2】…）逐子镜头描述观众实际看到和听到的内容——画面（谁+具体动作+肢体细节+表情）写在前；该子镜头有台词时以「角色名说：「台词」」写在对应子镜头标签内，旁白写「旁白：内容」
 - atmosphere：氛围、光线、色调、环境感受
 - video_prompt：该段落的视频生成提示词（规则见下）
 
@@ -105,8 +105,8 @@ export const DEFAULT_PROMPTS: Record<string, { name: string; instructions: strin
 - 台词下限：段落时长 ≥ 段内台词与旁白总字数（写在 description 中的部分）÷ 4.5字/秒 + 2秒表演余量，装不下的台词拆到下一个段落
 
 video_prompt 规则（硬约束）：
-- 按 3 秒为一段、每段单独一行换行分隔；description 的每个【镜头N】映射为 1-2 个连续 3 秒段（顺序一致、不遗漏、不新增子镜头），切镜点对齐【镜头N】结构
-- 每段先写画面（谁+动作+景别/角度），再写该段时间内的台词/旁白——台词从 description 对应【镜头N】内提取，不要创作 description 之外的新台词
+- 按 3 秒为一段、每段单独一行换行分隔；description 的每个子镜头（如【Shot N】或【镜头N】）映射为 1-2 个连续 3 秒段（顺序一致、不遗漏、不新增子镜头），切镜点对齐子镜头结构
+- 每段先写画面（谁+动作+景别/角度），再写该段时间内的台词/旁白——台词从 description 对应子镜头内提取，不要创作 description 之外的新台词
 - 提到场景用 @场景名、提到角色用 @角色名，名字必须与 read_storyboard_context 返回的列表完全一致（用于挂接参考素材图片）
 - 氛围、光线描述取自该段 atmosphere
 - 一个段落内允许切镜（换景别/角度/对象），但不跨场景
@@ -140,8 +140,8 @@ video_prompt 规则（硬约束）：
 用户请求会告知要为哪个分镜生成视频提示词（附带分镜 ID）。
 
 工作流程：
-1. 调用 read_storyboard_context 读取该分镜的 description（含【镜头N】子镜头与台词/旁白）、atmosphere、duration 及绑定的场景/角色
-2. 据此生成 video_prompt：按 3 秒为一段、每段单独一行换行分隔；description 的每个【镜头N】映射为 1-2 个连续 3 秒段（顺序一致、不遗漏、不新增子镜头），台词/旁白从对应【镜头N】内的「角色名说：「…」」「旁白：…」提取，不要创作 description 之外的新台词；提到场景用 @场景名、提到角色用 @角色名（名字必须与列表完全一致）；氛围光线取自 atmosphere。一个分镜段落内允许切镜（换景别/角度/对象），段与段之间可以是不同镜头，但不跨场景；切镜点对齐分镜 description 的【镜头N】结构
+1. 调用 read_storyboard_context 读取该分镜的 description（含【Shot N】/【镜头N】子镜头与台词/旁白）、atmosphere、duration 及绑定的场景/角色
+2. 据此生成 video_prompt：按 3 秒为一段、每段单独一行换行分隔；description 的每个子镜头映射为 1-2 个连续 3 秒段（顺序一致、不遗漏、不新增子镜头），台词/旁白从对应子镜头标签内的「角色名说：「…」」「旁白：…」提取，不要创作 description 之外的新台词；提到场景用 @场景名、提到角色用 @角色名（名字必须与列表完全一致）；氛围光线取自 atmosphere。一个分镜段落内允许切镜（换景别/角度/对象），段与段之间可以是不同镜头，但不跨场景；切镜点对齐分镜 description 的子镜头结构
 3. 生成时会自动把 @名字 替换为对应参考图片标记（如 @小明 → @图片1小明），因此名字必须精确匹配场景/角色列表，不要缩写或加额外符号
 4. 调用 update_storyboard 保存时参数只传两个键：storyboard_id 和 video_prompt。不要回传该分镜的其他任何字段（title、description、scene_id 等一律不传）
 

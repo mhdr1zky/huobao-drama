@@ -9,8 +9,20 @@ import { db, getInsertId, schema } from '../../db/index.js'
 import { and, eq, isNull } from 'drizzle-orm'
 import { now } from '../../utils/response.js'
 import { logTaskProgress, logTaskSuccess } from '../../utils/task-logger.js'
-import { getDramaId, getEpisodeId } from '../context.js'
+import { getDramaId, getEpisodeId, getContentLanguageFromRC } from '../context.js'
 import { resolveVoiceMentions } from '../../services/character-voice-references.js'
+
+/**
+ * Normalisasi penanda sub-shot (misal 【镜头1】 -> 【Shot 1】) jika bukan bahasa Mandarin
+ */
+export function sanitizeShotTags(text?: string | null, lang?: string | null): string {
+  if (!text) return ''
+  if (lang === 'zh') return text
+  return text
+    .replace(/【镜头\s*(\d+)】/g, '【Shot $1】')
+    .replace(/\[镜头\s*(\d+)\]/g, '【Shot $1】')
+    .replace(/镜头\s*(\d+)[:：]/g, 'Shot $1:')
+}
 
 async function validateVideoPromptVoices(prompt: string | undefined, dramaId: number, characterIds: number[] = []) {
   if (!prompt?.includes('#')) return
@@ -278,8 +290,12 @@ const saveStoryboards = createTool({
       count: storyboards.length,
       shotNumbers: storyboards.map(sb => sb.shot_number).join(','),
     })
+    const lang = getContentLanguageFromRC(context?.requestContext)
     // Check all voice references before replace_existing can remove the previous storyboards.
     for (const sb of storyboards) {
+      if (sb.description) sb.description = sanitizeShotTags(sb.description, lang)
+      if (sb.title) sb.title = sanitizeShotTags(sb.title, lang)
+      if (sb.video_prompt) sb.video_prompt = sanitizeShotTags(sb.video_prompt, lang)
       await validateVideoPromptVoices(sb.video_prompt, dramaId, sb.character_ids)
     }
     if (replace_existing === true) {
@@ -397,6 +413,11 @@ const updateStoryboard = createTool({
         delete fields[key]
       }
     }
+
+    const lang = getContentLanguageFromRC(context?.requestContext)
+    if (fields.description) fields.description = sanitizeShotTags(fields.description, lang)
+    if (fields.title) fields.title = sanitizeShotTags(fields.title, lang)
+    if (fields.video_prompt) fields.video_prompt = sanitizeShotTags(fields.video_prompt, lang)
 
     logTaskProgress('StoryboardTool', 'update-begin', {
       episodeId,
