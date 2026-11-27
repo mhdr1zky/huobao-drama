@@ -124,38 +124,55 @@ watch(() => props.open, (val) => {
   }
 })
 
+function cleanJsonString(raw) {
+  if (!raw) return ''
+  return raw
+    // Normalisasi kutip miring ke kutip ganda standar
+    .replace(/[\u201C\u201D\u201E\u201F\u2033\u2036]/g, '"')
+    // Normalisasi kutip tunggal miring
+    .replace(/[\u2018\u2019\u201A\u201B\u2032\u2035]/g, "'")
+    // Hapus zero-width space & BOM
+    .replace(/[\u200B-\u200D\uFEFF]/g, '')
+    // Hapus baris komentar // ...
+    .replace(/\/\/[^\n\r]*/g, '')
+    // Hapus blok komentar /* ... */
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    // Hapus trailing comma sebelum } atau ]
+    .replace(/,\s*([}\]])/g, '$1')
+}
+
 function extractJson(text) {
   if (!text) return null
-  const trimmed = text.trim()
+  const cleaned = cleanJsonString(text.trim())
 
   // 1. Blok markdown ```json ... ```
-  const mdMatch = trimmed.match(/```(?:json)?\s*([\s\S]*?)\s*```/i)
+  const mdMatch = cleaned.match(/```(?:json)?\s*([\s\S]*?)\s*```/i)
   if (mdMatch) {
     try {
-      return JSON.parse(mdMatch[1])
+      return JSON.parse(cleanJsonString(mdMatch[1].trim()))
     } catch {}
   }
 
   // 2. Coba parse langsung
   try {
-    return JSON.parse(trimmed)
+    return JSON.parse(cleaned)
   } catch {}
 
   // 3. Cari kurung siku pertama sampai terakhir (array)
-  const firstBracket = trimmed.indexOf('[')
-  const lastBracket = trimmed.lastIndexOf(']')
+  const firstBracket = cleaned.indexOf('[')
+  const lastBracket = cleaned.lastIndexOf(']')
   if (firstBracket !== -1 && lastBracket > firstBracket) {
     try {
-      return JSON.parse(trimmed.slice(firstBracket, lastBracket + 1))
+      return JSON.parse(cleanJsonString(cleaned.slice(firstBracket, lastBracket + 1)))
     } catch {}
   }
 
   // 4. Cari kurung kurawal pertama sampai terakhir (objek)
-  const firstBrace = trimmed.indexOf('{')
-  const lastBrace = trimmed.lastIndexOf('}')
+  const firstBrace = cleaned.indexOf('{')
+  const lastBrace = cleaned.lastIndexOf('}')
   if (firstBrace !== -1 && lastBrace > firstBrace) {
     try {
-      return JSON.parse(trimmed.slice(firstBrace, lastBrace + 1))
+      return JSON.parse(cleanJsonString(cleaned.slice(firstBrace, lastBrace + 1)))
     } catch {}
   }
 

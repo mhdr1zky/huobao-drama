@@ -1617,9 +1617,13 @@ async function onAssetsImported(result) {
 }
 
 async function onStoryboardsImported(res) {
-  await refresh()
-  if (sbs.value.length) {
-    selectedSb.value = sbs.value[0]
+  try {
+    await refresh()
+    if (sbs.value.length) {
+      selectedSb.value = sbs.value[0]
+    }
+  } catch (err) {
+    console.error('Refresh after storyboard import failed:', err)
   }
 }
 
