@@ -18,6 +18,7 @@ export function useAgent() {
         episode_id: episodeId,
         model: model || undefined,
         config_id: configId || undefined,
+        language: i18n.global.locale.value || undefined,
       })
       toast.success(i18n.global.t('composables.agent.done'))
       onDone?.()

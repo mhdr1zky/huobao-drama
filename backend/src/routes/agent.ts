@@ -61,6 +61,7 @@ app.post('/:type/chat', async (c) => {
     dramaId: drama_id,
     modelOverride: body.model || undefined,
     textConfigId: body.config_id || undefined,
+    language: body.language || undefined,
   })
 
   const startTime = performance.now()

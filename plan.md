@@ -262,7 +262,7 @@ Keluarkan HANYA JSON murni (Strict JSON) tanpa teks pendahuluan atau penutup:
   - Jalankan `node --test backend/tests/script-rewrite-context.test.ts`.
   - Uji paritas key JSON locale dengan skrip test untuk memverifikasi tidak ada key terjemahan yang hilang antara `en.json` dan `id.json`.
 
-### Langkah 2 — Kepatuhan Bahasa pada AI Rewrite & Agent Context
+### Langkah 2 — Kepatuhan Bahasa pada AI Rewrite & Agent Context ✅ Selesai
 - **Perubahan**:
   - Di `backend/src/routes/agent.ts`, terima `body.language` dan masukkan ke dalam `buildAgentRequestContext`.
   - Di `frontend/app/composables/useAgent.ts`, sertakan `language: i18n.global.locale.value` pada payload POST `/agent/:type/chat`.

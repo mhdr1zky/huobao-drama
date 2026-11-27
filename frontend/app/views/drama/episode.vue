@@ -2744,9 +2744,19 @@ async function refresh() {
 
 function saveRaw() { episodeAPI.update(epId.value, { content: localRaw.value }); episode.value.content = localRaw.value }
 function saveScr() { episodeAPI.update(epId.value, { script_content: localScript.value }); episode.value.script_content = localScript.value }
-// 发给 Agent 的 message 是功能性提示词而非 UI 文案：产出语言由后端全局「内容语言」指令控制，
-// 这里保持中文不随界面语言变化
-function doRewrite() { saveRaw(); runAgent('script_rewriter', '请读取剧本并改写为格式化剧本，然后保存', dramaId, epId.value, refresh, chatModelOverride(), chatConfigId()) }
+function doRewrite() {
+  saveRaw()
+  const rewriteMessages: Record<string, string> = {
+    id: 'Silakan baca naskah/novel asli, tulis ulang menjadi naskah drama terformat dalam Bahasa Indonesia, lalu simpan dengan save_script.',
+    en: 'Please read the original novel/script, rewrite it into a formatted screenplay in English, and save it with save_script.',
+    ja: '原作を読み込み、日本語のフォーマット済み脚本に書き直してsave_scriptで保存してください。',
+    ko: '원작을 읽고 한국어 포맷 대본으로 각색한 뒤 save_script로 저장하세요.',
+    zh: '请读取剧本并改写为中文格式化剧本，然后保存',
+  }
+  const currentLang = i18n.global.locale.value || 'id'
+  const msg = rewriteMessages[currentLang] || rewriteMessages.en
+  runAgent('script_rewriter', msg, dramaId, epId.value, refresh, chatModelOverride(), chatConfigId())
+}
 function skipRewrite() {
   const raw = (localRaw.value || rawContent.value || '').trim()
   if (!raw) {
