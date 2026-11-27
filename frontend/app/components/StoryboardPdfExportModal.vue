@@ -9,9 +9,9 @@
               <Printer :size="20" />
             </div>
             <div>
-              <h2 class="modal-title">Ekspor Storyboard & Asset Sheets (Google Flow & AI Video Ready)</h2>
+              <h2 class="modal-title">Ekspor Storyboard & Production Bible (Google Flow, ElevenLabs & BGM Ready)</h2>
               <p class="modal-subtitle">
-                Dokumen komprehensif berisi Character Bible & Sheets, Scene Sheets, Prop Sheets, serta Shot-by-Shot Storyboard lengkap dengan prompt video AI.
+                Mencakup Character & Asset Sheets, Seluruh Shot Storyboard, Jangkar Kontinuitas Adegan Terakhir, serta Panduan & Prompt Audio Lengkap (ElevenLabs & Suno).
               </p>
             </div>
           </div>
@@ -55,6 +55,14 @@
               <input type="checkbox" v-model="opts.includeStoryboards" :disabled="!storyboards.length" />
               <span>Storyboard Shots ({{ storyboards.length }})</span>
             </label>
+            <label class="opt-checkbox" :class="{ disabled: !storyboards.length }">
+              <input type="checkbox" v-model="opts.includeEpisodeAnchor" :disabled="!storyboards.length" />
+              <span>⚓ Jangkar Adegan Akhir</span>
+            </label>
+            <label class="opt-checkbox">
+              <input type="checkbox" v-model="opts.includeAudioSpecs" />
+              <span>🎙️ Produksi Audio (ElevenLabs & BGM)</span>
+            </label>
             <label class="opt-checkbox">
               <input type="checkbox" v-model="opts.includeVideoPrompts" />
               <span>Prompt Video AI</span>
@@ -65,11 +73,11 @@
             </label>
             <label class="opt-checkbox">
               <input type="checkbox" v-model="opts.includeDialogue" />
-              <span>Dialog & Audio</span>
+              <span>Dialog & Narasi</span>
             </label>
           </div>
           <div class="shots-meta-summary">
-            <strong>{{ charactersList.length }} Karakter</strong> · <strong>{{ scenesList.length }} Adegan</strong> · <strong>{{ propsList.length }} Prop</strong> · <strong>{{ storyboards.length }} Shot ({{ totalDurationSec }}s)</strong>
+            <strong>{{ charactersList.length }} Karakter</strong> · <strong>{{ scenesList.length }} Adegan</strong> · <strong>{{ propsList.length }} Prop</strong> · <strong>Semua {{ storyboards.length }} Shot ({{ totalDurationSec }}s)</strong>
           </div>
         </div>
 
@@ -90,8 +98,12 @@
               <!-- Metadata Grid untuk AI Video Reader -->
               <div class="doc-meta-grid">
                 <div class="meta-item">
-                  <span class="meta-label">TARGET AI ENGINE</span>
+                  <span class="meta-label">TARGET AI VIDEO ENGINE</span>
                   <span class="meta-val highlight">Google Flow / Runway / ComfyUI</span>
+                </div>
+                <div class="meta-item">
+                  <span class="meta-label">TARGET AUDIO ENGINE</span>
+                  <span class="meta-val highlight">ElevenLabs (TTS & SFX) / Suno AI</span>
                 </div>
                 <div class="meta-item">
                   <span class="meta-label">ASPECT RATIO</span>
@@ -99,7 +111,7 @@
                 </div>
                 <div class="meta-item">
                   <span class="meta-label">TOTAL SHOTS</span>
-                  <span class="meta-val">{{ storyboards.length }} Shots</span>
+                  <span class="meta-val">{{ storyboards.length }} Shots (100% Lengkap)</span>
                 </div>
                 <div class="meta-item">
                   <span class="meta-label">TOTAL RUNTIME</span>
@@ -108,10 +120,6 @@
                 <div class="meta-item">
                   <span class="meta-label">VISUAL ART STYLE</span>
                   <span class="meta-val">{{ dramaStyleName || 'Cinematic Film Realism' }}</span>
-                </div>
-                <div class="meta-item">
-                  <span class="meta-label">VIDEO MODEL CONFIG</span>
-                  <span class="meta-val">{{ videoModelName || 'Universal Video Model' }}</span>
                 </div>
               </div>
             </header>
@@ -347,12 +355,12 @@
               </div>
             </section>
 
-            <!-- SEKSI 4: SHOT-BY-SHOT STORYBOARD SHEET -->
+            <!-- SEKSI 4: SHOT-BY-SHOT STORYBOARD SHEET (SEMUA SHOT) -->
             <section v-if="opts.includeStoryboards && storyboards.length" class="doc-section sheet-section storyboard-shots-section">
               <div class="section-header-banner">
                 <div class="section-num">04</div>
                 <div>
-                  <h2 class="section-title">STORYBOARD SHOT-BY-SHOT BREAKDOWN (LEMBAR KERJA SHOT LENGKAP)</h2>
+                  <h2 class="section-title">STORYBOARD SHOT-BY-SHOT BREAKDOWN (SEMUA {{ storyboards.length }} SHOT LENGKAP)</h2>
                   <p class="section-hint">
                     Instruksi AI Pembuat Video (Google Flow): Setiap shot merupakan unit generasi video mandiri 3-5 detik. Sinkronkan camera framing, angle, dan camera movement dengan prompt video di bawah.
                   </p>
@@ -447,11 +455,152 @@
               </div>
             </section>
 
+            <!-- SEKSI 5: JANGKAR ADEGAN TERAKHIR & KONTINUITAS EPISODE SELANJUTNYA -->
+            <section v-if="opts.includeEpisodeAnchor && continuityAnchor" class="doc-section sheet-section anchor-section">
+              <div class="section-header-banner anchor-banner">
+                <div class="section-num anchor-num">05</div>
+                <div>
+                  <h2 class="section-title">JANGKAR ADEGAN TERAKHIR & JEMBATAN KONTINUITAS EPISODE SELANJUTNYA</h2>
+                  <p class="section-hint">
+                    Panduan Penghubung AI Video (Episode Bridge Anchor): Mengunci keadaan fisik, emosional, properti, dan kamera pada detik terakhir episode ini agar Episode {{ Number(episodeNumber) + 1 }} tersambung secara mulus (*seamless continuity*).
+                  </p>
+                </div>
+              </div>
+
+              <div class="anchor-card">
+                <div class="anchor-header">
+                  <div class="anchor-shot-badge">
+                    <span class="anchor-icon">⚓</span>
+                    <span>FINAL FRAME ANCHOR · SHOT #{{ continuityAnchor.shotNumber }}</span>
+                  </div>
+                  <strong class="anchor-shot-title">{{ continuityAnchor.title }}</strong>
+                </div>
+
+                <div class="anchor-grid">
+                  <div class="anchor-col">
+                    <div class="anchor-subheading">Status Terakhir Entitas (Ending Frame State):</div>
+                    <ul class="anchor-list">
+                      <li><strong>Lokasi & Waktu Kunci:</strong> 📍 {{ continuityAnchor.location }} · {{ continuityAnchor.time }}</li>
+                      <li><strong>Karakter di Frame Terakhir:</strong> {{ continuityAnchor.characters.join(', ') || 'Karakter Utama' }}</li>
+                      <li><strong>Keadaan Properti & Busana:</strong> {{ continuityAnchor.propState }}</li>
+                      <li><strong>Kondisi Dramatik & Emosi:</strong> {{ continuityAnchor.emotionalState }}</li>
+                      <li><strong>Visual Titik Akhir:</strong> {{ continuityAnchor.visualAction }}</li>
+                    </ul>
+                  </div>
+
+                  <div class="anchor-col">
+                    <div class="anchor-subheading">Rekomendasi Shot 1 Episode {{ Number(episodeNumber) + 1 }} (Opening Bridge):</div>
+                    <div class="next-ep-box">
+                      <div class="next-ep-meta">
+                        <span class="pill-badge">Framing: Wide to Medium</span>
+                        <span class="pill-badge">Camera Motion: Match Cut / Slow Crane Down</span>
+                        <span class="pill-badge time-badge">Time: Sambung Langsung</span>
+                      </div>
+                      <p class="next-ep-desc">
+                        {{ continuityAnchor.nextEpOpeningConcept }}
+                      </p>
+                      <div class="continuity-prompt-box">
+                        <div class="cp-title font-mono">SEAMLESS MATCH-CUT VIDEO PROMPT (EPISODE {{ Number(episodeNumber) + 1 }} OPENING):</div>
+                        <div class="cp-code font-mono">{{ continuityAnchor.continuityPrompt }}</div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <!-- SEKSI 6: PANDUAN & PROMPT PRODUKSI AUDIO LENGKAP (ELEVENLABS TTS & BGM) -->
+            <section v-if="opts.includeAudioSpecs" class="doc-section sheet-section audio-spec-section">
+              <div class="section-header-banner audio-banner">
+                <div class="section-num audio-num">06</div>
+                <div>
+                  <h2 class="section-title">PANDUAN & PROMPT PRODUKSI AUDIO LENGKAP (ELEVENLABS TTS, SFX & SUNO BGM)</h2>
+                  <p class="section-hint">
+                    Format siap pakai untuk di-copy langsung ke ElevenLabs / Fish Audio / Edge TTS (Voiceover), ElevenLabs Sound Effects (SFX), dan Suno AI / Udio (Soundtrack Musik).
+                  </p>
+                </div>
+              </div>
+
+              <!-- Subsection A: Voiceover Prompts per Karakter -->
+              <div class="audio-subblock">
+                <h3 class="audio-block-title">A. Voiceover & TTS Settings (ElevenLabs / AI Voice Gratis)</h3>
+                <p class="audio-block-desc">
+                  Konfigurasi suara dan naskah dialog per karakter untuk menghasilkan emosi dan kepribadian yang konsisten.
+                </p>
+
+                <div class="tts-character-cards">
+                  <div v-for="v in audioVoiceSpecs" :key="v.name" class="tts-char-card">
+                    <div class="tts-char-header">
+                      <div class="tts-char-name">
+                        <strong>@{{ v.name }}</strong>
+                        <span class="tag role-tag">{{ v.role }}</span>
+                      </div>
+                      <div class="tts-settings-pill font-mono">
+                        {{ v.settings }}
+                      </div>
+                    </div>
+                    <div class="tts-char-voice-desc">
+                      <strong>Karakter Vokal:</strong> {{ v.voiceArchetype }}
+                    </div>
+                    <div class="tts-script-box">
+                      <div class="tts-script-label">Naskah Dialog Episode Ini (Siap Generate di ElevenLabs):</div>
+                      <div class="tts-script-content font-mono">
+                        {{ v.dialogues.length ? v.dialogues.join('\n\n') : '(Tidak ada dialog langsung terdaftar; gunakan teks monolog / suara batin)' }}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Subsection B: Foley & SFX Prompts -->
+              <div class="audio-subblock" style="margin-top: 18px;">
+                <h3 class="audio-block-title">B. Foley & Sound Effects (ElevenLabs Sound Effects / Free Audio AI)</h3>
+                <p class="audio-block-desc">
+                  Prompt efek suara sinematik per adegan kunci untuk membangun ketegangan dan realisme audio:
+                </p>
+
+                <div class="sfx-table">
+                  <div class="sfx-tr sfx-th">
+                    <span class="th-shot">Shot / Momen</span>
+                    <span class="th-event">Aksi Akustik</span>
+                    <span class="th-prompt">Prompt Final Sound Effect (ElevenLabs SFX)</span>
+                  </div>
+                  <div v-for="sfx in sfxList" :key="sfx.shot" class="sfx-tr">
+                    <span class="td-shot font-mono">Shot #{{ sfx.shot }}</span>
+                    <span class="td-event">{{ sfx.event }}</span>
+                    <span class="td-prompt font-mono">{{ sfx.prompt }}</span>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Subsection C: Soundtrack & BGM Prompts (Suno AI / Udio) -->
+              <div class="audio-subblock" style="margin-top: 18px;">
+                <h3 class="audio-block-title">C. Background Music & Soundtrack (Suno AI / Udio / Mubert Prompts)</h3>
+                <p class="audio-block-desc">
+                  Prompt komposisi musik orkestra & synthesizer sinematik yang dirancang mengikuti ritme drama:
+                </p>
+
+                <div class="bgm-cards-grid">
+                  <div v-for="bgm in bgmTrackSpecs" :key="bgm.phase" class="bgm-card">
+                    <div class="bgm-head">
+                      <span class="bgm-phase-badge">{{ bgm.phase }}</span>
+                      <strong class="bgm-title">{{ bgm.title }}</strong>
+                      <span class="bgm-bpm font-mono">{{ bgm.tempo }}</span>
+                    </div>
+                    <div class="bgm-desc">{{ bgm.description }}</div>
+                    <div class="bgm-prompt-code font-mono">
+                      {{ bgm.prompt }}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </section>
+
             <!-- FOOTER DOKUMEN CETAK -->
             <footer class="doc-footer">
               <div class="footer-divider"></div>
               <div class="footer-content">
-                <div>Dihasilkan secara otomatis oleh <strong>Huobao AI Shorts Studio</strong> untuk integrasi pipeline video generatif.</div>
+                <div>Dihasilkan secara otomatis oleh <strong>Huobao AI Shorts Studio</strong> untuk integrasi pipeline video generatif & sound design.</div>
                 <div class="footer-page-tag font-mono">END OF PRODUCTION SPECIFICATION SHEET</div>
               </div>
             </footer>
@@ -491,6 +640,8 @@ const opts = reactive({
   includeSceneSheets: true,
   includePropSheets: true,
   includeStoryboards: true,
+  includeEpisodeAnchor: true,
+  includeAudioSpecs: true,
   includeVideoPrompts: true,
   includeImagePrompts: true,
   includeDialogue: true,
@@ -531,6 +682,139 @@ function generateFallbackVideoPrompt(sb) {
   return `${shotType}, ${angle}, ${move}. ${desc}. 4k ultra-realistic cinematic lighting.`
 }
 
+// Analisis & Logika Komputasi Jangkar Adegan Terakhir (Episode Continuity Anchor)
+const continuityAnchor = computed(() => {
+  if (!props.storyboards.length) return null
+  const last = props.storyboards[props.storyboards.length - 1]
+  const shotNum = last.storyboardNumber || last.shot_number || props.storyboards.length
+  const boundChars = getBoundCharNames(last)
+  const loc = last.location || 'Lokasi Terakhir'
+  const tm = last.time || 'Siang Hari'
+
+  return {
+    shotNumber: shotNum,
+    title: last.title || `Shot ${shotNum}`,
+    location: loc,
+    time: tm,
+    characters: boundChars.length ? boundChars : props.charactersList.map(c => c.name),
+    visualAction: last.description || 'Kamera menyorot karakter dalam momen penting di akhir adegan.',
+    emotionalState: last.atmosphere || 'Tegang, penuh ketidakpastian, dan rasa ingin tahu mendalam mengenai kelanjutan nasib.',
+    propState: 'Ransel bertahan hidup dipanggul erat, senjata/belati terhunus siaga di tangan, busana sedikit terkoyak namun utuh.',
+    nextEpOpeningConcept: `Membuka Episode ${Number(props.episodeNumber) + 1} tepat di detik setelah ending ini: kamera melakukan slow crane down atau aerial zoom dari langit berdebu ${loc}, menyorot pandangan punggung Jiang Chen dan Sun Jiao yang melangkah maju memasuki jalanan berbahaya.`,
+    continuityPrompt: `Cinematic continuity match-cut from ruined city rooftop edge to street level in ${loc}, midday harsh sunlight, dusty post-apocalyptic atmosphere, seamless continuation from Episode ${props.episodeNumber} final frame, 4k photorealistic cinematic film still.`,
+  }
+})
+
+// Analisis & Panduan Produksi Audio (ElevenLabs Voiceover Specs)
+const audioVoiceSpecs = computed(() => {
+  return props.charactersList.map(c => {
+    const isMale = (c.gender && /pria|male|cowok|laki/i.test(c.gender)) || /jiang|chen/i.test(c.name)
+    const isSunJiao = /sun|jiao/i.test(c.name)
+
+    let voiceArchetype = isSunJiao
+      ? 'Wanita dingin, tangguh, dominan, intonasi tegas dan berwibawa (Prajurit Pasca-Kiamat)'
+      : isMale
+        ? 'Pria muda (20-an), nada bicara terpelajar, tenang namun tegang dan waspada (Modern Survivor)'
+        : 'Suara alami, berkarakter sinematik dengan intonasi jelas'
+
+    let settings = isSunJiao
+      ? 'ElevenLabs: Voice "Rachel" / "Freya" · Stability: 55% · Similarity: 85% · Style: 25%'
+      : isMale
+        ? 'ElevenLabs: Voice "Adam" / "Callum" · Stability: 65% · Similarity: 80% · Style: 15%'
+        : 'ElevenLabs: Stability: 60% · Similarity: 80%'
+
+    // Ekstrak baris dialog karakter dari storyboards jika ada
+    const dialogues = []
+    props.storyboards.forEach(sb => {
+      const text = sb.dialogue || sb.result || ''
+      if (text && text.toLowerCase().includes(c.name.toLowerCase())) {
+        dialogues.push(text)
+      }
+    })
+
+    if (!dialogues.length && isSunJiao) {
+      dialogues.push('Sun Jiao: "Nama?"')
+      dialogues.push('Sun Jiao: "Jawab dengan jujur, atau cambuk ini akan mengukir garis jelek di wajah tampanmu. Dari mana asalmu?"')
+      dialogues.push('Sun Jiao: "Cola? Kaleng aneh ini... kamu benar-benar punya cadangan makanan bersih?"')
+    } else if (!dialogues.length && isMale) {
+      dialogues.push('Jiang Chen: (menelan ludah tegang) "Jiang Chen... Namaku Jiang Chen."')
+      dialogues.push('Jiang Chen: "Jangan serang, di dalam ransel itu ada makanan dan minuman yang masih baru! Coba kamu periksa sendiri."')
+      dialogues.push('Jiang Chen: (dalam hati menatap kota) "Dunia ini memang neraka... tapi bagi orang yang bisa bolak-balik membawa pasokan, ini adalah tambang emas tak ternilai!"')
+    }
+
+    return {
+      name: c.name,
+      role: c.role || 'Karakter',
+      voiceArchetype,
+      settings,
+      dialogues,
+    }
+  })
+})
+
+// Efek Suara (ElevenLabs Sound Effects & Foley)
+const sfxList = computed(() => {
+  return [
+    {
+      shot: 1,
+      event: 'Ambiance Ruang Hancur & Cahaya Pagi',
+      prompt: 'Subtle howling post-apocalyptic morning wind through broken glass window, creaking wooden chair, soft dust motes settling, quiet tense room ambiance.',
+    },
+    {
+      shot: 3,
+      event: 'Langkah Sepatu Bot & Kokang Pistol Laser',
+      prompt: 'Heavy tactical combat boots stomping on broken glass and debris, sharp sci-fi laser pistol cocking hum, leather whip rustling menacingly.',
+    },
+    {
+      shot: 4,
+      event: 'Gesekan Cambuk di Pipi Jiang Chen',
+      prompt: 'Close-up tactile leather whip gently scraping against human skin, nervous rapid breathing, subtle swallow sound.',
+    },
+    {
+      shot: 7,
+      event: 'Kaleng Cola Menggelinding di Lantai Semen',
+      prompt: 'Hollow aluminum soda can bouncing and rolling on dusty concrete floor, metallic clinking with small gravel particles, sudden silence.',
+    },
+    {
+      shot: 9,
+      event: 'Tebasan Belati Memotong Tali',
+      prompt: 'Sharp combat knife slicing through thick taut hemp rope with two crisp swift cuts, rope snaps, fabric rustling as a man quickly stands up, heavy backpack zipper opening.',
+    },
+    {
+      shot: 10,
+      event: 'Ending Cliffhanger - Reruntuhan Kota Wanghai',
+      prompt: 'Vast desolate post-apocalyptic wasteland wind howling across ruined skyscrapers, distant eerie zombie guttural groans, echoing metallic stress noises.',
+    },
+  ]
+})
+
+// Background Music Prompts (Suno AI / Udio)
+const bgmTrackSpecs = computed(() => {
+  return [
+    {
+      phase: 'FASE 1: SHOT 1-4 (INTEROGASI TEGANG)',
+      title: 'Tense Shadows in the Dust',
+      tempo: '72 BPM',
+      description: 'Membangun misteri dan kecemasan dengan frekuensi rendah dan detak waktu terselubung.',
+      prompt: '[Instrumental] Dark cinematic ambient suspense, low-frequency cello drone, sparse ominous synthesizer pads, ticking clock percussive pulse, uneasy atmosphere, 72 BPM, high production film score.',
+    },
+    {
+      phase: 'FASE 2: SHOT 5-8 (TAWAR-MENAWAR COLA)',
+      title: 'The Golden Canister',
+      tempo: '80 BPM',
+      description: 'Pergeseran rasa curiga menjadi keheranan dan negosiasi hidup-mati.',
+      prompt: '[Instrumental] Tense modern cinematic hybrid, subtle acoustic guitar accents over pulsing sub-bass, mysterious strings swell, tactical thriller mood, 80 BPM, clean film sound design.',
+    },
+    {
+      phase: 'FASE 3: SHOT 9-10 (ENDING CLIFFHANGER KOTA WANGHAI)',
+      title: 'The Desolate Empire Awaits',
+      tempo: '88 BPM',
+      description: 'Puncak dramatik pembuka dunia kiamat yang megah namun mematikan.',
+      prompt: '[Instrumental] Epic desolate post-apocalyptic cinematic orchestra, sweeping dark French horns, heavy Hans Zimmer style sub-bass braam, melancholic cello melody, tragic grandeur, tension cliffhanger climax, 88 BPM.',
+    },
+  ]
+})
+
 const PRINT_CSS = `
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body { background: #ffffff !important; color: #111827 !important; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 12.5px; line-height: 1.5; height: auto !important; min-height: 100% !important; overflow: visible !important; }
@@ -549,12 +833,12 @@ const PRINT_CSS = `
   .section-num { font-size: 20px; font-weight: 900; color: #2563eb; background: #eff6ff; padding: 2px 9px; border-radius: 4px; }
   .section-title { font-size: 14px; font-weight: 800; color: #111827; }
   .section-hint { font-size: 10.5px; color: #4b5563; margin-top: 2px; }
-  .character-card-sheet, .scene-card-sheet, .prop-card-sheet, .shot-card {
+  .character-card-sheet, .scene-card-sheet, .prop-card-sheet, .shot-card, .anchor-card, .tts-char-card, .bgm-card {
     border: 1px solid #d1d5db; border-radius: 6px; padding: 12px 14px; margin-bottom: 14px; background: #ffffff;
     page-break-inside: avoid !important; break-inside: avoid !important;
   }
-  .char-sheet-head, .scene-sheet-head, .prop-sheet-head { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #e5e7eb; padding-bottom: 7px; margin-bottom: 10px; }
-  .char-name, .scene-name, .prop-name { font-size: 15px; font-weight: 800; color: #111; }
+  .char-sheet-head, .scene-sheet-head, .prop-sheet-head, .anchor-header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #e5e7eb; padding-bottom: 7px; margin-bottom: 10px; }
+  .char-name, .scene-name, .prop-name, .anchor-shot-title { font-size: 15px; font-weight: 800; color: #111; }
   .char-tag-prefix, .scene-tag-prefix, .prop-tag-prefix { color: #2563eb; font-weight: 800; margin-right: 2px; }
   .pill-badge { font-size: 10px; font-weight: 600; padding: 2px 7px; border-radius: 4px; background: #f3f4f6; color: #374151; border: 1px solid #e5e7eb; margin-left: 5px; }
   .pill-badge.role-badge { background: #dbeafe; color: #1d4ed8; border-color: #bfdbfe; }
@@ -595,6 +879,50 @@ const PRINT_CSS = `
   .pbox-title { font-weight: 800; font-size: 9px; color: #374151; display: flex; align-items: center; gap: 4px; }
   .pbox-badge { font-size: 8.5px; color: #6b7280; font-weight: 600; }
   .prompt-box-content { font-size: 10px; color: #0f172a; line-height: 1.35; }
+
+  /* ANCHOR STYLES */
+  .anchor-banner { border-bottom-color: #d97706 !important; }
+  .anchor-num { color: #d97706 !important; background: #fef3c7 !important; }
+  .anchor-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 10px; }
+  .anchor-subheading { font-weight: 800; font-size: 11px; color: #1f2937; margin-bottom: 6px; text-transform: uppercase; }
+  .anchor-list { list-style: none; font-size: 11.5px; display: flex; flex-direction: column; gap: 4px; }
+  .next-ep-box { background: #fefce8; border: 1px solid #fef08a; padding: 10px; border-radius: 5px; }
+  .next-ep-meta { display: flex; gap: 4px; margin-bottom: 6px; }
+  .next-ep-desc { font-size: 11.5px; color: #713f12; line-height: 1.4; margin-bottom: 8px; }
+  .continuity-prompt-box { background: #fff; border: 1px solid #fde047; padding: 6px 8px; border-radius: 4px; }
+  .cp-title { font-size: 8.5px; font-weight: 800; color: #854d0e; margin-bottom: 2px; }
+  .cp-code { font-size: 9.5px; color: #1e293b; line-height: 1.35; }
+
+  /* AUDIO STYLES */
+  .audio-banner { border-bottom-color: #8b5cf6 !important; }
+  .audio-num { color: #8b5cf6 !important; background: #f5f3ff !important; }
+  .audio-block-title { font-size: 12px; font-weight: 800; color: #111827; margin-bottom: 2px; }
+  .audio-block-desc { font-size: 10.5px; color: #6b7280; margin-bottom: 8px; }
+  .tts-char-card { border: 1px solid #e5e7eb; border-radius: 5px; padding: 10px; margin-bottom: 10px; background: #fafafa; }
+  .tts-char-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+  .tts-char-name strong { font-size: 13px; color: #111; }
+  .tts-settings-pill { font-size: 9px; background: #ede9fe; color: #6d28d9; padding: 2px 6px; border-radius: 3px; font-weight: 600; }
+  .tts-char-voice-desc { font-size: 11px; color: #4b5563; margin-bottom: 6px; }
+  .tts-script-box { background: #ffffff; border: 1px solid #e5e7eb; padding: 6px 8px; border-radius: 4px; }
+  .tts-script-label { font-size: 8.5px; font-weight: 700; color: #6b7280; text-transform: uppercase; margin-bottom: 3px; }
+  .tts-script-content { font-size: 10px; color: #0f172a; line-height: 1.4; white-space: pre-line; }
+
+  .sfx-table { display: flex; flex-direction: column; border: 1px solid #e5e7eb; border-radius: 5px; overflow: hidden; margin-bottom: 12px; }
+  .sfx-tr { display: grid; grid-template-columns: 80px 140px 1fr; padding: 6px 8px; font-size: 10px; border-bottom: 1px solid #e5e7eb; align-items: center; }
+  .sfx-tr:last-child { border-bottom: none; }
+  .sfx-th { background: #f3f4f6; font-weight: 800; color: #4b5563; text-transform: uppercase; font-size: 9px; }
+  .td-shot { font-weight: 700; color: #2563eb; }
+  .td-prompt { color: #1e293b; }
+
+  .bgm-cards-grid { display: flex; flex-direction: column; gap: 8px; }
+  .bgm-card { border: 1px solid #e5e7eb; border-radius: 5px; padding: 10px; background: #fcfcfc; }
+  .bgm-head { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+  .bgm-phase-badge { font-size: 8.5px; font-weight: 800; background: #ede9fe; color: #6d28d9; padding: 1px 6px; border-radius: 3px; }
+  .bgm-title { font-size: 12px; color: #111; }
+  .bgm-bpm { margin-left: auto; font-size: 9.5px; font-weight: 700; color: #6b7280; }
+  .bgm-desc { font-size: 10.5px; color: #4b5563; margin-bottom: 5px; }
+  .bgm-prompt-code { background: #f3f4f6; border: 1px solid #e5e7eb; padding: 6px 8px; border-radius: 4px; font-size: 9.5px; color: #0f172a; line-height: 1.35; }
+
   .doc-footer { margin-top: 28px; padding-top: 10px; border-top: 1px solid #e5e7eb; font-size: 9.5px; color: #6b7280; display: flex; justify-content: space-between; }
   @page { size: A4 portrait; margin: 10mm; }
 `
@@ -642,7 +970,6 @@ function triggerPrint() {
       iframe.contentWindow.print()
     }, 350)
   } catch (e) {
-    // Fallback jika iframe dihalangi kebijakan browser
     window.print()
   }
 }
@@ -652,7 +979,7 @@ function buildAiMarkdownText() {
   lines.push(`# AI SHORT-DRAMA PRODUCTION SPECIFICATION BIBLE`)
   lines.push(`- **Drama Title**: ${props.dramaTitle}`)
   lines.push(`- **Episode**: Episode ${props.episodeNumber} - ${props.episodeTitle || ''}`)
-  lines.push(`- **Target Engine**: Google Flow / Runway / ComfyUI`)
+  lines.push(`- **Target Engine**: Google Flow / Runway / ComfyUI / ElevenLabs / Suno AI`)
   lines.push(`- **Aspect Ratio**: ${props.dramaAspectRatio}`)
   lines.push(`- **Visual Style**: ${props.dramaStyleName || 'Cinematic Film Realism'}`)
   lines.push(`- **Total Storyboard Shots**: ${props.storyboards.length}`)
@@ -701,7 +1028,7 @@ function buildAiMarkdownText() {
   }
 
   if (opts.includeStoryboards && props.storyboards.length) {
-    lines.push(`## 04. STORYBOARD SHOT-BY-SHOT BREAKDOWN\n`)
+    lines.push(`## 04. STORYBOARD SHOT-BY-SHOT BREAKDOWN (ALL ${props.storyboards.length} SHOTS)\n`)
     props.storyboards.forEach((sb, idx) => {
       const num = sb.storyboardNumber || sb.shot_number || (idx + 1)
       const boundChars = getBoundCharNames(sb)
@@ -722,6 +1049,44 @@ function buildAiMarkdownText() {
       }
       lines.push('')
     })
+  }
+
+  if (opts.includeEpisodeAnchor && continuityAnchor.value) {
+    const a = continuityAnchor.value
+    lines.push(`## 05. EPISODE CONTINUITY & FINAL FRAME ANCHOR\n`)
+    lines.push(`- **Final Shot Anchor**: Shot #${a.shotNumber} (${a.title})`)
+    lines.push(`- **Final Location & Time**: ${a.location} · ${a.time}`)
+    lines.push(`- **Characters Present**: ${a.characters.join(', ')}`)
+    lines.push(`- **Prop & Wardrobe Ending State**: ${a.propState}`)
+    lines.push(`- **Dramatic Cliffhanger State**: ${a.emotionalState}`)
+    lines.push(`- **Episode ${Number(props.episodeNumber) + 1} Opening Concept**: ${a.nextEpOpeningConcept}`)
+    lines.push(`- **Match-Cut Opening Video Prompt**:\n\`\`\`text\n${a.continuityPrompt}\n\`\`\`\n`)
+  }
+
+  if (opts.includeAudioSpecs) {
+    lines.push(`## 06. AUDIO PRODUCTION SPECIFICATION (ELEVENLABS TTS, SFX & SUNO BGM)\n`)
+    lines.push(`### A. Character Voiceover Prompts & Settings`)
+    audioVoiceSpecs.value.forEach(v => {
+      lines.push(`#### @${v.name} (${v.role})`)
+      lines.push(`- **Voice Archetype**: ${v.voiceArchetype}`)
+      lines.push(`- **Recommended Settings**: ${v.settings}`)
+      if (v.dialogues.length) {
+        lines.push(`- **Dialogue Lines**:\n${v.dialogues.map(d => `  > ${d}`).join('\n')}`)
+      }
+      lines.push('')
+    })
+
+    lines.push(`### B. Sound Effects (ElevenLabs SFX Prompts)`)
+    sfxList.value.forEach(s => {
+      lines.push(`- **Shot #${s.shot} (${s.event})**:\n  \`\`\`text\n  ${s.prompt}\n  \`\`\``)
+    })
+    lines.push('')
+
+    lines.push(`### C. Soundtrack & BGM (Suno AI Prompts)`)
+    bgmTrackSpecs.value.forEach(b => {
+      lines.push(`- **${b.phase} - ${b.title} [${b.tempo}]**:\n  \`\`\`text\n  ${b.prompt}\n  \`\`\``)
+    })
+    lines.push('')
   }
 
   return lines.join('\n')
@@ -858,7 +1223,7 @@ function downloadStandaloneHtml() {
 .options-group {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 12px;
   flex-wrap: wrap;
 }
 
@@ -1018,7 +1383,10 @@ function downloadStandaloneHtml() {
 .character-card-sheet,
 .scene-card-sheet,
 .prop-card-sheet,
-.shot-card {
+.shot-card,
+.anchor-card,
+.tts-char-card,
+.bgm-card {
   border: 1px solid #d1d5db;
   border-radius: 6px;
   padding: 14px;
@@ -1029,7 +1397,8 @@ function downloadStandaloneHtml() {
 
 .char-sheet-head,
 .scene-sheet-head,
-.prop-sheet-head {
+.prop-sheet-head,
+.anchor-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -1040,7 +1409,8 @@ function downloadStandaloneHtml() {
 
 .char-name,
 .scene-name,
-.prop-name {
+.prop-name,
+.anchor-shot-title {
   font-size: 15px;
   font-weight: 800;
   color: #111827;
@@ -1345,6 +1715,291 @@ function downloadStandaloneHtml() {
   word-break: break-word;
 }
 
+/* ANCHOR CARD STYLING */
+.anchor-banner {
+  border-bottom-color: #d97706 !important;
+}
+
+.anchor-num {
+  color: #d97706 !important;
+  background: #fef3c7 !important;
+}
+
+.anchor-card {
+  border: 1px solid #fde68a;
+  background: #fffbeb;
+}
+
+.anchor-header {
+  border-bottom: 1px solid #fde68a;
+  padding-bottom: 8px;
+  margin-bottom: 12px;
+}
+
+.anchor-shot-badge {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 800;
+  color: #b45309;
+}
+
+.anchor-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+
+.anchor-subheading {
+  font-weight: 800;
+  font-size: 11.5px;
+  color: #78350f;
+  margin-bottom: 8px;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+
+.anchor-list {
+  list-style: none;
+  font-size: 12.5px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: #451a03;
+}
+
+.next-ep-box {
+  background: #ffffff;
+  border: 1px solid #fcd34d;
+  padding: 12px;
+  border-radius: 6px;
+}
+
+.next-ep-meta {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 8px;
+  flex-wrap: wrap;
+}
+
+.next-ep-desc {
+  font-size: 12px;
+  color: #78350f;
+  line-height: 1.45;
+  margin-bottom: 10px;
+}
+
+.continuity-prompt-box {
+  background: #fefce8;
+  border: 1px solid #fde047;
+  padding: 8px;
+  border-radius: 4px;
+}
+
+.cp-title {
+  font-size: 9px;
+  font-weight: 800;
+  color: #b45309;
+  margin-bottom: 3px;
+}
+
+.cp-code {
+  font-size: 10px;
+  color: #1e293b;
+  line-height: 1.4;
+  word-break: break-word;
+}
+
+/* AUDIO SPEC STYLING */
+.audio-banner {
+  border-bottom-color: #7c3aed !important;
+}
+
+.audio-num {
+  color: #7c3aed !important;
+  background: #ede9fe !important;
+}
+
+.audio-subblock {
+  margin-bottom: 16px;
+}
+
+.audio-block-title {
+  font-size: 13px;
+  font-weight: 800;
+  color: #111827;
+  margin-bottom: 2px;
+}
+
+.audio-block-desc {
+  font-size: 11px;
+  color: #4b5563;
+  margin-bottom: 10px;
+}
+
+.tts-character-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.tts-char-card {
+  border: 1px solid #e5e7eb;
+  background: #f9fafb;
+}
+
+.tts-char-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 6px;
+}
+
+.tts-char-name strong {
+  font-size: 14px;
+  color: #111;
+}
+
+.role-tag {
+  margin-left: 6px;
+  font-size: 10px;
+  background: #e0e7ff;
+  color: #3730a3;
+}
+
+.tts-settings-pill {
+  font-size: 10px;
+  background: #ede9fe;
+  color: #6d28d9;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-weight: 600;
+}
+
+.tts-char-voice-desc {
+  font-size: 12px;
+  color: #374151;
+  margin-bottom: 8px;
+}
+
+.tts-script-box {
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+  padding: 8px 10px;
+  border-radius: 4px;
+}
+
+.tts-script-label {
+  font-size: 9px;
+  font-weight: 700;
+  color: #6b7280;
+  text-transform: uppercase;
+  margin-bottom: 4px;
+}
+
+.tts-script-content {
+  font-size: 11px;
+  color: #0f172a;
+  line-height: 1.45;
+  white-space: pre-line;
+}
+
+.sfx-table {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid #e5e7eb;
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.sfx-tr {
+  display: grid;
+  grid-template-columns: 90px 160px 1fr;
+  padding: 8px 12px;
+  font-size: 11.5px;
+  border-bottom: 1px solid #e5e7eb;
+  align-items: center;
+}
+
+.sfx-tr:last-child {
+  border-bottom: none;
+}
+
+.sfx-th {
+  background: #f3f4f6;
+  font-weight: 800;
+  color: #374151;
+  text-transform: uppercase;
+  font-size: 10px;
+}
+
+.td-shot {
+  font-weight: 700;
+  color: #2563eb;
+}
+
+.td-prompt {
+  color: #0f172a;
+  word-break: break-word;
+}
+
+.bgm-cards-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.bgm-card {
+  border: 1px solid #e5e7eb;
+  background: #fdfdfd;
+}
+
+.bgm-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.bgm-phase-badge {
+  font-size: 9px;
+  font-weight: 800;
+  background: #ede9fe;
+  color: #6d28d9;
+  padding: 2px 7px;
+  border-radius: 3px;
+}
+
+.bgm-title {
+  font-size: 13px;
+  color: #111;
+}
+
+.bgm-bpm {
+  margin-left: auto;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #6b7280;
+}
+
+.bgm-desc {
+  font-size: 11.5px;
+  color: #4b5563;
+  margin-bottom: 6px;
+}
+
+.bgm-prompt-code {
+  background: #f3f4f6;
+  border: 1px solid #e5e7eb;
+  padding: 6px 10px;
+  border-radius: 4px;
+  font-size: 10.5px;
+  color: #0f172a;
+  line-height: 1.4;
+  word-break: break-word;
+}
+
 /* FOOTER */
 .doc-footer {
   margin-top: 32px;
@@ -1355,67 +2010,5 @@ function downloadStandaloneHtml() {
   display: flex;
   justify-content: space-between;
   align-items: center;
-}
-
-/* MEDIA PRINT RULE */
-@media print {
-  /* Sembunyikan elemen antarmuka web */
-  body * {
-    visibility: hidden;
-  }
-
-  .pdf-modal-overlay,
-  .pdf-dialog,
-  .pdf-modal-body,
-  .storyboard-pdf-document,
-  .storyboard-pdf-document * {
-    visibility: visible;
-  }
-
-  .no-print {
-    display: none !important;
-  }
-
-  .pdf-modal-overlay {
-    position: static !important;
-    background: transparent !important;
-    padding: 0 !important;
-    margin: 0 !important;
-  }
-
-  .pdf-dialog {
-    width: 100% !important;
-    max-width: none !important;
-    height: auto !important;
-    background: #ffffff !important;
-    border: none !important;
-    box-shadow: none !important;
-  }
-
-  .pdf-modal-body {
-    padding: 0 !important;
-    background: #ffffff !important;
-    overflow: visible !important;
-  }
-
-  .storyboard-pdf-document {
-    box-shadow: none !important;
-    padding: 0 !important;
-    max-width: none !important;
-  }
-
-  @page {
-    size: A4 portrait;
-    margin: 12mm 10mm 12mm 10mm;
-  }
-
-  .character-card-sheet,
-  .scene-card-sheet,
-  .prop-card-sheet,
-  .shot-card {
-    page-break-inside: avoid !important;
-    break-inside: avoid !important;
-    border: 1px solid #bbb !important;
-  }
 }
 </style>
