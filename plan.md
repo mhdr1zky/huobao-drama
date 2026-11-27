@@ -292,7 +292,7 @@ Keluarkan HANYA JSON murni (Strict JSON) tanpa teks pendahuluan atau penutup:
 - **Test verifikasi**:
   - Validasi parsing JSON di frontend test / komponen syntax checker.
 
-### Langkah 5 — Integrasi Tombol & Alur Kerja pada Episode Workbench (`episode.vue`)
+### Langkah 5 — Integrasi Tombol & Alur Kerja pada Episode Workbench (`episode.vue`) ✅ Selesai
 - **Perubahan**:
   - Di Tab **Step 1: Rewrite**:
     - Tambahkan tombol "Salin Prompt AI Chat" di samping "Mulai Tulis Ulang".

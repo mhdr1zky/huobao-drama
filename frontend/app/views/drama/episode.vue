@@ -198,6 +198,14 @@
             </div>
             <div class="toolbar-right">
               <span v-if="scriptLen" class="char-count">{{ t('episode.script.charCount', { n: scriptLen }) }}</span>
+              <button class="btn btn-sm" @click="openPromptModal('rewrite')" title="Salin prompt untuk AI Chat gratisan">
+                <Sparkles :size="11" />
+                Prompt AI Chat
+              </button>
+              <button class="btn btn-sm" @click="openImportModal('script')" title="Impor naskah dari AI Chat">
+                <Download :size="11" />
+                Impor Naskah
+              </button>
               <button v-if="rawContent" class="btn btn-sm" @click="skipRewrite">
                 <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14"/><path d="M13 18l6-6-6-6"/></svg>
                 {{ t('episode.script.skipRewrite') }}
@@ -222,6 +230,14 @@
               <button class="btn btn-primary" @click="doRewrite">
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
                 {{ t('episode.script.startRewrite') }}
+              </button>
+              <button class="btn" @click="openPromptModal('rewrite')">
+                <Sparkles :size="13" />
+                Prompt AI Chat
+              </button>
+              <button class="btn" @click="openImportModal('script')">
+                <Download :size="13" />
+                Impor Naskah
               </button>
               <button class="btn" @click="skipRewrite">
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M5 12h14"/><path d="M13 18l6-6-6-6"/></svg>
@@ -257,6 +273,15 @@
               <span class="dim" style="font-size:12px">{{ t('episode.prod.assets') }}</span>
               <span class="tag mono">{{ t('episode.prod.readyCount', { ready: assetReadyCount, total: assetTotalCount }) }}</span>
               <div class="ml-auto flex gap-1 asset-bar-actions">
+                <button class="btn btn-sm" @click="openPromptModal(activeExtractTab || 'all')" title="Salin prompt untuk AI Chat gratisan">
+                  <Sparkles :size="11" />
+                  Prompt AI Chat
+                </button>
+                <button class="btn btn-sm" @click="openImportModal(activeExtractTab || 'all')" title="Impor JSON dari AI Chat gratisan">
+                  <Download :size="11" />
+                  Impor JSON
+                </button>
+                <span class="asset-bar-divider" />
                 <button
                   v-for="et in EXTRACT_TARGETS"
                   :key="et.key"
@@ -293,11 +318,21 @@
               </div>
               <div class="empty-title">{{ t('episode.prod.emptyTitle') }}</div>
               <div class="empty-desc">{{ t('episode.prod.emptyDesc') }}</div>
-              <button class="btn btn-primary" :disabled="!!extractingTargets.length" @click="doExtractAll">
-                <Loader2 v-if="extractingTargets.length" :size="13" class="animate-spin" />
-                <svg v-else width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
-                {{ extractingTargets.length ? t('episode.prod.extractingTypesDots', { types: extractingLabels }) : t('episode.prod.startExtract') }}
-              </button>
+              <div class="flex gap-2">
+                <button class="btn btn-primary" :disabled="!!extractingTargets.length" @click="doExtractAll">
+                  <Loader2 v-if="extractingTargets.length" :size="13" class="animate-spin" />
+                  <svg v-else width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+                  {{ extractingTargets.length ? t('episode.prod.extractingTypesDots', { types: extractingLabels }) : t('episode.prod.startExtract') }}
+                </button>
+                <button class="btn" @click="openPromptModal('all')">
+                  <Sparkles :size="13" />
+                  Prompt AI Chat
+                </button>
+                <button class="btn" @click="openImportModal('all')">
+                  <Download :size="13" />
+                  Impor JSON
+                </button>
+              </div>
             </div>
             <template v-else>
             <div class="asset-section-title">
@@ -1453,6 +1488,22 @@
         @confirm="onVastConfirm"
         @cancel="onVastCancel"
       />
+
+      <AiChatPromptModal
+        :open="showPromptModal"
+        :default-type="promptModalType"
+        :raw-content="localRaw"
+        :script-content="localScript"
+        @close="showPromptModal = false"
+      />
+
+      <AssetImportModal
+        :open="showImportModal"
+        :episode-id="epId"
+        :target="importModalTarget"
+        @close="showImportModal = false"
+        @imported="onAssetsImported"
+      />
     </main>
     </div>
   </div>
@@ -1463,7 +1514,7 @@ import { toast } from 'vue-sonner'
 import { useI18n } from 'vue-i18n'
 import {
   Users, FileText, FolderKanban, Clapperboard, Download, Loader2,
-  Plus, X, ListTodo, CircleHelp,
+  Plus, X, ListTodo, CircleHelp, Sparkles,
 } from 'lucide-vue-next'
 import { api, dramaAPI, episodeAPI, storyboardAPI, characterAPI, sceneAPI, propAPI, taskAPI, mergeAPI, aiConfigAPI, uploadAPI, settingsAPI } from '~/composables/useApi'
 import { startTour, autoTour } from '~/composables/useTour'
@@ -1472,6 +1523,8 @@ import { resolveTextModelSelection } from '~/utils/text-model-selection'
 import { toastError, mapError, MODERATION_RE } from '~/composables/useToast'
 import LocaleSwitcher from '~/components/LocaleSwitcher.vue'
 import VastGpuConfirmDialog from '~/components/VastGpuConfirmDialog.vue'
+import AiChatPromptModal from '~/components/AiChatPromptModal.vue'
+import AssetImportModal from '~/components/AssetImportModal.vue'
 
 definePageMeta({ layout: 'studio' })
 
@@ -1503,6 +1556,31 @@ const scriptContent = computed(() => episode.value?.script_content || episode.va
 const epId = computed(() => episode.value?.id || 0)
 const rawLen = computed(() => localRaw.value.replace(/\s/g, '').length || 0)
 const scriptLen = computed(() => localScript.value.replace(/\s/g, '').length || 0)
+
+// Modal eksternal AI Chat & Impor JSON
+const showPromptModal = ref(false)
+const promptModalType = ref('rewrite')
+const showImportModal = ref(false)
+const importModalTarget = ref('all')
+
+function openPromptModal(type = 'rewrite') {
+  promptModalType.value = type
+  showPromptModal.value = true
+}
+
+function openImportModal(target = 'all') {
+  importModalTarget.value = target
+  showImportModal.value = true
+}
+
+async function onAssetsImported(result) {
+  if (result?.type === 'script') {
+    localScript.value = result.content
+    await refresh()
+    return
+  }
+  await refresh()
+}
 
 // ===== 拼接导出:镜头选择 + 成片列表 =====
 const exportSelectedIds = ref([]) // 勾选的镜头 id
