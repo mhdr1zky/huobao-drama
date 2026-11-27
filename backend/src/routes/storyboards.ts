@@ -135,6 +135,7 @@ app.put('/:id', async (c) => {
     time: 'time', atmosphere: 'atmosphere', result: 'result',
     bgm_prompt: 'bgmPrompt', sound_effect: 'soundEffect',
     video_url: 'videoUrl', audio_url: 'audioUrl', audio_name: 'audioName',
+    sfx_audio_url: 'sfxAudioUrl', sfx_audio_name: 'sfxAudioName',
     first_frame_image: 'firstFrameImage', last_frame_image: 'lastFrameImage',
   }
 

@@ -1007,53 +1007,139 @@
             </div>
           </div>
 
-          <!-- Sub: Audio Production (Studio Meja Kerja Produksi Audio Mandiri) -->
+          <!-- Sub: Audio Production (Studio Meja Kerja Produksi Audio Mandiri - Mirip Produksi Aset) -->
           <div v-if="prodTab === 'audio'" class="prod-content audio-workbench">
             <div class="prod-section-bar">
-              <span class="dim" style="font-size:12px">Produksi Audio</span>
-              <span class="tag mono">{{ chars.length }} Karakter Suara</span>
-              <span class="tag mono">{{ sbs.filter(s => s.audio_url || s.audioUrl).length }}/{{ sbs.length }} Audio Shot Siap</span>
-              <span class="tag mono">{{ workbenchSfxList.length }} Efek Suara (SFX)</span>
-              <span class="tag mono">3 Track BGM</span>
+              <span class="dim" style="font-size:12px">Meja Kerja Aset Audio</span>
+              <span class="tag mono">{{ totalDialogReady }}/{{ sbs.length }} Dialog Siap</span>
+              <span class="tag mono">{{ totalSfxReady }}/{{ sbs.length }} SFX Siap</span>
+              <span class="tag mono">{{ totalBgmReady }}/3 BGM Siap</span>
+              <span class="tag mono">{{ chars.length }} Karakter</span>
+
               <div class="ml-auto flex gap-1 audio-bar-actions">
-                <button class="btn btn-sm btn-primary" :disabled="!sbs.length" @click="showAudioPdfModal = true">
+                <button class="btn btn-sm btn-primary" :disabled="!sbs.length" @click="showAudioPdfModal = true" title="Ekspor Lembar Panduan Audio PDF">
                   <Printer :size="12" />
-                  Ekspor PDF Lembar Audio
+                  Ekspor PDF Audio
                 </button>
                 <label class="btn btn-sm btn-secondary cursor-pointer" :disabled="!sbs.length" title="Unggah banyak file audio ElevenLabs sekaligus (auto-match nomor shot)">
                   <FolderUp :size="12" />
-                  Unggah Batch Audio
+                  Unggah Batch Dialog
                   <input type="file" multiple accept="audio/*" class="sr-only" @change="batchUploadAudio" />
                 </label>
                 <button class="btn btn-sm btn-ghost" @click="showAudioModal = true" title="Buka Dialog Studio Audio Lengkap">
                   <Volume2 :size="12" />
-                  Dialog Studio Audio
+                  Studio Lengkap
                 </button>
-                <button class="btn btn-sm btn-ghost" @click="copyAllAudioDialogue">
+                <button class="btn btn-sm btn-ghost" @click="copyAllAudioDialogue" title="Salin Seluruh Naskah Dialog Karakter">
                   <Copy :size="12" />
-                  Salin Semua Dialog
+                  Salin Dialog
                 </button>
-                <button class="btn btn-sm btn-ghost" @click="copyAllSfxPrompts">
+                <button class="btn btn-sm btn-ghost" @click="copyAllSfxPrompts" title="Salin Seluruh Prompt Efek Suara SFX">
                   <Sparkles :size="12" />
-                  Salin Semua SFX
+                  Salin SFX
                 </button>
-                <button class="btn btn-sm btn-ghost" @click="copyAllBgmPrompts">
+                <button class="btn btn-sm btn-ghost" @click="copyAllBgmPrompts" title="Salin Seluruh Prompt Soundtrack BGM">
                   <Music :size="12" />
-                  Salin Prompt BGM
+                  Salin BGM
                 </button>
               </div>
             </div>
 
-            <!-- Grid 4 Kolom Studio Audio -->
-            <div class="audio-studio-workbench is-four-cols">
+            <!-- Sub-Tabs / Filter Kategori Audio (Mirip Tab Karakter / Adegan / Properti di Produksi Aset) -->
+            <div class="audio-subtabs-bar">
+              <div class="audio-subtabs-nav">
+                <button
+                  type="button"
+                  class="audio-tab-chip"
+                  :class="{ active: activeAudioCategory === 'all' }"
+                  @click="activeAudioCategory = 'all'"
+                >
+                  <Layers :size="13" />
+                  <span>Semua Aset Audio</span>
+                  <span class="tab-chip-count">{{ totalDialogReady + totalSfxReady + totalBgmReady }}/{{ sbs.length * 2 + 3 }}</span>
+                </button>
+                <button
+                  type="button"
+                  class="audio-tab-chip"
+                  :class="{ active: activeAudioCategory === 'dialog' }"
+                  @click="activeAudioCategory = 'dialog'"
+                >
+                  <Mic :size="13" />
+                  <span>1. Trek Dialog & Lip-Sync</span>
+                  <span class="tab-chip-count" :class="{ ready: totalDialogReady === sbs.length && sbs.length > 0 }">{{ totalDialogReady }}/{{ sbs.length }}</span>
+                </button>
+                <button
+                  type="button"
+                  class="audio-tab-chip"
+                  :class="{ active: activeAudioCategory === 'tts' }"
+                  @click="activeAudioCategory = 'tts'"
+                >
+                  <Users :size="13" />
+                  <span>2. Profil Suara Karakter</span>
+                  <span class="tab-chip-count">{{ chars.length }} Karakter</span>
+                </button>
+                <button
+                  type="button"
+                  class="audio-tab-chip"
+                  :class="{ active: activeAudioCategory === 'sfx' }"
+                  @click="activeAudioCategory = 'sfx'"
+                >
+                  <Sparkles :size="13" />
+                  <span>3. Sound Effects (Foley SFX)</span>
+                  <span class="tab-chip-count" :class="{ ready: totalSfxReady === sbs.length && sbs.length > 0 }">{{ totalSfxReady }}/{{ sbs.length }}</span>
+                </button>
+                <button
+                  type="button"
+                  class="audio-tab-chip"
+                  :class="{ active: activeAudioCategory === 'bgm' }"
+                  @click="activeAudioCategory = 'bgm'"
+                >
+                  <Music :size="13" />
+                  <span>4. Soundtrack BGM (Suno AI)</span>
+                  <span class="tab-chip-count" :class="{ ready: totalBgmReady === 3 }">{{ totalBgmReady }}/3</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Workflow Guide Banner -->
+            <div class="audio-workflow-guide-banner">
+              <div class="guide-banner-icon">
+                <Volume2 :size="18" class="text-primary" />
+              </div>
+              <div class="guide-banner-content">
+                <div class="guide-banner-title">
+                  <strong>🎯 Cara Penggunaan Meja Kerja Audio (Deteksi & Upload Mirip Produksi Aset):</strong>
+                </div>
+                <div class="guide-banner-steps">
+                  <span class="guide-step-item">
+                    <strong>🎙️ Dialog (ElevenLabs):</strong> Naskah dialog per shot otomatis terdeteksi &rarr; Salin naskah / generate di ElevenLabs &rarr; Unggah MP3 ke shot terkait &rarr; Otomatis sinkron gerakan bibir (Lip-Sync).
+                  </span>
+                  <span class="guide-step-item">
+                    <strong>💥 Foley SFX (Gemini / AI SFX):</strong> Kebutuhan efek suara tiap shot terdeteksi &rarr; Salin prompt SFX &rarr; Unggah file suara aksi (.mp3) per shot.
+                  </span>
+                  <span class="guide-step-item">
+                    <strong>🎵 Musik BGM (Suno AI):</strong> 3 fase emosi musik latar terdeteksi &rarr; Salin prompt Suno &rarr; Unggah file musik (.mp3) per fase lagu.
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Grid Kolom Studio Audio -->
+            <div
+              class="audio-studio-workbench"
+              :class="{
+                'is-four-cols': activeAudioCategory === 'all',
+                'is-single-col': activeAudioCategory !== 'all',
+              }"
+            >
               <!-- Kolom 1: Trek Audio Dialog & Lip-Sync per Shot -->
-              <section class="as-col as-col-shots">
+              <section v-if="activeAudioCategory === 'all' || activeAudioCategory === 'dialog'" class="as-col as-col-shots">
                 <div class="as-col-header">
                   <div class="as-col-title">
                     <Mic :size="15" class="text-primary" />
                     <strong>Trek Dialog & Lip-Sync per Shot</strong>
                   </div>
-                  <span class="as-count">{{ sbs.filter(s => s.audio_url || s.audioUrl).length }}/{{ sbs.length }} Siap</span>
+                  <span class="as-count" :class="{ ready: totalDialogReady === sbs.length && sbs.length > 0 }">{{ totalDialogReady }}/{{ sbs.length }} Siap</span>
                 </div>
                 <div class="as-col-body">
                   <div v-if="!sbs.length" class="as-empty-note">
@@ -1096,7 +1182,7 @@
               </section>
 
               <!-- Kolom 2: Voiceover & TTS Karakter -->
-              <section class="as-col as-col-tts">
+              <section v-if="activeAudioCategory === 'all' || activeAudioCategory === 'tts'" class="as-col as-col-tts">
                 <div class="as-col-header">
                   <div class="as-col-title">
                     <Users :size="15" class="text-primary" />
@@ -1127,49 +1213,89 @@
               </section>
 
               <!-- Kolom 3: Foley & Sound Effects (SFX) -->
-              <section class="as-col as-col-sfx">
+              <section v-if="activeAudioCategory === 'all' || activeAudioCategory === 'sfx'" class="as-col as-col-sfx">
                 <div class="as-col-header">
                   <div class="as-col-title">
                     <Sparkles :size="15" class="text-warning" />
                     <strong>Sound Effects (Foley SFX)</strong>
                   </div>
-                  <span class="as-count">{{ workbenchSfxList.length }} Shots</span>
+                  <span class="as-count" :class="{ ready: totalSfxReady === sbs.length && sbs.length > 0 }">{{ totalSfxReady }}/{{ sbs.length }} Siap</span>
                 </div>
                 <div class="as-col-body">
-                  <div v-for="sfx in workbenchSfxList" :key="sfx.shot" class="as-sfx-card">
+                  <div v-for="sfx in dynamicSfxList" :key="sfx.shot" class="as-sfx-card">
                     <div class="as-sfx-head">
                       <span class="as-shot-badge font-mono">Shot #{{ sfx.shot }}</span>
                       <strong class="as-sfx-event">{{ sfx.event }}</strong>
+                      <span v-if="sfx.sfxUrl" class="as-status-chip ready">✓ SFX Siap</span>
+                      <span v-else class="as-status-chip pending">Menunggu SFX</span>
                       <button class="btn btn-xs ml-auto" @click="copyText(sfx.prompt, `SFX Shot #${sfx.shot}`)">
-                        <Copy :size="11" /> Salin
+                        <Copy :size="11" /> Salin Prompt
                       </button>
                     </div>
                     <div class="as-sfx-prompt font-mono">{{ sfx.prompt }}</div>
+
+                    <div v-if="sfx.sfxUrl" class="as-audio-playback sfx-playback mt-2">
+                      <div class="as-audio-filename font-mono truncate">
+                        💥 {{ sfx.sfxName || 'sfx-effect.mp3' }}
+                      </div>
+                      <div class="flex items-center gap-2">
+                        <audio controls :src="'/' + sfx.sfxUrl" class="as-native-audio"></audio>
+                        <button class="btn btn-xs btn-ghost text-danger" @click="removeShotSfx(sfx.sb)" title="Hapus SFX">
+                          <Trash2 :size="12" />
+                        </button>
+                      </div>
+                    </div>
+                    <div v-else class="as-audio-upload-action mt-2">
+                      <label class="btn btn-xs btn-secondary cursor-pointer" :disabled="!sfx.sb">
+                        <Upload :size="11" /> Unggah SFX (.mp3/.wav)
+                        <input type="file" accept="audio/*" class="sr-only" :disabled="!sfx.sb" @change="uploadShotSfx(sfx.sb, $event)" />
+                      </label>
+                    </div>
                   </div>
                 </div>
               </section>
 
               <!-- Kolom 4: Soundtrack & BGM (Suno AI) -->
-              <section class="as-col as-col-bgm">
+              <section v-if="activeAudioCategory === 'all' || activeAudioCategory === 'bgm'" class="as-col as-col-bgm">
                 <div class="as-col-header">
                   <div class="as-col-title">
                     <Music :size="15" class="text-purple" />
                     <strong>Soundtrack & BGM (Suno AI)</strong>
                   </div>
-                  <span class="as-count">3 Fase</span>
+                  <span class="as-count" :class="{ ready: totalBgmReady === 3 }">{{ totalBgmReady }}/3 Siap</span>
                 </div>
                 <div class="as-col-body">
-                  <div v-for="bgm in workbenchBgmSpecs" :key="bgm.phase" class="as-bgm-card">
+                  <div v-for="bgm in activeBgmList" :key="bgm.phase" class="as-bgm-card">
                     <div class="as-bgm-head">
                       <span class="as-bgm-phase">{{ bgm.phase }}</span>
                       <span class="as-bpm font-mono">{{ bgm.tempo }}</span>
+                      <span v-if="bgm.audioUrl" class="as-status-chip ready ml-auto">✓ BGM Terpasang</span>
+                      <span v-else class="as-status-chip pending ml-auto">Menunggu BGM</span>
                     </div>
                     <strong class="as-bgm-title">{{ bgm.title }}</strong>
                     <p class="as-bgm-desc">{{ bgm.description }}</p>
                     <div class="as-bgm-code font-mono">{{ bgm.prompt }}</div>
-                    <button class="btn btn-xs btn-primary mt-2" @click="copyText(bgm.prompt, `BGM ${bgm.title}`)">
-                      <Copy :size="11" /> Salin Prompt BGM
-                    </button>
+
+                    <div v-if="bgm.audioUrl" class="as-audio-playback bgm-playback mt-2">
+                      <div class="as-audio-filename font-mono truncate">
+                        🎵 {{ bgm.audioName || 'soundtrack-suno.mp3' }}
+                      </div>
+                      <div class="flex items-center gap-2">
+                        <audio controls :src="'/' + bgm.audioUrl" class="as-native-audio"></audio>
+                        <button class="btn btn-xs btn-ghost text-danger" @click="removePhaseBgm(bgm.index)" title="Hapus BGM">
+                          <Trash2 :size="12" />
+                        </button>
+                      </div>
+                    </div>
+                    <div v-else class="as-audio-upload-action mt-2">
+                      <label class="btn btn-xs btn-primary cursor-pointer">
+                        <Upload :size="11" /> Unggah Musik Suno (.mp3)
+                        <input type="file" accept="audio/*" class="sr-only" @change="uploadPhaseBgm(bgm.index, bgm, $event)" />
+                      </label>
+                      <button class="btn btn-xs btn-ghost" @click="copyText(bgm.prompt, `BGM ${bgm.title}`)">
+                        <Copy :size="11" /> Salin Prompt
+                      </button>
+                    </div>
                   </div>
                 </div>
               </section>
@@ -1857,7 +1983,7 @@ import { useI18n } from 'vue-i18n'
 import {
   Users, FileText, FolderKanban, Clapperboard, Download, Loader2,
   Plus, X, ListTodo, CircleHelp, Sparkles, Film, Printer, Anchor, Volume2,
-  Copy, Mic, Music, Upload, Trash2, Check, UploadCloud, FolderUp,
+  Copy, Mic, Music, Upload, Trash2, Check, UploadCloud, FolderUp, Layers,
 } from 'lucide-vue-next'
 import { api, dramaAPI, episodeAPI, storyboardAPI, characterAPI, sceneAPI, propAPI, taskAPI, mergeAPI, aiConfigAPI, uploadAPI, settingsAPI } from '~/composables/useApi'
 import { startTour, autoTour } from '~/composables/useTour'
@@ -1917,6 +2043,7 @@ const showAudioPdfModal = ref(false)
 const showAudioModal = ref(false)
 const showAnchorModal = ref(false)
 const showExtVideoModal = ref(false)
+const activeAudioCategory = ref('all')
 
 function openPromptModal(type = 'rewrite') {
   promptModalType.value = type
@@ -4208,6 +4335,33 @@ const workbenchSfxList = [
   },
 ]
 
+const dynamicSfxList = computed(() => {
+  if (!sbs.value.length) {
+    return workbenchSfxList.map(s => ({
+      sb: null,
+      shot: s.shot,
+      event: s.event,
+      prompt: s.prompt,
+      sfxUrl: '',
+      sfxName: '',
+    }))
+  }
+  return sbs.value.map((sb, idx) => {
+    const shotNum = idx + 1
+    const staticItem = workbenchSfxList.find(s => s.shot === shotNum)
+    const prompt = sb.sound_effect || sb.soundEffect || staticItem?.prompt || `Cinematic ambient and foley effects for: ${sb.description || sb.title || 'scene action'}`
+    const event = sb.sound_effect ? (sb.sound_effect.length > 45 ? sb.sound_effect.slice(0, 45) + '...' : sb.sound_effect) : (staticItem?.event || sb.title || `Efek Aksi Shot #${shotNum}`)
+    return {
+      sb,
+      shot: shotNum,
+      event,
+      prompt,
+      sfxUrl: sb.sfx_audio_url || sb.sfxAudioUrl || '',
+      sfxName: sb.sfx_audio_name || sb.sfxAudioName || '',
+    }
+  })
+})
+
 const workbenchBgmSpecs = [
   {
     phase: 'FASE 1: SHOT 1-4 (INTEROGASI TEGANG)',
@@ -4232,6 +4386,31 @@ const workbenchBgmSpecs = [
   },
 ]
 
+const parsedBgmTracks = computed(() => {
+  try {
+    const raw = episode.value?.bgm_tracks || episode.value?.bgmTracks
+    if (raw) return typeof raw === 'string' ? JSON.parse(raw) : raw
+  } catch {}
+  return {}
+})
+
+const activeBgmList = computed(() => {
+  const tracks = parsedBgmTracks.value || {}
+  return workbenchBgmSpecs.map((spec, idx) => {
+    const track = tracks[idx] || {}
+    return {
+      ...spec,
+      index: idx,
+      audioUrl: track.url || (idx === 0 ? (episode.value?.bgm_audio_url || episode.value?.bgmAudioUrl || '') : ''),
+      audioName: track.name || (idx === 0 ? (episode.value?.bgm_audio_name || episode.value?.bgmAudioName || '') : ''),
+    }
+  })
+})
+
+const totalDialogReady = computed(() => sbs.value.filter(s => s.audio_url || s.audioUrl).length)
+const totalSfxReady = computed(() => dynamicSfxList.value.filter(s => s.sfxUrl).length)
+const totalBgmReady = computed(() => activeBgmList.value.filter(b => b.audioUrl).length)
+
 async function copyText(text, label = 'Teks') {
   try {
     await navigator.clipboard.writeText(text)
@@ -4247,12 +4426,12 @@ async function copyAllAudioDialogue() {
 }
 
 async function copyAllSfxPrompts() {
-  const parts = workbenchSfxList.map(s => `Shot #${s.shot} - ${s.event}:\nPrompt: ${s.prompt}`)
+  const parts = dynamicSfxList.value.map(s => `Shot #${s.shot} - ${s.event}:\nPrompt: ${s.prompt}`)
   await copyText(parts.join('\n\n'), 'Semua Prompt SFX')
 }
 
 async function copyAllBgmPrompts() {
-  const parts = workbenchBgmSpecs.map(b => `${b.phase} - ${b.title} (${b.tempo}):\nPrompt: ${b.prompt}`)
+  const parts = activeBgmList.value.map(b => `${b.phase} - ${b.title} (${b.tempo}):\nPrompt: ${b.prompt}`)
   await copyText(parts.join('\n\n'), 'Semua Prompt Soundtrack BGM')
 }
 
@@ -4342,6 +4521,89 @@ function detectAudioShotIndex(filename, totalShots) {
     }
   }
   return -1
+}
+
+async function uploadShotSfx(sb, event) {
+  const file = event?.target?.files?.[0]
+  if (!file || !sb) return
+  const shotNum = sbs.value.indexOf(sb) + 1
+  const toastId = toast.loading(`Mengunggah efek suara SFX Shot #${shotNum}...`)
+  try {
+    const res = await uploadAPI.audio(file)
+    await storyboardAPI.update(sb.id, {
+      sfx_audio_url: res.url.replace(/^\/+/, ''),
+      sfx_audio_name: file.name,
+    })
+    await refresh()
+    toast.success(`SFX Shot #${shotNum} berhasil diunggah!`, { id: toastId })
+  } catch (err) {
+    toast.error('Gagal mengunggah SFX: ' + (err.message || 'Error'), { id: toastId })
+  } finally {
+    if (event?.target) event.target.value = ''
+  }
+}
+
+async function removeShotSfx(sb) {
+  if (!sb) return
+  const shotNum = sbs.value.indexOf(sb) + 1
+  if (!window.confirm(`Hapus audio efek suara SFX untuk Shot #${shotNum}?`)) return
+  try {
+    await storyboardAPI.update(sb.id, {
+      sfx_audio_url: '',
+      sfx_audio_name: '',
+    })
+    await refresh()
+    toast.success(`Audio SFX Shot #${shotNum} telah dihapus.`)
+  } catch {
+    toast.error('Gagal menghapus SFX.')
+  }
+}
+
+async function uploadPhaseBgm(idx, spec, event) {
+  const file = event?.target?.files?.[0]
+  if (!file || !epId.value) return
+  const toastId = toast.loading(`Mengunggah soundtrack BGM ${spec.title}...`)
+  try {
+    const res = await uploadAPI.audio(file)
+    const cleanUrl = res.url.replace(/^\/+/, '')
+    const tracks = { ...(parsedBgmTracks.value || {}) }
+    tracks[idx] = { url: cleanUrl, name: file.name, title: spec.title }
+    const updates = {
+      bgm_tracks: JSON.stringify(tracks),
+    }
+    if (idx === 0) {
+      updates.bgm_audio_url = cleanUrl
+      updates.bgm_audio_name = file.name
+    }
+    await episodeAPI.update(epId.value, updates)
+    await refresh()
+    toast.success(`Soundtrack BGM ${spec.title} berhasil diunggah!`, { id: toastId })
+  } catch (err) {
+    toast.error('Gagal mengunggah BGM: ' + (err.message || 'Error'), { id: toastId })
+  } finally {
+    if (event?.target) event.target.value = ''
+  }
+}
+
+async function removePhaseBgm(idx) {
+  if (!epId.value) return
+  if (!window.confirm('Hapus musik latar (BGM) ini?')) return
+  try {
+    const tracks = { ...(parsedBgmTracks.value || {}) }
+    delete tracks[idx]
+    const updates = {
+      bgm_tracks: JSON.stringify(tracks),
+    }
+    if (idx === 0) {
+      updates.bgm_audio_url = ''
+      updates.bgm_audio_name = ''
+    }
+    await episodeAPI.update(epId.value, updates)
+    await refresh()
+    toast.success('BGM telah dihapus.')
+  } catch {
+    toast.error('Gagal menghapus BGM.')
+  }
 }
 
 // ===== AKOMODASI VIDEO EKSTERNAL & EKSTRAKSI JANGKAR AKHIR =====
@@ -4460,6 +4722,90 @@ function dataURLtoFile(dataurl, filename) {
   gap: 6px;
   flex-wrap: wrap;
 }
+.audio-subtabs-bar {
+  background: rgba(0, 0, 0, 0.25);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  padding: 6px 18px;
+}
+.audio-subtabs-nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow-x: auto;
+}
+.audio-tab-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 6px;
+  padding: 5px 10px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-color, #cbd5e1);
+  cursor: pointer;
+  transition: all 0.15s ease;
+  white-space: nowrap;
+}
+.audio-tab-chip:hover {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.18);
+}
+.audio-tab-chip.active {
+  background: rgba(56, 189, 248, 0.15);
+  border-color: rgba(56, 189, 248, 0.5);
+  color: #38bdf8;
+  font-weight: 600;
+}
+.tab-chip-count {
+  font-size: 10px;
+  font-family: monospace;
+  background: rgba(0, 0, 0, 0.35);
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+.tab-chip-count.ready {
+  background: rgba(34, 197, 94, 0.2);
+  color: #4ade80;
+}
+
+/* Workflow Guide Banner */
+.audio-workflow-guide-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  background: linear-gradient(90deg, rgba(56, 189, 248, 0.08) 0%, rgba(168, 85, 247, 0.06) 100%);
+  border-bottom: 1px solid rgba(56, 189, 248, 0.18);
+  padding: 10px 18px;
+}
+.guide-banner-icon {
+  margin-top: 2px;
+  flex-shrink: 0;
+}
+.guide-banner-content {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11.5px;
+}
+.guide-banner-title {
+  color: #e2e8f0;
+}
+.guide-banner-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 18px;
+}
+.guide-step-item {
+  color: #94a3b8;
+  font-size: 11px;
+  line-height: 1.4;
+}
+.guide-step-item strong {
+  color: #cbd5e1;
+}
+
 .audio-studio-workbench {
   display: grid;
   grid-template-columns: 1.1fr 1fr 1fr;
@@ -4471,6 +4817,25 @@ function dataURLtoFile(dataurl, filename) {
 }
 .audio-studio-workbench.is-four-cols {
   grid-template-columns: 1.25fr 1fr 1fr 1fr;
+}
+.audio-studio-workbench.is-single-col {
+  grid-template-columns: 1fr;
+  max-width: 900px;
+  margin: 0 auto;
+  width: 100%;
+}
+.as-col-header .as-count.ready {
+  background: rgba(34, 197, 94, 0.2);
+  color: #4ade80;
+  border: 1px solid rgba(34, 197, 94, 0.3);
+}
+.sfx-playback {
+  background: rgba(245, 158, 11, 0.06);
+  border: 1px solid rgba(245, 158, 11, 0.25);
+}
+.bgm-playback {
+  background: rgba(168, 85, 247, 0.08);
+  border: 1px solid rgba(168, 85, 247, 0.25);
 }
 @media (max-width: 1400px) {
   .audio-studio-workbench.is-four-cols {
