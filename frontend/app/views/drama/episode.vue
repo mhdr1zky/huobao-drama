@@ -532,6 +532,10 @@
                   <Film :size="12" />
                   Impor Storyboard
                 </button>
+                <button class="btn btn-sm btn-ghost" :disabled="!sbs.length" @click="showPdfExportModal = true" title="Ekspor Storyboard ke PDF untuk AI Video / Google Flow">
+                  <Printer :size="12" />
+                  Ekspor PDF
+                </button>
                 <button class="btn btn-sm" :disabled="rn" @click="doBreakdown">
                   <Loader2 v-if="rt === 'storyboard_breaker'" :size="11" class="animate-spin" />
                   <svg v-else width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
@@ -1532,6 +1536,20 @@
         @close="showStoryboardImportModal = false"
         @imported="onStoryboardsImported"
       />
+
+      <StoryboardPdfExportModal
+        :open="showPdfExportModal"
+        :drama-title="drama?.title || ''"
+        :episode-number="episodeNumber"
+        :episode-title="episode?.title || ''"
+        :drama-aspect-ratio="dramaAspectRatio"
+        :drama-style-name="drama?.style_preset || drama?.style || 'Cinematic'"
+        :video-model-name="effectiveVideoModelLabel"
+        :storyboards="sbs"
+        :characters-list="chars"
+        :scenes-list="scenes"
+        @close="showPdfExportModal = false"
+      />
     </main>
     </div>
   </div>
@@ -1542,7 +1560,7 @@ import { toast } from 'vue-sonner'
 import { useI18n } from 'vue-i18n'
 import {
   Users, FileText, FolderKanban, Clapperboard, Download, Loader2,
-  Plus, X, ListTodo, CircleHelp, Sparkles, Film,
+  Plus, X, ListTodo, CircleHelp, Sparkles, Film, Printer,
 } from 'lucide-vue-next'
 import { api, dramaAPI, episodeAPI, storyboardAPI, characterAPI, sceneAPI, propAPI, taskAPI, mergeAPI, aiConfigAPI, uploadAPI, settingsAPI } from '~/composables/useApi'
 import { startTour, autoTour } from '~/composables/useTour'
@@ -1554,6 +1572,7 @@ import VastGpuConfirmDialog from '~/components/VastGpuConfirmDialog.vue'
 import AiChatPromptModal from '~/components/AiChatPromptModal.vue'
 import AssetImportModal from '~/components/AssetImportModal.vue'
 import StoryboardImportModal from '~/components/StoryboardImportModal.vue'
+import StoryboardPdfExportModal from '~/components/StoryboardPdfExportModal.vue'
 
 definePageMeta({ layout: 'studio' })
 
@@ -1592,6 +1611,7 @@ const promptModalType = ref('rewrite')
 const showImportModal = ref(false)
 const importModalTarget = ref('all')
 const showStoryboardImportModal = ref(false)
+const showPdfExportModal = ref(false)
 
 function openPromptModal(type = 'rewrite') {
   promptModalType.value = type
