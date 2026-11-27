@@ -24,53 +24,42 @@
         <div class="aim-naming-guide">
           <div class="guide-title">
             <Sparkles :size="14" class="text-warning" />
-            <strong>Aturan Format Penamaan File (Agar Terdeteksi Otomatis):</strong>
+            <strong>Aturan Format Penamaan File (Otomatis Terpetakan):</strong>
           </div>
-          <div class="guide-columns">
+          <div class="guide-columns is-two-cols">
             <div class="guide-col dialog-guide">
               <div class="guide-col-head">
                 <Mic :size="13" class="text-primary" />
-                <strong>1. Voiceover / Dialog Karakter</strong>
+                <strong>1. Voiceover / Dialog Karakter per Shot (ElevenLabs)</strong>
               </div>
-              <p class="guide-text">Untuk ucapan karakter yang disinkronkan gerakan bibirnya (Lip-Sync).</p>
+              <p class="guide-text">Untuk suara ucapan karakter agar gerakan bibir (Lip-Sync) otomatis sinkron di video.</p>
               <div class="guide-examples font-mono">
                 <span class="ex-chip">shot_01.mp3</span>
                 <span class="ex-chip">JiangChen_01.mp3</span>
                 <span class="ex-chip">dialog_02.wav</span>
                 <span class="ex-chip">01.mp3</span>
               </div>
-              <div class="guide-result">Dipetakan ke: <strong>Trek Dialog Shot Tersebut</strong></div>
-            </div>
-
-            <div class="guide-col sfx-guide">
-              <div class="guide-col-head">
-                <Sparkles :size="13" class="text-warning" />
-                <strong>2. Sound Effects (Foley SFX)</strong>
-              </div>
-              <p class="guide-text">Untuk efek suara aksi fisik/lingkungan (pintu, tamparan, langkah, ledakan).</p>
-              <div class="guide-examples font-mono">
-                <span class="ex-chip">sfx_01.mp3</span>
-                <span class="ex-chip">shot_01_sfx.mp3</span>
-                <span class="ex-chip">foley_03.wav</span>
-                <span class="ex-chip">sfx_shot4.mp3</span>
-              </div>
-              <div class="guide-result">Dipetakan ke: <strong>Trek SFX Shot Tersebut</strong></div>
+              <div class="guide-result">Dipetakan ke: <strong>Trek Dialog Shot Terkait</strong></div>
             </div>
 
             <div class="guide-col bgm-guide">
               <div class="guide-col-head">
                 <Music :size="13" class="text-purple" />
-                <strong>3. Soundtrack & BGM (Suno AI)</strong>
+                <strong>2. Musik Latar (BGM) Episode (Suno AI)</strong>
               </div>
-              <p class="guide-text">Untuk musik pengiring suasana emosi episode (Opening, Climax, Ending).</p>
+              <p class="guide-text">Cukup 1 file lagu instrumental (1-2 menit) untuk mengiringi keseluruhan episode.</p>
               <div class="guide-examples font-mono">
-                <span class="ex-chip">bgm_01.mp3 (Fase 1)</span>
-                <span class="ex-chip">suno_climax.mp3</span>
-                <span class="ex-chip">bgm_ending.mp3</span>
-                <span class="ex-chip">bgm_fase2.mp3</span>
+                <span class="ex-chip">bgm.mp3</span>
+                <span class="ex-chip">suno_episode.mp3</span>
+                <span class="ex-chip">soundtrack.wav</span>
+                <span class="ex-chip">theme_song.mp3</span>
               </div>
-              <div class="guide-result">Dipetakan ke: <strong>Musik Latar Episode</strong></div>
+              <div class="guide-result">Dipetakan ke: <strong>Musik Latar Utama Episode</strong></div>
             </div>
+          </div>
+          <div class="aim-sfx-note">
+            <Sparkles :size="12" class="text-warning" />
+            <span><strong>Catatan Efek Suara (SFX):</strong> Efek suara (pintu, tamparan, langkah, dsb.) otomatis dihasilkan oleh model video AI saat pembuatan video, sehingga tidak perlu dibuat/diunggah satu per satu.</span>
           </div>
         </div>
 
@@ -146,17 +135,9 @@
                         Dialog Shot #{{ sIdx + 1 }}: {{ sb.title || `Shot ${sIdx + 1}` }}
                       </option>
                     </optgroup>
-                    <!-- Opsi SFX -->
-                    <optgroup label="💥 Sound Effects (SFX)">
-                      <option v-for="(sb, sIdx) in storyboards" :key="'s_' + sIdx" :value="'sfx:' + sIdx">
-                        SFX Shot #{{ sIdx + 1 }}: {{ sb.title || `Shot ${sIdx + 1}` }}
-                      </option>
-                    </optgroup>
                     <!-- Opsi BGM -->
-                    <optgroup label="🎵 Soundtrack BGM Episode">
-                      <option value="bgm:0">BGM Fase 1: Pembuka / Tensi Rendah</option>
-                      <option value="bgm:1">BGM Fase 2: Puncak Konflik / Negosiasi</option>
-                      <option value="bgm:2">BGM Fase 3: Ending Gantung (Cliffhanger)</option>
+                    <optgroup label="🎵 Musik Latar (BGM) Utama Episode">
+                      <option value="bgm:main">1 Lagu BGM Utama Episode</option>
                     </optgroup>
                     <!-- Opsi Skip -->
                     <option value="ignore">❌ Jangan Impor File Ini</option>
@@ -221,8 +202,8 @@ import { uploadAPI, storyboardAPI, episodeAPI } from '~/composables/useApi'
 interface AudioQueueItem {
   file: File
   previewUrl: string
-  type: 'dialog' | 'sfx' | 'bgm' | 'ignore'
-  targetKey: string // e.g. "dialog:0", "sfx:2", "bgm:1", "ignore"
+  type: 'dialog' | 'bgm' | 'ignore'
+  targetKey: string // e.g. "dialog:0", "bgm:main", "ignore"
   targetIndex: number
 }
 
@@ -247,7 +228,7 @@ const validItemsCount = computed(() => {
   return queuedItems.value.filter(i => i.targetKey !== 'ignore').length
 })
 
-function countByType(type: 'dialog' | 'sfx' | 'bgm') {
+function countByType(type: 'dialog' | 'bgm') {
   return queuedItems.value.filter(i => i.type === type && i.targetKey !== 'ignore').length
 }
 
@@ -289,45 +270,21 @@ function addFiles(files: File[]) {
   toast.success(`${audioFiles.length} file audio ditambahkan ke antrean pemetaan.`)
 }
 
-function detectAudioTarget(filename: string, totalShots: number): { type: 'dialog' | 'sfx' | 'bgm' | 'ignore'; targetKey: string; targetIndex: number } {
+function detectAudioTarget(filename: string, totalShots: number): { type: 'dialog' | 'bgm' | 'ignore'; targetKey: string; targetIndex: number } {
   const clean = filename.toLowerCase()
 
   // 1. Deteksi BGM
   if (/bgm|soundtrack|music|musik|suno|theme|score/i.test(clean)) {
-    if (/fase[_-]?1|phase[_-]?1|opening|awal|intro|theme|pembuka/i.test(clean)) {
-      return { type: 'bgm', targetKey: 'bgm:0', targetIndex: 0 }
-    }
-    if (/fase[_-]?2|phase[_-]?2|climax|konflik|klimaks|tension|action/i.test(clean)) {
-      return { type: 'bgm', targetKey: 'bgm:1', targetIndex: 1 }
-    }
-    if (/fase[_-]?3|phase[_-]?3|ending|penutup|cliffhanger|final|out/i.test(clean)) {
-      return { type: 'bgm', targetKey: 'bgm:2', targetIndex: 2 }
-    }
-    // Jika hanya bgm_01 / bgm_02
-    const numMatch = clean.match(/(?:bgm|music|suno)[_-]?0*([1-3])/i)
-    if (numMatch && numMatch[1]) {
-      const idx = parseInt(numMatch[1], 10) - 1
-      return { type: 'bgm', targetKey: `bgm:${idx}`, targetIndex: idx }
-    }
-    return { type: 'bgm', targetKey: 'bgm:0', targetIndex: 0 }
+    return { type: 'bgm', targetKey: 'bgm:main', targetIndex: 0 }
   }
 
-  // 2. Deteksi SFX (Sound Effects / Foley)
-  if (/sfx|foley|effect|efek|ambient|suara[_-]pintu|tamparan|langkah/i.test(clean)) {
-    const num = extractShotNumber(clean, totalShots)
-    if (num >= 0) {
-      return { type: 'sfx', targetKey: `sfx:${num}`, targetIndex: num }
-    }
-    return { type: 'sfx', targetKey: 'sfx:0', targetIndex: 0 }
-  }
-
-  // 3. Default: Voiceover / Dialog Karakter
+  // 2. Default: Voiceover / Dialog Karakter
   const num = extractShotNumber(clean, totalShots)
   if (num >= 0) {
     return { type: 'dialog', targetKey: `dialog:${num}`, targetIndex: num }
   }
 
-  // Jika nama file berisi nama karakter umum
+  // Jika nama file berisi nama karakter atau kata dialog
   if (/dialog|dialogue|vo|voice|speak|tts/i.test(clean)) {
     return { type: 'dialog', targetKey: 'dialog:0', targetIndex: 0 }
   }
@@ -338,7 +295,7 @@ function detectAudioTarget(filename: string, totalShots: number): { type: 'dialo
 function extractShotNumber(clean: string, totalShots: number): number {
   if (/ending|anchor|cliffhanger|final/i.test(clean)) return totalShots - 1
   const patterns = [
-    /(?:shot|scene|sc|sh|dialog|dialogue|audio|sfx|foley)[_-]?0*(\d+)/i,
+    /(?:shot|scene|sc|sh|dialog|dialogue|audio)[_-]?0*(\d+)/i,
     /(?:^|[^\d])0*(\d+)(?:\.mp3|\.wav|\.m4a|\.aac|\.ogg|$)/i,
   ]
   for (const p of patterns) {
@@ -358,12 +315,9 @@ function onTargetChanged(item: AudioQueueItem) {
   } else if (item.targetKey.startsWith('dialog:')) {
     item.type = 'dialog'
     item.targetIndex = parseInt(item.targetKey.replace('dialog:', ''), 10)
-  } else if (item.targetKey.startsWith('sfx:')) {
-    item.type = 'sfx'
-    item.targetIndex = parseInt(item.targetKey.replace('sfx:', ''), 10)
-  } else if (item.targetKey.startsWith('bgm:')) {
+  } else if (item.targetKey === 'bgm:main') {
     item.type = 'bgm'
-    item.targetIndex = parseInt(item.targetKey.replace('bgm:', ''), 10)
+    item.targetIndex = 0
   }
 }
 
@@ -385,10 +339,9 @@ async function applyAudioImport() {
 
   isApplying.value = true
   appliedProgress.value = 0
-  const toastId = toast.loading(`Mengunggah ${validItems.length} file audio ke database...`)
+  const toastId = toast.loading(`Mengunggah ${validItems.length} file audio ke episode...`)
 
   let successCount = 0
-  const bgmTracksToUpdate: Record<number, { url: string; name: string }> = {}
 
   for (const item of validItems) {
     try {
@@ -404,42 +357,17 @@ async function applyAudioImport() {
           })
           successCount++
         }
-      } else if (item.type === 'sfx') {
-        const targetSb = props.storyboards[item.targetIndex]
-        if (targetSb?.id) {
-          await storyboardAPI.update(targetSb.id, {
-            sfx_audio_url: cleanUrl,
-            sfx_audio_name: item.file.name,
-          })
-          successCount++
-        }
-      } else if (item.type === 'bgm') {
-        bgmTracksToUpdate[item.targetIndex] = {
-          url: cleanUrl,
-          name: item.file.name,
-        }
+      } else if (item.type === 'bgm' && props.episodeId) {
+        await episodeAPI.update(props.episodeId, {
+          bgm_audio_url: cleanUrl,
+          bgm_audio_name: item.file.name,
+        })
         successCount++
       }
     } catch (err: any) {
       console.warn('Gagal upload file audio:', item.file.name, err)
     } finally {
       appliedProgress.value++
-    }
-  }
-
-  // Jika ada track BGM, simpan ke episodes
-  if (Object.keys(bgmTracksToUpdate).length > 0 && props.episodeId) {
-    try {
-      const payload: Record<string, any> = {
-        bgm_tracks: JSON.stringify(bgmTracksToUpdate),
-      }
-      if (bgmTracksToUpdate[0]?.url) {
-        payload.bgm_audio_url = bgmTracksToUpdate[0].url
-        payload.bgm_audio_name = bgmTracksToUpdate[0].name
-      }
-      await episodeAPI.update(props.episodeId, payload)
-    } catch (e) {
-      console.warn('Gagal update episode BGM tracks:', e)
     }
   }
 
@@ -525,8 +453,20 @@ async function applyAudioImport() {
 }
 .guide-columns {
   display: grid;
-  grid-template-columns: 1fr 1fr 1fr;
-  gap: 10px;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.aim-sfx-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: rgba(245, 158, 11, 0.08);
+  border: 1px solid rgba(245, 158, 11, 0.2);
+  border-radius: 6px;
+  padding: 6px 12px;
+  margin-top: 10px;
+  font-size: 11px;
+  color: #fde68a;
 }
 @media (max-width: 820px) {
   .guide-columns {
