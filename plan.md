@@ -270,7 +270,7 @@ Keluarkan HANYA JSON murni (Strict JSON) tanpa teks pendahuluan atau penutup:
 - **Test verifikasi**:
   - Test unit di `backend/tests/i18n-id-and-chat-import.test.ts` memvalidasi bahwa `buildLanguageDirective('id')` menghasilkan arahan output Bahasa Indonesia dan `script_rewriter` mengintegrasikan instruksi bahasa dengan benar.
 
-### Langkah 3 — Backend Service & Endpoint Impor Aset JSON (`POST /episodes/:id/import-assets`)
+### Langkah 3 — Backend Service & Endpoint Impor Aset JSON (`POST /episodes/:id/import-assets`) ✅ Selesai
 - **Perubahan**:
   - Buat `backend/src/services/asset-import.ts` yang mengekstrak logika deduplikasi (dari `extract-tools.ts`) menjadi fungsi reusable: `importCharacters()`, `importScenes()`, `importProps()`, dan `importAllAssets()`.
   - Tambahkan route `POST /api/v1/episodes/:id/import-assets` di `backend/src/routes/episodes.ts` yang menerima `{ characters?: [...], scenes?: [...], props?: [...] }`.

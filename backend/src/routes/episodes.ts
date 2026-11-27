@@ -5,6 +5,7 @@ import { success, notFound, badRequest, now } from '../utils/response.js'
 import { toSnakeCaseArray, toSnakeCase } from '../utils/transform.js'
 import { getActiveConfigId } from '../services/ai.js'
 import { EXTRACT_TARGETS, getExtractionStatus, startExtraction, type ExtractTarget } from '../services/extraction.js'
+import { importAllAssets } from '../services/asset-import.js'
 import { getVideoPromptBatchStatus, startVideoPromptBatch } from '../services/video-prompts.js'
 
 const app = new Hono()
@@ -145,6 +146,25 @@ app.post('/:id/extract', async (c) => {
 app.get('/:id/extract-status', async (c) => {
   const id = Number(c.req.param('id'))
   return success(c, getExtractionStatus(id))
+})
+
+// POST /episodes/:id/import-assets — Impor langsung hasil AI Chat eksternal (JSON) untuk karakter, adegan, dan properti
+app.post('/:id/import-assets', async (c) => {
+  const id = Number(c.req.param('id'))
+  const body = await c.req.json().catch(() => ({}))
+  const [ep] = await db.select().from(schema.episodes).where(eq(schema.episodes.id, id))
+  if (!ep) return notFound(c, '剧集不存在 / Episode not found')
+
+  const characters = Array.isArray(body.characters) ? body.characters : []
+  const scenes = Array.isArray(body.scenes) ? body.scenes : []
+  const props = Array.isArray(body.props) ? body.props : []
+
+  if (!characters.length && !scenes.length && !props.length) {
+    return badRequest(c, 'Data impor kosong atau format tidak sesuai / No valid assets found to import')
+  }
+
+  const result = await importAllAssets(ep.dramaId, ep.id, { characters, scenes, props })
+  return success(c, result)
 })
 
 // POST /episodes/:id/generate-video-prompts — 异步批量为缺少视频提示词的分镜生成（立即返回，前端轮询状态）

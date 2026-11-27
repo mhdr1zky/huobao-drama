@@ -66,6 +66,8 @@ export const episodeAPI = {
   pipelineStatus: (id: number) => api.get(`/episodes/${id}/pipeline-status`),
   extract: (id: number, target: string, model?: string, configId?: number, language?: string) => api.post(`/episodes/${id}/extract`, { target, model: model || undefined, config_id: configId || undefined, language: language || i18n.global.locale.value || undefined }),
   extractStatus: (id: number) => api.get(`/episodes/${id}/extract-status`),
+  importAssets: (id: number, data: { characters?: any[]; scenes?: any[]; props?: any[] }) =>
+    api.post<{ characters: { created: number; merged: number }; scenes: { created: number; reused: number }; props: { created: number; merged: number } }>(`/episodes/${id}/import-assets`, data),
   generateVideoPrompts: (id: number, model?: string, configId?: number, storyboardIds?: number[]) => api.post(`/episodes/${id}/generate-video-prompts`, { model: model || undefined, config_id: configId || undefined, storyboard_ids: storyboardIds?.length ? storyboardIds : undefined }),
   videoPromptsStatus: (id: number) => api.get(`/episodes/${id}/video-prompts-status`),
 }
