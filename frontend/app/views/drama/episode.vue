@@ -4660,6 +4660,7 @@ function dataURLtoFile(dataurl, filename) {
   flex: 1;
   overflow: hidden;
   height: 100%;
+  background: var(--surface-base, #f7f8fa);
 }
 .audio-bar-actions {
   display: flex;
@@ -4671,21 +4672,24 @@ function dataURLtoFile(dataurl, filename) {
 .audio-fast-callout {
   display: flex;
   align-items: center;
-  gap: 10px;
-  background: linear-gradient(90deg, rgba(56, 189, 248, 0.08) 0%, rgba(168, 85, 247, 0.06) 100%);
-  border-bottom: 1px solid rgba(56, 189, 248, 0.16);
+  gap: 12px;
+  background: var(--bg-2, #f1f3f6);
+  border-bottom: 1px solid var(--border, #e7e9ee);
   padding: 10px 18px;
 }
 .fast-callout-icon {
   flex-shrink: 0;
+  display: flex;
+  align-items: center;
 }
 .fast-callout-text {
-  font-size: 11.5px;
-  color: #94a3b8;
-  line-height: 1.45;
+  font-size: 12px;
+  color: var(--text-1, #3a3f47);
+  line-height: 1.5;
 }
 .fast-callout-text strong {
-  color: #e2e8f0;
+  color: var(--text-0, #17181a);
+  font-weight: 600;
 }
 
 /* Layout 2 Kolom Meja Kerja Audio */
@@ -4714,30 +4718,36 @@ function dataURLtoFile(dataurl, filename) {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding-bottom: 6px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border, #e7e9ee);
 }
 .ac-col-title {
   display: flex;
   flex-direction: column;
   gap: 2px;
 }
+.ac-col-title strong {
+  color: var(--text-0, #17181a);
+  font-size: 14px;
+  font-weight: 600;
+}
 .ac-subtitle {
-  font-size: 10.5px;
-  color: #94a3b8;
+  font-size: 11px;
+  color: var(--text-2, #5c6370);
 }
 .ac-count {
   font-size: 11px;
   font-weight: 700;
-  padding: 2px 8px;
+  padding: 3px 8px;
   border-radius: 4px;
-  background: rgba(255, 255, 255, 0.05);
-  color: #cbd5e1;
+  background: var(--bg-2, #f1f3f6);
+  color: var(--text-1, #3a3f47);
+  border: 1px solid var(--border, #e7e9ee);
 }
 .ac-count.ready {
-  background: rgba(34, 197, 94, 0.15);
-  color: #4ade80;
-  border: 1px solid rgba(34, 197, 94, 0.3);
+  background: rgba(22, 163, 74, 0.12);
+  color: #15803d;
+  border: 1px solid rgba(22, 163, 74, 0.25);
 }
 .ac-col-body {
   display: flex;
@@ -4745,6 +4755,15 @@ function dataURLtoFile(dataurl, filename) {
   gap: 10px;
   overflow-y: auto;
   padding-right: 4px;
+}
+.as-empty-note {
+  font-size: 12px;
+  color: var(--text-2, #5c6370);
+  background: var(--surface-raised, #ffffff);
+  border: 1px dashed var(--border, #e7e9ee);
+  border-radius: 8px;
+  padding: 24px;
+  text-align: center;
 }
 
 /* Kolom Samping (Sidebar Cards) */
@@ -4754,59 +4773,82 @@ function dataURLtoFile(dataurl, filename) {
   gap: 12px;
 }
 .ac-card {
-  background: rgba(255, 255, 255, 0.02);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 8px;
-  padding: 12px;
+  background: var(--surface-raised, #ffffff);
+  border: 1px solid var(--border, #e7e9ee);
+  box-shadow: var(--shadow-sm, 0 1px 2px rgba(16,24,40,0.05));
+  border-radius: var(--radius, 10px);
+  padding: 14px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
 }
 .ac-card-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
 }
+.ac-card-head strong {
+  color: var(--text-0, #17181a);
+  font-size: 13.5px;
+  font-weight: 600;
+}
 .ac-card-desc {
-  font-size: 11px;
-  color: #94a3b8;
+  font-size: 12px;
+  color: var(--text-2, #5c6370);
   margin: 0;
-  line-height: 1.4;
+  line-height: 1.45;
+}
+.ac-card-desc strong {
+  color: var(--text-0, #17181a);
 }
 .ac-bgm-card {
-  border-left: 3px solid #a855f7;
+  border-left: 4px solid #a855f7;
 }
 .ac-bgm-prompt-box {
-  background: rgba(0, 0, 0, 0.35);
-  border: 1px solid rgba(255, 255, 255, 0.06);
-  border-radius: 6px;
-  padding: 8px;
+  background: var(--bg-2, #f1f3f6);
+  border: 1px solid var(--border, #e7e9ee);
+  border-radius: 8px;
+  padding: 10px;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 6px;
 }
 .prompt-box-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 10.5px;
-  color: #cbd5e1;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-1, #3a3f47);
 }
 .prompt-box-code {
-  font-size: 10.5px;
-  color: #e9d5ff;
+  font-size: 11px;
+  color: var(--text-0, #17181a);
+  background: var(--surface-raised, #ffffff);
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border, #e7e9ee);
   white-space: pre-wrap;
   word-break: break-word;
   margin: 0;
-  max-height: 70px;
+  max-height: 80px;
   overflow-y: auto;
 }
 .ac-sfx-info-card {
-  background: rgba(245, 158, 11, 0.04);
-  border-left: 3px solid #f59e0b;
+  background: rgba(245, 158, 11, 0.08);
+  border: 1px solid rgba(245, 158, 11, 0.25);
+  border-left: 4px solid #f59e0b;
+}
+.ac-sfx-info-card strong {
+  color: #b45309;
+}
+.ac-sfx-info-card p {
+  color: var(--text-1, #3a3f47);
+  font-size: 11.5px;
+  line-height: 1.45;
 }
 .ac-voice-list-card {
-  border-left: 3px solid #38bdf8;
+  border-left: 4px solid #0284c7;
 }
 .ac-voice-scroll {
   display: flex;
@@ -4817,19 +4859,30 @@ function dataURLtoFile(dataurl, filename) {
   padding-right: 4px;
 }
 .ac-mini-voice-item {
-  background: rgba(0, 0, 0, 0.25);
-  border: 1px solid rgba(255, 255, 255, 0.06);
-  border-radius: 6px;
-  padding: 8px;
+  background: var(--bg-2, #f1f3f6);
+  border: 1px solid var(--border, #e7e9ee);
+  border-radius: 8px;
+  padding: 10px;
   display: flex;
   flex-direction: column;
+  gap: 4px;
 }
+.ac-mini-voice-item .as-pill-tag {
+  font-size: 10px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--surface-raised, #ffffff);
+  border: 1px solid var(--border, #e7e9ee);
+  color: var(--text-2, #5c6370);
+}
+
 /* Shot Audio Card */
 .as-shot-audio-card {
-  background: rgba(255, 255, 255, 0.02);
-  border: 1px solid rgba(255, 255, 255, 0.07);
-  border-radius: 8px;
-  padding: 10px 12px;
+  background: var(--surface-raised, #ffffff);
+  border: 1px solid var(--border, #e7e9ee);
+  box-shadow: var(--shadow-sm, 0 1px 2px rgba(16,24,40,0.05));
+  border-radius: var(--radius, 10px);
+  padding: 12px 14px;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -4842,55 +4895,60 @@ function dataURLtoFile(dataurl, filename) {
 .as-shot-num {
   font-size: 11px;
   font-weight: 700;
-  color: #38bdf8;
-  background: rgba(56, 189, 248, 0.12);
-  padding: 1px 6px;
+  color: var(--accent, #f97316);
+  background: rgba(249, 115, 22, 0.10);
+  border: 1px solid rgba(249, 115, 22, 0.20);
+  padding: 2px 7px;
   border-radius: 4px;
 }
 .as-shot-title {
-  font-size: 12.5px;
-  color: #f3f4f6;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-0, #17181a);
   flex: 1;
 }
 .as-status-chip {
-  font-size: 10px;
-  font-weight: 700;
-  padding: 2px 6px;
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 2px 8px;
   border-radius: 4px;
 }
 .as-status-chip.ready {
-  background: rgba(34, 197, 94, 0.15);
-  color: #4ade80;
+  background: rgba(22, 163, 74, 0.12);
+  color: #15803d;
+  border: 1px solid rgba(22, 163, 74, 0.25);
 }
 .as-status-chip.pending {
-  background: rgba(234, 179, 8, 0.12);
-  color: #facc15;
+  background: rgba(217, 119, 6, 0.12);
+  color: #b45309;
+  border: 1px solid rgba(217, 119, 6, 0.25);
 }
 .as-dialogue-quote {
-  font-size: 11.5px;
-  color: #cbd5e1;
-  font-style: italic;
-  line-height: 1.4;
-  background: rgba(0, 0, 0, 0.2);
-  padding: 6px 10px;
+  font-size: 12.5px;
+  color: var(--text-0, #17181a);
+  font-style: normal;
+  line-height: 1.5;
+  background: var(--bg-2, #f1f3f6);
+  padding: 9px 12px;
   border-radius: 6px;
-  border-left: 2px solid #38bdf8;
+  border-left: 3px solid var(--accent, #f97316);
 }
 .as-audio-playback {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  background: rgba(34, 197, 94, 0.05);
-  border: 1px solid rgba(34, 197, 94, 0.2);
-  border-radius: 6px;
-  padding: 6px 8px;
+  background: rgba(22, 163, 74, 0.08);
+  border: 1px solid rgba(22, 163, 74, 0.25);
+  border-radius: 8px;
+  padding: 8px 10px;
 }
 .as-audio-filename {
-  font-size: 10.5px;
-  color: #86efac;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #15803d;
 }
 .as-native-audio {
-  height: 28px;
+  height: 32px;
   width: 100%;
 }
 .as-audio-upload-action {
@@ -4902,13 +4960,13 @@ function dataURLtoFile(dataurl, filename) {
 
 /* Inspector Lip-Sync & Audio */
 .video-audio-lipsync-section {
-  border-top: 1px solid var(--border-color, #1f2937);
+  border-top: 1px solid var(--border, #e7e9ee);
   padding-top: 12px;
   margin-top: 8px;
 }
 .video-audio-player-card {
-  background: rgba(34, 197, 94, 0.05);
-  border: 1px solid rgba(34, 197, 94, 0.25);
+  background: rgba(22, 163, 74, 0.08);
+  border: 1px solid rgba(22, 163, 74, 0.25);
   border-radius: 8px;
   padding: 8px 10px;
   display: flex;
@@ -4922,7 +4980,8 @@ function dataURLtoFile(dataurl, filename) {
 }
 .audio-filename {
   font-size: 11px;
-  color: #86efac;
+  font-weight: 600;
+  color: #15803d;
   max-width: 240px;
 }
 .video-audio-ctrl {
@@ -4930,13 +4989,13 @@ function dataURLtoFile(dataurl, filename) {
   height: 28px;
 }
 .audio-status-callout {
-  font-size: 10.5px;
-  color: #a7f3d0;
+  font-size: 11px;
+  color: var(--text-1, #3a3f47);
   line-height: 1.35;
 }
 .video-audio-upload-card {
-  background: rgba(255, 255, 255, 0.02);
-  border: 1px dashed rgba(255, 255, 255, 0.15);
+  background: var(--bg-2, #f1f3f6);
+  border: 1px dashed var(--border, #e7e9ee);
   border-radius: 8px;
   padding: 8px 10px;
   display: flex;
@@ -4945,13 +5004,14 @@ function dataURLtoFile(dataurl, filename) {
 }
 .audio-cue-text {
   font-size: 11px;
-  color: #9ca3af;
+  color: var(--text-2, #5c6370);
   font-style: italic;
 }
 .video-task-audio-tag {
   font-size: 10.5px;
-  color: #34d399;
-  background: rgba(52, 211, 153, 0.12);
+  color: #15803d;
+  background: rgba(22, 163, 74, 0.12);
+  border: 1px solid rgba(22, 163, 74, 0.25);
   padding: 1px 5px;
   border-radius: 3px;
   font-weight: 600;
