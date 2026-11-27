@@ -1020,6 +1020,11 @@
                   <Printer :size="12" />
                   Ekspor PDF Lembar Audio
                 </button>
+                <label class="btn btn-sm btn-secondary cursor-pointer" :disabled="!sbs.length" title="Unggah banyak file audio ElevenLabs sekaligus (auto-match nomor shot)">
+                  <FolderUp :size="12" />
+                  Unggah Batch Audio
+                  <input type="file" multiple accept="audio/*" class="sr-only" @change="batchUploadAudio" />
+                </label>
                 <button class="btn btn-sm btn-ghost" @click="showAudioModal = true" title="Buka Dialog Studio Audio Lengkap">
                   <Volume2 :size="12" />
                   Dialog Studio Audio
@@ -1852,7 +1857,7 @@ import { useI18n } from 'vue-i18n'
 import {
   Users, FileText, FolderKanban, Clapperboard, Download, Loader2,
   Plus, X, ListTodo, CircleHelp, Sparkles, Film, Printer, Anchor, Volume2,
-  Copy, Mic, Music, Upload, Trash2, Check, UploadCloud,
+  Copy, Mic, Music, Upload, Trash2, Check, UploadCloud, FolderUp,
 } from 'lucide-vue-next'
 import { api, dramaAPI, episodeAPI, storyboardAPI, characterAPI, sceneAPI, propAPI, taskAPI, mergeAPI, aiConfigAPI, uploadAPI, settingsAPI } from '~/composables/useApi'
 import { startTour, autoTour } from '~/composables/useTour'
@@ -4285,6 +4290,58 @@ async function removeShotAudio(sb) {
   } catch (err) {
     toast.error('Gagal menghapus audio.')
   }
+}
+
+async function batchUploadAudio(event) {
+  const files = Array.from(event?.target?.files || []).filter(f => /\.(mp3|wav|m4a|aac|ogg)$/i.test(f.name) || f.type.startsWith('audio/'))
+  if (!files.length) return
+  const toastId = toast.loading(`Memetakan dan mengunggah ${files.length} file audio ke storyboard...`)
+  let matchedCount = 0
+  const total = sbs.value.length
+
+  for (const file of files) {
+    let targetIdx = detectAudioShotIndex(file.name, total)
+    if (targetIdx < 0) {
+      targetIdx = sbs.value.findIndex(s => !s.audio_url && !s.audioUrl)
+    }
+    if (targetIdx >= 0 && targetIdx < total) {
+      const targetSb = sbs.value[targetIdx]
+      try {
+        const res = await uploadAPI.audio(file)
+        await storyboardAPI.update(targetSb.id, {
+          audio_url: res.url.replace(/^\/+/, ''),
+          audio_name: file.name,
+        })
+        matchedCount++
+      } catch (err) {
+        console.warn('Gagal upload audio:', file.name, err)
+      }
+    }
+  }
+  await refresh()
+  if (event?.target) event.target.value = ''
+  if (matchedCount > 0) {
+    toast.success(`Berhasil mengunggah & mencocokkan ${matchedCount} file audio ke storyboard episode!`, { id: toastId })
+  } else {
+    toast.error('Gagal mencocokkan file audio dengan shot storyboard.', { id: toastId })
+  }
+}
+
+function detectAudioShotIndex(filename, totalShots) {
+  const clean = filename.toLowerCase()
+  if (/ending|anchor|cliffhanger|final/i.test(clean)) return totalShots - 1
+  const patterns = [
+    /(?:shot|scene|sc|sh|dialog|dialogue|audio)[_-]?0*(\d+)/i,
+    /(?:^|[^\d])0*(\d+)(?:\.mp3|\.wav|\.m4a|\.aac|\.ogg|$)/i,
+  ]
+  for (const p of patterns) {
+    const match = clean.match(p)
+    if (match && match[1]) {
+      const num = parseInt(match[1], 10)
+      if (num >= 1 && num <= totalShots) return num - 1
+    }
+  }
+  return -1
 }
 
 // ===== AKOMODASI VIDEO EKSTERNAL & EKSTRAKSI JANGKAR AKHIR =====
