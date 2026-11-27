@@ -171,6 +171,9 @@
               <span v-if="vastInfo?.ok" class="tag tag-success">
                 Vast.ai: {{ vastInfo.email }} (${{ vastInfo.credit?.toFixed(2) }})
               </span>
+              <span v-if="runpodInfo?.ok" class="tag tag-success">
+                RunPod: {{ runpodInfo.email }} (${{ runpodInfo.clientBalance?.toFixed(2) }})
+              </span>
               <span v-for="w in netResult.warnings" :key="w" class="tag tag-warning">{{ w }}</span>
             </div>
           </section>
@@ -577,10 +580,15 @@
                 <span>• <b>Vast.ai Dashboard (Auto-Rent Otomatis)</b>: <code>https://console.vast.ai/api/v0</code><br/>
                   <small class="dim" style="margin-left: 10px;">Aplikasi otomatis mencari GPU terbaik saat render, menyewa mesin, dan auto-destroy pod setelah 15 menit idle agar saldo hemat.</small>
                 </span>
+                <span>• <b>RunPod Dashboard (GraphQL & Auto-Detect Pod)</b>: <code>https://api.runpod.io/graphql</code><br/>
+                  <small class="dim" style="margin-left: 10px;">Gunakan API Key RunPod (rpa_...). Sistem otomatis mendeteksi status pod aktif dan saldo akun Anda.</small>
+                </span>
+                <span>• <b>RunPod ComfyUI Pod Langsung</b>: <code>https://[POD_ID]-8188.proxy.runpod.net</code><br/>
+                  <small class="dim" style="margin-left: 10px;">Gunakan proxy HTTPS ini jika Pod RunPod Anda sudah aktif menjalankan ComfyUI di port 8188.</small>
+                </span>
                 <span>• <b>ComfyUI / Pod Mandiri</b>: <code>http://[IP-Host]:[Direct-Port]</code> (contoh: <code>http://198.44.98.101:8188</code>)<br/>
                   <small class="dim" style="margin-left: 10px;">Gunakan ini jika mesin sudah Anda sewa secara manual dan port ComfyUI sudah aktif berjalan.</small>
                 </span>
-                <span>• <b>RunPod Cloud</b>: <code>https://[POD_ID]-8188.proxy.runpod.net</code> atau <code>http://127.0.0.1:8188</code> (via SSH port forwarding)</span>
                 <span>• <b>OpenRouter / OpenAI Compatible</b>: <code>https://openrouter.ai/api/v1</code> atau <code>https://api.siliconflow.cn/v1</code></span>
                 <span>• <b>Local Ollama / vLLM</b>: <code>http://localhost:11434/v1</code></span>
               </div>
@@ -816,7 +824,7 @@ const serviceTypes = computed(() => [
   { type: 'image', label: t('common.serviceType.image') },
   { type: 'video', label: t('common.serviceType.video') },
 ])
-const providers = ['gemini', 'openai', 'volcengine', 'minimax', 'aliyun', 'vastai', 'custom']
+const providers = ['gemini', 'openai', 'volcengine', 'minimax', 'aliyun', 'vastai', 'runpod', 'custom']
 const providerSelectOptions = computed(() => providers.map(p => ({ label: p, value: p })))
 const serviceMeta = computed(() => ({
   text: { label: t('common.serviceType.text'), desc: t('settings.ai.meta.text') },
@@ -839,11 +847,13 @@ const providerPresets = {
     volcengine: { label: 'Seedance 2.0 官方', baseUrl: 'https://ark.cn-beijing.volces.com', models: ['doubao-seedance-2-0-mini-260615', 'doubao-seedance-2-0-fast-260128', 'doubao-seedance-2-0-260128'] },
     minimax: { label: 'MiniMax H3 官方', baseUrl: 'https://api.minimaxi.com', models: ['MiniMax-H3'] },
     vastai: { label: 'Vast.ai (Auto-Rent Cloud GPU)', baseUrl: 'https://console.vast.ai/api/v0', models: ['MiniMax-H3-Multishot', 'Wan-2.1-Multishot'] },
-    custom: { label: 'Custom (ComfyUI / RunPod / Modal)', baseUrl: 'http://127.0.0.1:8188', models: ['custom-video-model'] },
+    runpod: { label: 'RunPod (Auto-Rent / Serverless GPU)', baseUrl: 'https://api.runpod.io/graphql', models: ['runpod-comfyui', 'runpod-video-wan', 'runpod-video-minimax'] },
+    custom: { label: 'Custom (ComfyUI / Modal / Self-Hosted)', baseUrl: 'http://127.0.0.1:8188', models: ['custom-video-model'] },
   },
 }
 const baseUrlPlaceholder = computed(() => {
   if (cfgForm.provider === 'vastai') return 'https://console.vast.ai/api/v0'
+  if (cfgForm.provider === 'runpod') return 'https://api.runpod.io/graphql'
   if (cfgForm.provider === 'comfyui') return 'http://127.0.0.1:8188'
   if (cfgForm.provider === 'custom') return 'https://api.example.com/v1'
   return 'https://...'
@@ -882,6 +892,7 @@ function applyProviderPreset(type, provider) {
 const netChecking = ref(false)
 const netResult = ref(null)
 const vastInfo = ref(null)
+const runpodInfo = ref(null)
 
 async function runNetworkCheck() {
   if (netChecking.value) return
@@ -892,6 +903,11 @@ async function runNetworkCheck() {
     const vastCfg = cfgs.value.find(c => c.provider === 'vastai' && c.api_key)
     if (vastCfg) {
       vastInfo.value = await settingsAPI.checkVastAi(vastCfg.api_key)
+    }
+    // Jika ada config runpod di list, coba verifikasi saldo
+    const runpodCfg = cfgs.value.find(c => c.provider === 'runpod' && c.api_key)
+    if (runpodCfg) {
+      runpodInfo.value = await settingsAPI.checkRunPod(runpodCfg.api_key)
     }
   } catch (e) {
     toastError(e)

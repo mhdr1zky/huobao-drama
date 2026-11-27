@@ -9,6 +9,7 @@ import { VolcEngineVideoAdapter } from './volcengine-video'
 import { MiniMaxVideoAdapter } from './minimax-video'
 import { AliyunWanVideoAdapter } from './aliyun-wan-video'
 import { VastAIVideoAdapter } from './vastai-video'
+import { RunPodVideoAdapter } from './runpod-video'
 import type { ImageProviderAdapter, VideoProviderAdapter } from './types'
 
 // 图片 Adapter 注册表
@@ -25,6 +26,7 @@ export const videoAdapters: Record<string, VideoProviderAdapter> = {
   minimax: new MiniMaxVideoAdapter(),
   aliyun: new AliyunWanVideoAdapter(),
   vastai: new VastAIVideoAdapter(),
+  runpod: new RunPodVideoAdapter(),
   comfyui: new VastAIVideoAdapter(),
 }
 

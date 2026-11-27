@@ -13,6 +13,7 @@ import { now } from '../utils/response.js'
 import { downloadFile, fetchImageAsCompressedDataUrl, generateImageThumb, readImageAsCompressedDataUrl, readImageAsDataUrl, saveBase64Image } from '../utils/storage.js'
 import { extractVideoPoster } from '../utils/video-poster.js'
 import { getOrProvisionComfyUIPod } from './vastai.js'
+import { getOrFindActiveRunPod } from './runpod.js'
 import { getImageAdapter, getVideoAdapter } from './adapters/registry'
 import type { AIConfig } from './adapters/types'
 import { logTaskError, logTaskPayload, logTaskProgress, logTaskStart, logTaskSuccess, logTaskWarn, redactUrl } from '../utils/task-logger.js'
@@ -252,6 +253,13 @@ async function processTask(id: number, config: AIConfig) {
         const podUrl = await getOrProvisionComfyUIPod(config.apiKey)
         effectiveConfig = { ...config, baseUrl: podUrl }
         logTaskProgress(label, 'vastai-auto-rent-ready', { id, podUrl })
+      } else if (config.provider === 'runpod' && (config.baseUrl?.includes('api.runpod.io') || !config.baseUrl)) {
+        logTaskProgress(label, 'runpod-active-pod-check', { id })
+        const podUrl = await getOrFindActiveRunPod(config.apiKey)
+        if (podUrl) {
+          effectiveConfig = { ...config, baseUrl: podUrl }
+          logTaskProgress(label, 'runpod-active-pod-ready', { id, podUrl })
+        }
       }
 
       const adapter = getVideoAdapter(effectiveConfig.provider)

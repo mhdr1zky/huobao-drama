@@ -216,6 +216,12 @@ export const settingsAPI = {
   // DELETE /vastai/instances/:id — Hancurkan instance
   destroyVastInstance: (apiKey: string, instanceId: number) =>
     api.del<{ destroyed: boolean; instanceId: number }>(`/settings/vastai/instances/${instanceId}?api_key=${encodeURIComponent(apiKey)}`),
+  // ── RunPod Dashboard API ──────────────────────────────────────────────────
+  checkRunPod: (apiKey: string) => api.post<{ ok: boolean; id?: string; email?: string; clientBalance?: number; error?: string }>('/settings/runpod/check', { api_key: apiKey }),
+  getRunPodPods: (apiKey: string) => api.get<{ pods: any[] }>(`/settings/runpod/pods?api_key=${encodeURIComponent(apiKey)}`),
+  getRunPodGpus: (apiKey: string) => api.get<{ gpus: any[] }>(`/settings/runpod/gpus?api_key=${encodeURIComponent(apiKey)}`),
+  stopRunPodPod: (apiKey: string, podId: string) => api.post<{ success: boolean; podId: string }>(`/settings/runpod/pods/${podId}/stop`, { api_key: apiKey }),
+  terminateRunPodPod: (apiKey: string, podId: string) => api.del<{ destroyed: boolean; podId: string }>(`/settings/runpod/pods/${podId}?api_key=${encodeURIComponent(apiKey)}`),
 }
 
 // 服务器/Docker 部署的版本检查与更新（桌面版走 useDesktopBridge，不用此 API）

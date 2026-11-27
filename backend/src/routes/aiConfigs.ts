@@ -116,6 +116,36 @@ function buildProbe(serviceType: string, provider: string, baseUrl: string, mode
     }
   }
 
+  if (p === 'runpod') {
+    // 1. Pod direct ComfyUI proxy
+    if (baseUrl.includes('.proxy.runpod.net') || baseUrl.includes(':8188')) {
+      return {
+        method: 'GET',
+        url: joinProviderUrl(baseUrl, '', '/system_stats'),
+        headers: apiKey ? bearerHeaders(apiKey) : {},
+        body: undefined,
+      }
+    }
+    // 2. Serverless endpoint
+    if (baseUrl.includes('api.runpod.ai/v2')) {
+      const base = baseUrl.replace(/\/run$/, '')
+      return {
+        method: 'GET',
+        url: `${base}/health`,
+        headers: bearerHeaders(apiKey),
+        body: undefined,
+      }
+    }
+    // 3. Default: RunPod Dashboard GraphQL probe
+    const graphUrl = baseUrl.includes('/graphql') ? baseUrl : joinProviderUrl(baseUrl, '', '/graphql')
+    return {
+      method: 'POST',
+      url: graphUrl,
+      headers: bearerHeaders(apiKey, true),
+      body: { query: 'query { myself { id email clientBalance } }' },
+    }
+  }
+
   if (p === 'comfyui') {
     return {
       method: 'GET',
@@ -214,6 +244,19 @@ app.post('/test', async (c) => {
     })
     const text = await resp.text()
     const reachable = [200, 204, 400, 401, 403].includes(resp.status)
+    let message = reachable
+      ? (resp.ok ? '端点可访问，认证与路径基本正常' : '端点已响应，请根据状态码判断认证或路径是否正确')
+      : '端点未按预期响应，请检查 Base URL 和代理前缀'
+
+    if (body.provider === 'runpod' && resp.ok) {
+      try {
+        const parsed = JSON.parse(text)
+        if (parsed.data?.myself?.email) {
+          message = `RunPod terhubung! Akun: ${parsed.data.myself.email} | Saldo: $${parsed.data.myself.clientBalance ?? 0}`
+        }
+      } catch {}
+    }
+
     const payload = {
       ok: resp.ok,
       reachable,
@@ -221,9 +264,7 @@ app.post('/test', async (c) => {
       status_text: resp.statusText,
       method: probe.method,
       url: probeUrl,
-      message: reachable
-        ? (resp.ok ? '端点可访问，认证与路径基本正常' : '端点已响应，请根据状态码判断认证或路径是否正确')
-        : '端点未按预期响应，请检查 Base URL 和代理前缀',
+      message,
       response_preview: text.slice(0, 240),
     }
     if (reachable) {

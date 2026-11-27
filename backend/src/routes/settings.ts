@@ -5,6 +5,7 @@ import { Hono } from 'hono'
 import { getContentLanguage, setContentLanguage, getToursSeen, setToursSeen, getBannedWords, setBannedWords, CONTENT_LANGUAGES, type ContentLanguage } from '../services/app-settings.js'
 import { checkLocalNetwork } from '../utils/network-check.js'
 import { checkVastAccount, searchBestGPUOffers, listInstances, rentInstance, destroyInstance } from '../services/vastai.js'
+import { checkRunPodAccount, listRunPodPods, listRunPodGpuTypes, stopRunPod, terminateRunPod } from '../services/runpod.js'
 import { success, badRequest } from '../utils/response.js'
 
 const app = new Hono()
@@ -107,6 +108,58 @@ app.delete('/vastai/instances/:id', async (c) => {
   if (!instanceId) return badRequest(c, 'Instance ID tidak valid')
   await destroyInstance(apiKey, instanceId)
   return success(c, { destroyed: true, instanceId })
+})
+
+// POST /runpod/check — Periksa saldo akun & user info RunPod
+app.post('/runpod/check', async (c) => {
+  const body = await c.req.json().catch(() => null)
+  const apiKey = body?.api_key
+  if (!apiKey) return badRequest(c, 'API Key RunPod diperlukan')
+  const info = await checkRunPodAccount(apiKey)
+  return success(c, info)
+})
+
+// GET /runpod/pods — List semua pod aktif di akun RunPod
+app.get('/runpod/pods', async (c) => {
+  const apiKey = c.req.query('api_key')
+  if (!apiKey) return badRequest(c, 'api_key query param diperlukan')
+  try {
+    const pods = await listRunPodPods(apiKey)
+    return success(c, { pods })
+  } catch (err: any) {
+    return badRequest(c, err.message)
+  }
+})
+
+// GET /runpod/gpus — List GPU types & harga di RunPod
+app.get('/runpod/gpus', async (c) => {
+  const apiKey = c.req.query('api_key')
+  if (!apiKey) return badRequest(c, 'api_key query param diperlukan')
+  try {
+    const gpus = await listRunPodGpuTypes(apiKey)
+    return success(c, { gpus })
+  } catch (err: any) {
+    return badRequest(c, err.message)
+  }
+})
+
+// POST /runpod/pods/:id/stop — Hentikan Pod RunPod
+app.post('/runpod/pods/:id/stop', async (c) => {
+  const body = await c.req.json().catch(() => null)
+  const apiKey = body?.api_key
+  const podId = c.req.param('id')
+  if (!apiKey || !podId) return badRequest(c, 'api_key dan podId diperlukan')
+  const ok = await stopRunPod(apiKey, podId)
+  return success(c, { success: ok, podId })
+})
+
+// DELETE /runpod/pods/:id — Hapus / Terminate Pod RunPod
+app.delete('/runpod/pods/:id', async (c) => {
+  const apiKey = c.req.query('api_key')
+  const podId = c.req.param('id')
+  if (!apiKey || !podId) return badRequest(c, 'api_key dan podId diperlukan')
+  const ok = await terminateRunPod(apiKey, podId)
+  return success(c, { destroyed: ok, podId })
 })
 
 // GET /content-language — 当前 AI 内容语言
