@@ -1,0 +1,55 @@
+.export-document {
+  box-sizing: border-box;
+  max-width: 190mm;
+  margin: 0 auto;
+  padding: 10mm;
+  background: #fff;
+  color: #182431;
+  font: 10.5pt/1.5 Arial, "Segoe UI", sans-serif;
+  overflow-wrap: anywhere;
+}
+.export-document *, .export-document *::before, .export-document *::after { box-sizing: border-box; }
+.export-document h1, .export-document h2, .export-document h3, .export-document p, .export-document dl, .export-document ol { margin: 0; }
+.export-document .export-eyebrow { font-size: 8pt; letter-spacing: .1em; color: #526276; font-weight: 700; }
+.export-document h1 { font-size: 21pt; line-height: 1.2; margin: 5pt 0; color: #142a43; }
+.export-document .export-subtitle { font-size: 10pt; color: #526276; }
+.export-document .export-meta { display: grid; grid-template-columns: 1fr 1fr; gap: 2pt 12pt; margin-top: 12pt; border-top: 2pt solid #254a72; border-bottom: .6pt solid #cbd5df; padding: 7pt 0; }
+.export-document .export-meta div { display: grid; grid-template-columns: 74pt minmax(0, 1fr); gap: 8pt; padding: 2pt 0; }
+.export-document .export-meta div:last-child { grid-column: 1 / -1; }
+.export-document .export-meta-wide { grid-template-columns: 1fr; }
+.export-document dt { font-weight: 700; color: #334b62; }
+.export-document dd { margin: 0; min-width: 0; white-space: pre-wrap; }
+.export-document .export-section { margin-top: 16pt; }
+.export-document h2 { font-size: 11pt; color: #254a72; border-bottom: .6pt solid #cbd5df; padding-bottom: 5pt; margin-bottom: 7pt; break-after: avoid; page-break-after: avoid; }
+.export-document ol { padding-left: 16pt; }
+.export-document li { margin-bottom: 4pt; }
+.export-document .export-reference { margin: 3pt 0; }
+.export-document .export-shot { margin: 10pt 0 14pt; padding-top: 8pt; border-top: .6pt solid #cbd5df; }
+.export-document .export-shot-short { break-inside: avoid; page-break-inside: avoid; }
+.export-document .export-shot:first-of-type { padding-top: 0; border-top: 0; }
+.export-document .export-shot-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: 5pt 10pt; margin-bottom: 6pt; break-inside: avoid; break-after: avoid; page-break-after: avoid; }
+.export-document h3 { font-size: 11pt; line-height: 1.35; }
+.export-document .export-time { color: #254a72; font-size: 10pt; font-weight: 700; white-space: nowrap; }
+.export-document .export-field { margin: 5pt 0; }
+.export-document .export-field dt { font-size: 9pt; break-after: avoid; page-break-after: avoid; }
+.export-document .export-field dd { orphans: 3; widows: 3; }
+.export-document .export-field-compact dt, .export-document .export-field-compact dd,
+.export-document .export-continuity dt, .export-document .export-continuity dd { display: inline; }
+.export-document .export-field-compact dt::after, .export-document .export-continuity dt::after { content: ': '; }
+.export-document .export-asset { margin: 12pt 0; padding-top: 10pt; border-top: .6pt solid #cbd5df; }
+.export-document .export-asset::after { content: ''; display: block; clear: both; }
+.export-document .export-asset-with-image .export-reference-image { float: left; max-width: 34mm; max-height: 44mm; margin: 7pt 12pt 6pt 0; }
+.export-document .export-asset-with-image dl { margin-top: 7pt; }
+.export-document .export-continuity { break-inside: avoid; page-break-inside: avoid; }
+.export-document .export-asset-header { break-inside: avoid; break-after: avoid; page-break-after: avoid; }
+.export-document .export-asset-kind { font-size: 9pt; color: #526276; }
+.export-document .export-reference-image { display: block; max-width: 100%; max-height: 50mm; width: auto; height: auto; object-fit: contain; margin: 8pt 0; break-inside: avoid; }
+.export-document .export-no-image { color: #687b8b; font-size: 9pt; margin: 6pt 0; }
+@media print {
+  html, body { margin: 0; padding: 0; background: #fff; }
+  .export-document { padding: 0; max-width: none; width: auto; }
+  .export-document p, .export-document li { orphans: 3; widows: 3; }
+}
+@media screen and (max-width: 640px) {
+  .export-document .export-meta { grid-template-columns: 1fr; }
+}

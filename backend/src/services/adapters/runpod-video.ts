@@ -56,8 +56,10 @@ export class RunPodVideoAdapter implements VideoProviderAdapter {
       }
     }
 
-    // Default: ComfyUI Graph payload di RunPod Pod
-    const payload = {
+    // Default: ComfyUI Graph payload di RunPod Pod (gunakan graph preset jika sudah dibangun)
+    const payload = record.comfyGraph
+      ? { prompt: record.comfyGraph, client_id: `huobao-runpod-${record.id}` }
+      : {
       prompt: {
         "3": {
           "class_type": "KSampler",

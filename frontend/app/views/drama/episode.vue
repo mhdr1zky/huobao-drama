@@ -518,6 +518,22 @@
           </div>
 
           <!-- Sub: Video Production（分镜拆分 + 视频生成 合并） -->
+          <section v-if="prodTab === 'audio' || prodTab === 'videos'" class="audio-mode-card card">
+            <label class="field">
+              <span class="field-label">{{ t('audioIntegration.mode') }}</span>
+              <select class="input" :value="audioMode" :disabled="audioBusy || audioModeSaving" @change="saveAudioMode($event.target.value)">
+                <option value="native">{{ t('audioIntegration.native') }}</option>
+                <option value="separate">{{ t('audioIntegration.separate') }}</option>
+              </select>
+            </label>
+            <p class="dim">{{ t(audioMode === 'native' ? 'audioIntegration.nativeHelp' : 'audioIntegration.separateHelp') }}</p>
+            <p v-if="audioMode === 'native'" class="dim">{{ t('audioIntegration.nativeModelHelp') }}</p>
+            <details v-if="audioMode === 'native'">
+              <summary>{{ t('audioIntegration.cast') }} ({{ chars.length }})</summary>
+              <AudioVoiceSettings :characters="chars" mode="native" @saved="refresh" />
+            </details>
+          </section>
+
           <div v-if="prodTab === 'videos'" class="prod-content">
             <div class="prod-section-bar">
               <span class="dim" style="font-size:12px">{{ t('episode.prod.videos') }}</span>
@@ -777,7 +793,7 @@
                       :placeholder="t('episode.inspector.videoPromptPlaceholder')"
                       @commit="v => updateField(selectedSb, 'video_prompt', v)"
                     />
-                    <p class="voice-reference-hint">{{ t('characterVoice.referenceHint') }}</p>
+                    <p class="voice-reference-hint">{{ t(audioMode === 'native' ? 'audioIntegration.nativeHelp' : 'characterVoice.referenceHint') }}</p>
                   </section>
               </div>
               </div>
@@ -894,7 +910,11 @@
                   </section>
 
                   <!-- Audio & Lip-Sync Cue Section -->
-                  <section class="video-inspector-section video-audio-lipsync-section">
+                  <section v-if="audioMode === 'native'" class="video-inspector-section">
+                    <strong>{{ t('audioIntegration.native') }}</strong>
+                    <pre class="audio-native-preview">{{ nativeAudioPrompt(selectedSb, chars, locale) }}</pre>
+                  </section>
+                  <section v-else class="video-inspector-section video-audio-lipsync-section">
                     <div class="video-inspector-prompt-head">
                       <div class="flex items-center gap-1">
                         <Mic :size="12" class="text-primary" />
@@ -917,6 +937,14 @@
                       <div class="audio-status-callout">
                         ✨ Trek audio ini otomatis diumpankan ke AI video untuk sinkronisasi Lip-Sync bibir saat generate.
                       </div>
+                      <div class="flex flex-wrap gap-1 mt-2">
+                        <button v-if="hasVid(selectedSb)" class="btn btn-xs btn-primary" :disabled="muxingShotId === selectedSb.id" @click="muxShotAudioAction(selectedSb)">
+                          {{ muxingShotId === selectedSb.id ? 'Menggabungkan...' : 'Mux Audio ke Video' }}
+                        </button>
+                        <button v-if="hasVid(selectedSb)" class="btn btn-xs btn-secondary" :disabled="lipsyncingShotId === selectedSb.id" @click="lipsyncShotAction(selectedSb)">
+                          {{ lipsyncingShotId === selectedSb.id ? 'Memproses...' : 'Lip-Sync (ComfyUI)' }}
+                        </button>
+                      </div>
                     </div>
 
                     <div v-else class="video-audio-upload-card">
@@ -932,6 +960,15 @@
                           Ke Meja Audio
                         </button>
                       </div>
+                    </div>
+
+                    <div class="flex flex-wrap items-center gap-1 mt-2">
+                      <button v-if="selectedSb" class="btn btn-xs btn-ghost" :disabled="blenderRenderingId === selectedSb.id" @click="renderBlenderBlockingAction(selectedSb)">
+                        {{ blenderRenderingId === selectedSb.id ? 'Merender 3D...' : 'Denah 3D (Blender)' }}
+                      </button>
+                      <button v-if="selectedSb" class="btn btn-xs btn-ghost" :disabled="blenderRenderingId === selectedSb.id" @click="renderBlenderSequenceAction(selectedSb)">
+                        Frame Sequence (Checkpoint)
+                      </button>
                     </div>
                   </section>
 
@@ -1012,16 +1049,21 @@
             <!-- Bilah Atas Meja Kerja Audio -->
             <div class="prod-section-bar">
               <span class="dim" style="font-size:12px">Produksi Audio (Voiceover & Lip-Sync)</span>
-              <span class="tag mono">{{ totalDialogReady }}/{{ sbs.length }} Audio Dialog Siap</span>
+              <span class="tag mono">{{ audioMode === 'native' ? `${dialogueShots.length} Shot Berdialog` : `${totalDialogReady}/${dialogueShots.length} Audio Dialog Siap` }}</span>
               <span class="tag mono">{{ chars.length }} Karakter</span>
-              <span class="tag mono" :class="{ ready: episodeHasBgm }">
+              <span v-if="audioMode !== 'native'" class="tag mono" :class="{ ready: episodeHasBgm }">
                 {{ episodeHasBgm ? '✓ 1 BGM Terpasang' : 'Belum Ada BGM' }}
               </span>
-              <span class="tag mono" :class="{ ready: episodeHasVoice }">
+              <span v-if="audioMode !== 'native'" class="tag mono" :class="{ ready: episodeHasVoice }">
                 {{ episodeHasVoice ? '✓ 1 Voiceover Episode Siap' : 'Opsional: 1 Voiceover Utuh' }}
               </span>
 
               <div class="ml-auto flex gap-1 audio-bar-actions flex-wrap">
+                <button v-if="audioMode !== 'native'" class="btn btn-sm btn-primary" :disabled="audioBusy || !missingDialogueShots.length" @click="generateMissingAudio">
+                  {{ audioBusy ? t('audioIntegration.batchProgress', { done: audioProgress.done, total: audioProgress.total }) : t('audioIntegration.generateMissing') }}
+                </button>
+                <button v-if="audioBusy && audioProgress.total > 1" class="btn btn-sm" :disabled="stopAudioBatch" @click="stopAudioBatch = true">{{ t('audioIntegration.stop') }}</button>
+                <button class="btn btn-sm" @click="prodTab = 'videos'">{{ t('audioIntegration.toVideo') }}</button>
                 <!-- Ekstrak Dialog dari AI Chat -->
                 <button class="btn btn-sm btn-secondary" :disabled="!sbs.length" @click="copyExtractDialoguePrompt" title="Salin prompt untuk mengekstrak dialog dari AI Chat lain (ChatGPT, Gemini, dll.)">
                   <FileText :size="12" />
@@ -1032,11 +1074,11 @@
                   <FileInput :size="12" />
                   Import Hasil AI
                 </button>
-                <button class="btn btn-sm btn-primary" :disabled="!sbs.length" @click="showAudioBatchModal = true" title="Unggah Banyak Audio Dialog ElevenLabs Sekaligus">
+                <button v-if="audioMode !== 'native'" class="btn btn-sm btn-primary" :disabled="audioBusy || !sbs.length" @click="showAudioBatchModal = true" title="Unggah Banyak Audio Dialog ElevenLabs Sekaligus">
                   <FolderUp :size="12" />
                   Unggah Batch Dialog
                 </button>
-                <button class="btn btn-sm btn-ghost" @click="copyAllAudioDialogue" title="Salin Prompt Final Voiceover Lengkap">
+                <button v-if="audioMode !== 'native'" class="btn btn-sm btn-ghost" @click="copyAllAudioDialogue" title="Salin Prompt Final Voiceover Lengkap">
                   <Copy :size="12" />
                   Prompt Final VO
                 </button>
@@ -1054,7 +1096,7 @@
                 <Sparkles :size="16" class="text-primary" />
               </div>
               <div class="fast-callout-text">
-                <strong>Alur Kerja Ringkas & Cepat:</strong> Anda <em>hanya perlu</em> menyiapkan <strong>Voiceover Dialog Karakter</strong> di bawah agar gerakan bibir (Lip-Sync) sinkron. <strong>Efek Suara (SFX)</strong> otomatis dihasilkan langsung oleh model video AI saat pembuatan video, dan <strong>Musik Latar (BGM)</strong> cukup 1 lagu utuh untuk mengiringi seluruh episode.
+                {{ t(audioMode === 'native' ? 'audioIntegration.nativeHelp' : 'audioIntegration.separateHelp') }}
               </div>
             </div>
 
@@ -1066,10 +1108,10 @@
                   <div class="ac-col-title">
                     <Mic :size="15" class="text-primary" />
                     <strong>Trek Dialog & Lip-Sync per Shot</strong>
-                    <span class="ac-subtitle dim">Unggah suara ElevenLabs per shot untuk gerakan bibir aktor di video</span>
+                    <span class="ac-subtitle dim">{{ t(audioMode === 'native' ? 'audioIntegration.native' : 'audioIntegration.separate') }}</span>
                   </div>
-                  <span class="ac-count" :class="{ ready: totalDialogReady === sbs.length && sbs.length > 0 }">
-                    {{ totalDialogReady }}/{{ sbs.length }} Siap Lip-Sync
+                  <span class="ac-count" :class="{ ready: totalDialogReady === dialogueShots.length && dialogueShots.length > 0 }">
+                    {{ audioMode === 'native' ? t('audioIntegration.native') : `${totalDialogReady}/${dialogueShots.length} Audio Siap` }}
                   </span>
                 </div>
 
@@ -1091,19 +1133,20 @@
                       <span class="as-shot-num font-mono">Shot #{{ idx + 1 }}</span>
                       <strong class="as-shot-title truncate">{{ sb.title || `Shot ${idx + 1}` }}</strong>
                       
-                      <span v-if="!getShotAudioInfo(sb).isSilent" class="as-file-hint font-mono" title="Beri nama file ElevenLabs dengan nama ini agar otomatis cocok">
+                      <span v-if="audioMode !== 'native' && !getShotAudioInfo(sb).isSilent" class="as-file-hint font-mono" title="Beri nama file ElevenLabs dengan nama ini agar otomatis cocok">
                         File: {{ String(idx + 1).padStart(2, '0') }}.mp3
                       </span>
 
                       <!-- Status Badge -->
-                      <span v-if="sb.audio_url || sb.audioUrl" class="as-status-chip ready">✓ Siap Lip-Sync</span>
+                      <span v-if="audioMode === 'native' && getShotAudioInfo(sb).hasDialogue" class="as-status-chip ready">Suara saat render video</span>
+                      <span v-else-if="sb.audio_url || sb.audioUrl" class="as-status-chip ready">✓ Audio Siap</span>
                       <span v-else-if="getShotAudioInfo(sb).isSilent" class="as-status-chip silent">🔇 Visual / Hening</span>
                       <span v-else class="as-status-chip pending">Menunggu Audio</span>
                     </div>
 
                     <!-- JIKA ADA DIALOG -->
                     <div v-if="getShotAudioInfo(sb).hasDialogue" class="as-dialogue-block">
-                      <div class="dialogue-block-label">💬 Dialog Karakter (Perlu Suara ElevenLabs):</div>
+                      <div class="dialogue-block-label">💬 Dialog Karakter:</div>
                       <div class="as-dialogue-quote">
                         "{{ getShotAudioInfo(sb).dialogue }}"
                       </div>
@@ -1125,8 +1168,15 @@
                       <span>⬇️ Lepaskan file audio di sini untuk Shot #{{ idx + 1 }}</span>
                     </div>
 
+                    <div v-if="audioMode !== 'native' && getShotAudioInfo(sb).hasDialogue" class="as-audio-upload-action">
+                      <button class="btn btn-xs btn-primary" :disabled="audioBusy" @click="generateOneAudio(sb)">
+                        {{ generatingAudioId === sb.id ? t('audioIntegration.generating') : t(sb.audio_url || sb.audioUrl ? 'audioIntegration.regenerate' : 'audioIntegration.generate') }}
+                      </button>
+                      <a v-if="sb.audio_url || sb.audioUrl" class="btn btn-xs" :href="'/' + (sb.audio_url || sb.audioUrl)" :download="sb.audio_name || sb.audioName">{{ t('common.download') }}</a>
+                    </div>
+                    <p v-if="audioMode === 'native'" class="dim">{{ t('audioIntegration.native') }}</p>
                     <!-- Jika Audio Sudah Diunggah -->
-                    <div v-else-if="sb.audio_url || sb.audioUrl" class="as-audio-playback">
+                    <div v-if="sb.audio_url || sb.audioUrl" class="as-audio-playback">
                       <div class="as-audio-filename font-mono truncate">
                         🎵 {{ sb.audio_name || sb.audioName || 'audio-dialog.mp3' }}
                       </div>
@@ -1139,7 +1189,7 @@
                     </div>
 
                     <!-- Jika Belum Ada Audio -->
-                    <div v-else class="as-audio-upload-action">
+                    <div v-else-if="audioMode !== 'native'" class="as-audio-upload-action">
                       <label class="btn btn-xs cursor-pointer" :class="getShotAudioInfo(sb).isSilent ? 'btn-ghost' : 'btn-primary'">
                         <Upload :size="11" /> {{ getShotAudioInfo(sb).isSilent ? 'Opsional: Unggah Suara/Narasi' : 'Unggah / Drop Audio Dialog' }}
                         <input type="file" accept="audio/*" class="sr-only" @change="uploadShotAudio(sb, $event)" />
@@ -1157,8 +1207,9 @@
 
               <!-- Kolom Samping (Kanan): BGM 1 Episode & Profil Suara Karakter -->
               <aside class="ac-col ac-col-side">
+                <AudioVoiceSettings v-if="audioMode !== 'native'" :characters="chars" @saved="refresh" @configured="elevenLabsConfigured = $event" />
                 <!-- Panel 0: Voiceover Lengkap 1 Episode (ElevenLabs - Alternatif Praktis Cukup 1 File!) -->
-                <div class="ac-card ac-voice-full-card">
+                <div v-if="audioMode !== 'native'" class="ac-card ac-voice-full-card">
                   <div class="ac-card-head">
                     <div class="flex items-center gap-2">
                       <Mic :size="15" class="text-primary" />
@@ -1199,7 +1250,7 @@
                 </div>
 
                   <!-- Panel 1: Panduan Alur Kerja -->
-                <div class="ac-card ac-guide-card">
+                <div v-if="audioMode !== 'native'" class="ac-card ac-guide-card">
                   <div class="flex items-center gap-2 mb-2">
                     <Sparkles :size="14" class="text-warning" />
                     <strong class="text-sm">Panduan Alur Kerja</strong>
@@ -1208,22 +1259,22 @@
                     <li>
                       <span class="ac-guide-num">1</span>
                       <div>
-                        <strong>Lihat Dialog & Salin Prompt Final</strong>
-                        <div class="ac-guide-sub">Tiap shot ada tombol "Salin Prompt Final" → tempel langsung ke ElevenLabs / AI Chat</div>
+                        <strong>Ekstrak atau Impor Dialog</strong>
+                        <div class="ac-guide-sub">Gunakan naskah hasil AI Rewrite, lalu periksa dialog tiap shot.</div>
                       </div>
                     </li>
                     <li>
                       <span class="ac-guide-num">2</span>
                       <div>
-                        <strong>Import Voiceover</strong>
-                        <div class="ac-guide-sub">Unggah per shot <em>atau</em> 1 file voiceover utuh episode di bawah</div>
+                        <strong>Pilih Suara & Siapkan Audio</strong>
+                        <div class="ac-guide-sub">Simpan Voice ID per karakter, lalu generate dari aplikasi atau unggah hasil rekaman.</div>
                       </div>
                     </li>
                     <li>
                       <span class="ac-guide-num">3</span>
                       <div>
                         <strong>Lanjut ke Produksi Video</strong>
-                        <div class="ac-guide-sub">BGM & SFX akan dibuat otomatis saat proses render video</div>
+                        <div class="ac-guide-sub">Dengarkan audio, periksa durasi, lalu pilih model video yang mendukung referensi audio.</div>
                       </div>
                     </li>
                   </ol>
@@ -1417,7 +1468,19 @@
               <div class="export-section-head">
                 <span class="export-section-title">{{ t('episode.export.shotAssets') }}</span>
                 <span class="dim" style="font-size:11px">{{ t('episode.export.shotStat', { done: shotVidCount, total: sbs.length, selected: exportSelectedReadyIds.length }) }}</span>
-                <div class="ml-auto flex gap-1">
+                <div class="ml-auto flex flex-wrap items-center gap-2">
+                  <label class="flex items-center gap-1 text-xs" title="Utamakan video shot yang sudah di-mux dialog & SFX">
+                    <input v-model="mergeAudioOpts.use_mixed_audio" type="checkbox" />
+                    <span>Audio Shot</span>
+                  </label>
+                  <label class="flex items-center gap-1 text-xs" title="Campurkan BGM episode">
+                    <input v-model="mergeAudioOpts.include_bgm" type="checkbox" />
+                    <span>BGM</span>
+                  </label>
+                  <label class="flex items-center gap-1 text-xs" title="Turunkan volume BGM otomatis saat ada dialog">
+                    <input v-model="mergeAudioOpts.auto_ducking" type="checkbox" />
+                    <span>Auto-Ducking</span>
+                  </label>
                   <button class="btn btn-sm" :disabled="!exportReadyIds.length" @click="toggleSelectAllExport">
                     {{ exportSelectedReadyIds.length === exportReadyIds.length && exportReadyIds.length ? t('episode.export.clearSelection') : t('episode.export.selectAllReady') }}
                   </button>
@@ -1964,6 +2027,8 @@
         :drama-aspect-ratio="dramaAspectRatio"
         :drama-style-name="drama?.style_preset || drama?.style || 'Cinematic'"
         :video-model-name="effectiveVideoModelLabel"
+        :audio-mode="audioMode"
+        :content-language="locale"
         :storyboards="sbs"
         :characters-list="chars"
         :scenes-list="scenes"
@@ -2041,6 +2106,8 @@ import AudioProductionModal from '~/components/AudioProductionModal.vue'
 import EpisodeAnchorModal from '~/components/EpisodeAnchorModal.vue'
 import ExternalVideoImportModal from '~/components/ExternalVideoImportModal.vue'
 import AudioImportModal from '~/components/AudioImportModal.vue'
+import AudioVoiceSettings from '~/components/AudioVoiceSettings.vue'
+import { nativeAudioPrompt } from '../../../../shared/video-audio.mjs'
 
 definePageMeta({ layout: 'studio' })
 
@@ -2051,6 +2118,68 @@ const dramaId = Number(route.params.id)
 const episodeNumber = Number(route.params.episodeNumber)
 
 const drama = ref(null), episode = ref(null), chars = ref([]), scenes = ref([]), propItems = ref([]), sbs = ref([]), mergeData = ref(null)
+const audioMode = computed(() => episode.value?.audio_mode || episode.value?.audioMode || 'separate')
+const audioModeSaving = ref(false)
+const elevenLabsConfigured = ref(false)
+const audioBusy = ref(false)
+const generatingAudioId = ref(null)
+const stopAudioBatch = ref(false)
+const audioProgress = reactive({ done: 0, total: 0 })
+const dialogueShots = computed(() => sbs.value.filter(sb => (sb.dialogue || '').trim()))
+const missingDialogueShots = computed(() => dialogueShots.value.filter(sb => !sb.audio_url && !sb.audioUrl))
+async function saveAudioMode(mode) {
+  if (audioBusy.value || !episode.value?.id) return
+  audioModeSaving.value = true
+  try {
+    await episodeAPI.update(episode.value.id, { audio_mode: mode })
+    episode.value.audio_mode = mode
+    toast.success(t('audioIntegration.audioChanged'))
+  } catch (error) { toast.error(error.message) }
+  finally { audioModeSaving.value = false }
+}
+async function renderShotAudio(sb, replace = false) {
+  generatingAudioId.value = sb.id
+  const result = await storyboardAPI.generateAudio(sb.id, replace)
+  Object.assign(sb, result)
+  if (result.audio_duration > 15) toast(t('audioIntegration.longAudio'))
+  if (result.has_existing_video) toast(t('audioIntegration.oldVideo'))
+  audioProgress.done++
+}
+async function generateOneAudio(sb) {
+  if (audioBusy.value || audioMode.value === 'native') return
+  const replace = !!(sb.audio_url || sb.audioUrl)
+  if (replace && !window.confirm(t('audioIntegration.confirmReplace'))) return
+  audioBusy.value = true
+  audioProgress.done = 0; audioProgress.total = 1
+  try {
+    await renderShotAudio(sb, replace)
+    toast.success(t('audioIntegration.audioReady'))
+    await refresh()
+  } catch (error) { toast.error(error.message) }
+  finally { audioBusy.value = false; generatingAudioId.value = null }
+}
+async function generateMissingAudio() {
+  if (audioBusy.value || audioMode.value === 'native') return
+  const shots = [...missingDialogueShots.value]
+  if (!shots.length) return toast(t('audioIntegration.noMissing'))
+  audioBusy.value = true; stopAudioBatch.value = false
+  audioProgress.done = 0; audioProgress.total = shots.length
+  try {
+    if (!(await settingsAPI.elevenLabs()).configured) throw new Error(t('audioIntegration.needKey'))
+    // Validate the whole queue before the first paid request.
+    for (const sb of shots) {
+      try { await storyboardAPI.audioPlan(sb.id) }
+      catch (error) { throw new Error(`Shot #${sb.storyboard_number || sb.storyboardNumber}: ${error.message}`) }
+    }
+    if (!window.confirm(t('audioIntegration.confirmBatch', { n: shots.length }))) return
+    for (const sb of shots) {
+      if (stopAudioBatch.value) break
+      await renderShotAudio(sb)
+    }
+    toast.success(t('audioIntegration.batchResult', { done: audioProgress.done, total: shots.length }))
+  } catch (error) { toast.error(error.message) }
+  finally { audioBusy.value = false; generatingAudioId.value = null; await refresh() }
+}
 // 工作台面板位置记忆（按剧集隔离）：仅页面刷新(reload)时恢复到上次所在步骤；
 // 从列表/详情页点击进入时始终默认「剧本」面板
 const PANEL_STORE_KEY = `huobao:workbench:panel:${dramaId}:${episodeNumber}`
@@ -3106,7 +3235,7 @@ const prodTabDefs = computed(() => [
 const mainStageDefs = computed(() => ([
   { id: 'script', label: t('episode.stage.script'), desc: t('episode.stage.scriptDesc'), icon: FileText },
   { id: 'assets', label: t('episode.prod.assets'), desc: t('episode.stage.assetsDesc'), icon: FolderKanban },
-  { id: 'audio', label: 'Produksi Audio', desc: 'Voiceover, SFX & Lip-Sync', icon: Volume2 },
+  { id: 'audio', label: 'Produksi Audio', desc: 'Dialog, suara karakter & Lip-Sync', icon: Volume2 },
   { id: 'videos', label: t('episode.stage.videos'), desc: t('episode.stage.videosDesc'), icon: Clapperboard },
   { id: 'export', label: t('episode.stage.export'), desc: t('episode.stage.exportDesc'), icon: Download },
 ]))
@@ -4172,7 +4301,8 @@ async function genVid(sb, opts = {}) {
   const referenceImages = getShotReferenceImages(sb)
   const audioUrls = []
   const sbAudio = sb.audio_url || sb.audioUrl
-  if (sbAudio) {
+  const isComfyProvider = ['runpod', 'vastai'].includes(selectedVideoConfig.value?.provider || '')
+  if (sbAudio && audioMode.value !== 'native' && !isComfyProvider) {
     audioUrls.push(sbAudio)
   }
   // 参考素材完全来自分镜绑定的角色/场景/道具图片
@@ -4185,8 +4315,11 @@ async function genVid(sb, opts = {}) {
     generate_audio: true,
     model: bareModelName(videoModel.value) || undefined,
     config_id: ownerConfigId(videoModelOptions.value, videoModel.value),
+    first_frame_url: sb.first_frame_image || sb.firstFrameImage || undefined,
     reference_image_urls: referenceImages,
     reference_audio_urls: audioUrls.length ? audioUrls : undefined,
+    driven_audio_url: isComfyProvider && sbAudio && audioMode.value !== 'native' ? sbAudio : undefined,
+    workflow_preset: isComfyProvider && sbAudio && audioMode.value !== 'native' ? 'h3_audio_driven' : undefined,
   }
   if (!params.prompt && !referenceImages.length) {
     toast.error(t('episode.vid.needRefOrPrompt'))
@@ -4247,6 +4380,59 @@ async function pollVideoGeneration(generationId, storyboardId) {
   // 页面等待结束不代表上游失败；后续由任务列表轮询继续跟踪。
   await loadGenTasks()
 }
+const mergeAudioOpts = reactive({
+  use_mixed_audio: true,
+  include_bgm: true,
+  auto_ducking: true,
+  bgm_volume: 0.25,
+})
+const muxingShotId = ref(null)
+const lipsyncingShotId = ref(null)
+const blenderRenderingId = ref(null)
+
+async function muxShotAudioAction(sb) {
+  if (!sb || muxingShotId.value) return
+  muxingShotId.value = sb.id
+  try {
+    await storyboardAPI.muxAudio(sb.id, { auto_ducking: true })
+    await refresh()
+    toast.success('Audio dialog & SFX berhasil digabungkan ke video shot!')
+  } catch (e) { toastError(e) }
+  finally { muxingShotId.value = null }
+}
+
+async function lipsyncShotAction(sb) {
+  if (!sb || lipsyncingShotId.value) return
+  lipsyncingShotId.value = sb.id
+  try {
+    await storyboardAPI.lipsync(sb.id, { config_id: ownerConfigId(videoModelOptions.value, videoModel.value) })
+    await refresh()
+    toast.success('Tugas Lip-Sync ComfyUI dimulai!')
+  } catch (e) { toastError(e) }
+  finally { lipsyncingShotId.value = null }
+}
+
+async function renderBlenderBlockingAction(sb) {
+  if (!sb || blenderRenderingId.value) return
+  blenderRenderingId.value = sb.id
+  try {
+    await blenderAPI.blocking(sb.id, { set_as_first_frame: true, include_depth: true })
+    await refresh()
+    toast.success('Denah 3D Blender berhasil dirender dan dipasang ke First Frame!')
+  } catch (e) { toastError(e) }
+  finally { blenderRenderingId.value = null }
+}
+
+async function renderBlenderSequenceAction(sb) {
+  if (!sb || blenderRenderingId.value) return
+  blenderRenderingId.value = sb.id
+  try {
+    const res = await blenderAPI.sequence(sb.id, { duration_sec: Number(sb.duration || 4) })
+    toast.success(`Frame sequence Blender selesai (${res.frame_count} frame)!`)
+  } catch (e) { toastError(e) }
+  finally { blenderRenderingId.value = null }
+}
+
 async function doMerge(ids) {
   const storyboardIds = Array.isArray(ids) ? ids : undefined
   if (storyboardIds && !storyboardIds.length) {
@@ -4254,7 +4440,7 @@ async function doMerge(ids) {
     return
   }
   try {
-    await mergeAPI.merge(epId.value, storyboardIds)
+    await mergeAPI.merge(epId.value, storyboardIds, mergeAudioOpts)
     toast.success(t('episode.export.mergingToast'))
   } catch (e) {
     toastError(e, { fallback: 'episode.export.mergeFailed' })
@@ -4299,50 +4485,14 @@ const EPISODE_TOUR = [
 onMounted(() => setTimeout(() => autoTour('episode', EPISODE_TOUR, t), 900))
 
 // ===== MEJA KERJA PRODUKSI AUDIO MANDIRI =====
-const workbenchVoiceSpecs = computed(() => {
-  return chars.value.map(c => {
-    const isMale = (c.gender && /pria|male|cowok|laki/i.test(c.gender)) || /jiang|chen/i.test(c.name)
-    const isSunJiao = /sun|jiao/i.test(c.name)
-
-    let voiceArchetype = isSunJiao
-      ? 'Wanita dingin, tangguh, dominan, intonasi tegas dan berwibawa (Prajurit Pasca-Kiamat)'
-      : isMale
-        ? 'Pria muda (20-an), nada bicara terpelajar, tenang namun tegang dan waspada (Modern Survivor)'
-        : 'Suara alami, berkarakter sinematik dengan intonasi jelas'
-
-    let settings = isSunJiao
-      ? 'Voice: "Rachel" / "Freya" · Stability: 55% · Similarity: 85% · Style: 25%'
-      : isMale
-        ? 'Voice: "Adam" / "Callum" · Stability: 65% · Similarity: 80% · Style: 15%'
-        : 'Stability: 60% · Similarity: 80%'
-
-    const dialogues = []
-    sbs.value.forEach(sb => {
-      const text = sb.dialogue || sb.result || ''
-      if (text && text.toLowerCase().includes(c.name.toLowerCase())) {
-        dialogues.push(text)
-      }
-    })
-
-    if (!dialogues.length && isSunJiao) {
-      dialogues.push('Sun Jiao: "Nama?"')
-      dialogues.push('Sun Jiao: "Jawab dengan jujur, atau cambuk ini akan mengukir garis jelek di wajah tampanmu. Dari mana asalmu?"')
-      dialogues.push('Sun Jiao: "Cola? Kaleng aneh ini... kamu benar-benar punya cadangan makanan bersih?"')
-    } else if (!dialogues.length && isMale) {
-      dialogues.push('Jiang Chen: (menelan ludah tegang) "Jiang Chen... Namaku Jiang Chen."')
-      dialogues.push('Jiang Chen: "Jangan serang, di dalam ransel itu ada makanan dan minuman yang masih baru! Coba kamu periksa sendiri."')
-      dialogues.push('Jiang Chen: (dalam hati menatap kota) "Dunia ini memang neraka... tapi bagi orang yang bisa bolak-balik membawa pasokan, ini adalah tambang emas tak ternilai!"')
-    }
-
-    return {
-      name: c.name,
-      role: c.role || 'Karakter',
-      voiceArchetype,
-      settings,
-      dialogueText: dialogues.join('\n\n'),
-    }
-  })
-})
+const workbenchVoiceSpecs = computed(() => chars.value.map(c => ({
+  name: c.name,
+  role: c.role || 'Karakter',
+  voiceArchetype: c.voice_direction || c.voiceDirection || t('audioIntegration.directionHelp'),
+  settings: c.voice_id || c.voiceId ? `ElevenLabs Voice ID: ${c.voice_id || c.voiceId}` : t('audioIntegration.customVoice'),
+  dialogueText: sbs.value.flatMap(sb => (sb.dialogue || '').split('\n'))
+    .filter(line => line.split(/[:：]/)[0].replace(/^@/, '').trim().toLowerCase() === c.name.trim().toLowerCase()).join('\n'),
+})))
 
 const workbenchSfxList = [
   {
@@ -4449,7 +4599,7 @@ const activeBgmList = computed(() => {
   })
 })
 
-const totalDialogReady = computed(() => sbs.value.filter(s => s.audio_url || s.audioUrl).length)
+const totalDialogReady = computed(() => dialogueShots.value.filter(s => s.audio_url || s.audioUrl).length)
 const totalSfxReady = computed(() => dynamicSfxList.value.filter(s => s.sfxUrl).length)
 const totalBgmReady = computed(() => activeBgmList.value.filter(b => b.audioUrl).length)
 
@@ -5118,6 +5268,11 @@ function dataURLtoFile(dataurl, filename) {
 </script>
 
 <style scoped>
+.audio-mode-card { padding:16px; margin-bottom:16px; }
+.audio-mode-card p { font-size:12px; line-height:1.6; margin:8px 0; }
+.audio-mode-card summary { cursor:pointer; margin:12px 0; }
+.audio-native-preview { white-space:pre-wrap; overflow-wrap:anywhere; font-size:11px; line-height:1.6; max-height:280px; overflow:auto; color:var(--text-1); }
+
 /* ===== STUDIO MEJA KERJA PRODUKSI AUDIO MANDIRI ===== */
 .audio-workbench {
   display: flex;

@@ -1,0 +1,177 @@
+import { randomUUID } from 'node:crypto'
+import { eq } from 'drizzle-orm'
+import { db, schema } from '../db/index.js'
+
+const LEGACY_KEY = 'elevenlabs_api_key'
+const KEYS_SETTING = 'elevenlabs_api_keys'
+export const MAX_ELEVENLABS_KEYS = 20
+
+interface SavedKey {
+  id: string
+  value: string
+}
+
+function readKeys(store: Pick<typeof db, 'select'>): SavedKey[] {
+  const read = (key: string) => store.select({ value: schema.appSettings.value }).from(schema.appSettings)
+    .where(eq(schema.appSettings.key, key)).get()?.value
+  const saved = read(KEYS_SETTING)
+  if (saved !== undefined) {
+    try { return JSON.parse(saved) as SavedKey[] }
+    catch { throw new Error('Daftar API key ElevenLabs tidak dapat dibaca.') }
+  }
+  const legacy = read(LEGACY_KEY)?.trim()
+  return legacy ? [{ id: 'legacy', value: legacy }] : []
+}
+
+function updateKeys(update: (keys: SavedKey[]) => SavedKey[]) {
+  db.transaction(tx => {
+    const keys = update(readKeys(tx))
+    const value = JSON.stringify(keys)
+    const updatedAt = new Date().toISOString()
+    tx.insert(schema.appSettings).values({ key: KEYS_SETTING, value, updatedAt })
+      .onConflictDoUpdate({ target: schema.appSettings.key, set: { value, updatedAt } }).run()
+    tx.delete(schema.appSettings).where(eq(schema.appSettings.key, LEGACY_KEY)).run()
+  }, { behavior: 'immediate' })
+}
+
+export function getElevenLabsSettings() {
+  const keys = readKeys(db).map(({ id, value }) => ({ id, last_four: value.length > 4 ? value.slice(-4) : '' }))
+  return { configured: keys.length > 0, model: 'eleven_v3', keys }
+}
+
+export function addElevenLabsApiKeys(values: string[]): boolean {
+  let fits = true
+  updateKeys(keys => {
+    const existing = new Set(keys.map(key => key.value))
+    const added = [...new Set(values)].filter(value => !existing.has(value))
+    fits = keys.length + added.length <= MAX_ELEVENLABS_KEYS
+    return fits ? [...keys, ...added.map(value => ({ id: randomUUID(), value }))] : keys
+  })
+  return fits
+}
+
+export function setElevenLabsPrimaryKey(value: string) {
+  updateKeys(([primary, ...backups]) => {
+    if (!value) return backups
+    const key = [primary, ...backups].find(key => key?.value === value) || { id: randomUUID(), value }
+    return [key, ...backups.filter(backup => backup.id !== key.id)]
+  })
+}
+
+export function removeElevenLabsApiKey(id: string) {
+  updateKeys(keys => keys.filter(key => key.id !== id))
+}
+
+class ElevenLabsCreditError extends Error {}
+
+async function providerError(response: Response): Promise<Error> {
+  const body = await response.json().catch(() => null) as {
+    detail?: { code?: unknown; status?: unknown; message?: unknown }
+  } | null
+  const detail = body?.detail
+  const codes = [detail?.code, detail?.status]
+  const error = (reason: string) => new Error(`ElevenLabs (${response.status}). ${reason}`)
+  // Older responses can report only the generic status and the Voice Library restriction in the message.
+  if (codes.includes('free_users_not_allowed') ||
+      (response.status === 402 && (codes.includes('paid_plan_required') ||
+        (typeof detail?.message === 'string' && /^Free users cannot use library voices via the API\b/i.test(detail.message))))) {
+    return error('Paket ElevenLabs membatasi akses API untuk suara ini. Masukkan Voice ID yang dapat dipakai lewat API pada pengaturan suara karakter, atau unggah audio yang dibuat di situs ElevenLabs.')
+  }
+  if (codes.includes('subscription_required') || codes.includes('feature_not_available') || codes.includes('model_access_denied')) {
+    return error('Paket ElevenLabs untuk API key ini membatasi akses ke fitur atau model yang diminta. Periksa paket di workspace ElevenLabs.')
+  }
+  if (response.status >= 400 && response.status < 500 &&
+      (codes.includes('quota_exceeded') || codes.includes('insufficient_credits'))) {
+    return new ElevenLabsCreditError(`ElevenLabs (${response.status}). Kredit untuk permintaan ini tidak mencukupi. Periksa sisa kredit workspace dan batas kredit API key di Developers → API Keys.`)
+  }
+  if (response.status === 402) {
+    return error('ElevenLabs menolak permintaan karena pembatasan paket atau kredit. Periksa akses API untuk suara karakter, sisa kredit workspace, dan batas kredit API key.')
+  }
+  if (response.status === 429) return error('Batas permintaan tercapai. Tunggu sebentar sebelum mencoba lagi.')
+  if (response.status === 401 || response.status === 403) return error('Periksa API key dan izin akses suara / Text to Speech.')
+  return error('Periksa konfigurasi suara dan coba lagi.')
+}
+
+async function request(endpoint: string, apiKey: string, payload?: object) {
+  let response: Response
+  try {
+    response = await fetch(`https://api.elevenlabs.io${endpoint}`, {
+      method: payload ? 'POST' : 'GET',
+      headers: { 'xi-api-key': apiKey, ...(payload ? { 'Content-Type': 'application/json' } : {}) },
+      body: payload ? JSON.stringify(payload) : undefined,
+      signal: AbortSignal.timeout(120_000),
+    })
+  } catch {
+    throw new Error('Tidak dapat menghubungi ElevenLabs atau waktu tunggu habis. Periksa koneksi sebelum mencoba lagi.')
+  }
+  if (!response.ok) {
+    // Do not return provider bodies: they may contain request data or credentials.
+    throw await providerError(response)
+  }
+  return response
+}
+
+export async function withElevenLabsKeys<T>(operation: (apiKey: string) => Promise<T>): Promise<T> {
+  const keys = readKeys(db)
+  if (!keys.length) throw new Error('Simpan API key ElevenLabs pada pengaturan suara terlebih dahulu.')
+  for (const key of keys) {
+    try { return await operation(key.value) }
+    catch (error) {
+      // Retry only when ElevenLabs explicitly rejected the request for insufficient credit.
+      if (!(error instanceof ElevenLabsCreditError) || keys.length === 1) throw error
+    }
+  }
+  throw new Error('Kredit pada semua API key ElevenLabs tersimpan tidak mencukupi. Periksa saldo workspace dan batas kredit tiap API key.')
+}
+
+export interface ElevenLabsVoice {
+  voice_id: string
+  name: string
+  preview_url: string | null
+  labels: { gender?: string; age?: string; language?: string }
+}
+
+export async function listElevenLabsVoices(apiKey: string) {
+  const voices: ElevenLabsVoice[] = []
+  let next: string | undefined
+  for (let page = 0; page < 20; page++) {
+    const query = new URLSearchParams({ page_size: '100', ...(next ? { next_page_token: next } : {}) })
+    const response = await request(`/v2/voices?${query}`, apiKey)
+    const data = await response.json() as any
+    for (const voice of data.voices || []) {
+      if (typeof voice.voice_id !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(voice.voice_id) || typeof voice.name !== 'string') continue
+      const labels: ElevenLabsVoice['labels'] = {}
+      for (const key of ['gender', 'age', 'language'] as const) {
+        if (typeof voice.labels?.[key] === 'string') labels[key] = voice.labels[key].toLowerCase()
+      }
+      if (!voices.some(item => item.voice_id === voice.voice_id)) {
+        voices.push({ voice_id: voice.voice_id, name: voice.name, preview_url: /^https:\/\//.test(voice.preview_url || '') ? voice.preview_url : null, labels })
+      }
+    }
+    if (!data.has_more || !data.next_page_token) return voices
+    next = data.next_page_token
+  }
+  throw new Error('Daftar suara terlalu besar. Kurangi jumlah suara dalam akun ElevenLabs lalu coba lagi.')
+}
+
+export async function callTextToDialogue(payload: object, apiKey: string): Promise<Buffer> {
+  const response = await request('/v1/text-to-dialogue?output_format=mp3_44100_128', apiKey, payload)
+  if (!response.headers.get('content-type')?.startsWith('audio/')) {
+    await response.body?.cancel()
+    throw new Error('ElevenLabs tidak mengembalikan berkas audio yang valid.')
+  }
+  const reader = response.body!.getReader()
+  const chunks: Uint8Array[] = []
+  let size = 0
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      size += value.length
+      if (size > 20 * 1024 * 1024) throw new Error('Hasil audio melebihi batas 20MB.')
+      chunks.push(value)
+    }
+  } finally { await reader.cancel() }
+  if (!size) throw new Error('ElevenLabs mengembalikan audio kosong.')
+  return Buffer.concat(chunks)
+}

@@ -17,7 +17,7 @@ async function req<T = any>(method: string, path: string, body?: any): Promise<T
   if (body) opts.body = JSON.stringify(body)
 
   const start = performance.now()
-  console.log(`%c[API] %c${method} %c${path}`, 'color:#888', 'color:#4fc3f7;font-weight:bold', 'color:#ccc', body || '')
+  console.log(`%c[API] %c${method} %c${path}`, 'color:#888', 'color:#4fc3f7;font-weight:bold', 'color:#ccc', path === '/settings/elevenlabs' ? '[redacted]' : body || '')
 
   try {
     const resp = await fetch(`${BASE}${path}`, opts)
@@ -75,12 +75,26 @@ export const episodeAPI = {
 }
 
 export const storyboardAPI = {
+  audioPlan: (id: number) => api.get(`/storyboards/${id}/audio-plan`),
+  generateAudio: (id: number, replace = false) => api.post(`/storyboards/${id}/generate-audio`, { replace }),
+  muxAudio: (id: number, opts?: { keep_video_audio?: boolean; dialogue_volume?: number; sfx_volume?: number; auto_ducking?: boolean }) =>
+    api.post<{ composed_video_url: string; duration: number; has_dialogue: boolean; has_sfx: boolean }>(`/storyboards/${id}/mux-audio`, opts || {}),
+  lipsync: (id: number, opts?: { config_id?: number }) =>
+    api.post<{ task_id: number; status: string }>(`/storyboards/${id}/lipsync`, opts || {}),
   create: (data: any) => api.post('/storyboards', data),
   update: (id: number, data: any) => api.put(`/storyboards/${id}`, data),
   del: (id: number) => api.del(`/storyboards/${id}`),
 }
 
+export const blenderAPI = {
+  blocking: (storyboardId: number, opts?: { pose?: string; distance_m?: number; yaw_deg?: number; lens_mm?: number; camera_angle?: string; include_depth?: boolean; set_as_first_frame?: boolean }) =>
+    api.post<{ blender_blocking_url: string; blender_params: any; first_frame_image?: string }>(`/blender/storyboards/${storyboardId}/blocking`, opts || {}),
+  sequence: (storyboardId: number, opts?: { pose?: string; distance_m?: number; lens_mm?: number; duration_sec?: number; cam_dolly_y?: number }) =>
+    api.post<{ sequence_dir: string; frame_count: number; resumed_from_frame: number; first_frame: string | null; last_frame: string | null }>(`/blender/storyboards/${storyboardId}/sequence`, opts || {}),
+}
+
 export const characterAPI = {
+  setElevenLabsVoice: (id: number, voice_id: string, voice_direction?: string) => api.put(`/characters/${id}/elevenlabs-voice`, { voice_id, voice_direction }),
   uploadVoice: (id: number, file: File) => uploadReq<CharacterVoice>(`/characters/${id}/voice`, file),
   removeVoice: (id: number) => api.del<CharacterVoice>(`/characters/${id}/voice`),
   create: (data: any) => api.post('/characters', data),
@@ -149,7 +163,11 @@ export const uploadAPI = {
   audio: (f: File) => uploadReq<{ url: string; path: string }>('/upload/audio', f),
 }
 export const mergeAPI = {
-  merge: (epId: number, storyboardIds?: number[]) => api.post(`/merge/episodes/${epId}/merge`, storyboardIds?.length ? { storyboard_ids: storyboardIds } : {}),
+  merge: (epId: number, storyboardIds?: number[], audioOptions?: { use_mixed_audio?: boolean; include_bgm?: boolean; bgm_volume?: number; auto_ducking?: boolean; keep_video_audio?: boolean; prefer_episode_voice?: boolean }) =>
+    api.post(`/merge/episodes/${epId}/merge`, {
+      ...(storyboardIds?.length ? { storyboard_ids: storyboardIds } : {}),
+      ...(audioOptions || {}),
+    }),
   status: (epId: number) => api.get(`/merge/episodes/${epId}/merge`),
   list: (epId: number) => api.get<any[]>(`/merge/episodes/${epId}/merges`),
 }
@@ -190,12 +208,24 @@ export const storageAPI = {
   info: () => api.get('/storage'),
 }
 
+interface ElevenLabsSettings {
+  configured: boolean
+  model: string
+  keys: { id: string; last_four: string }[]
+}
+
 export const settingsAPI = {
+  elevenLabs: () => api.get<ElevenLabsSettings>('/settings/elevenlabs'),
+  addElevenLabsKeys: (api_keys: string[]) => api.post<ElevenLabsSettings>('/settings/elevenlabs', { api_keys }),
+  removeElevenLabsKey: (id: string) => api.del<ElevenLabsSettings>(`/settings/elevenlabs/keys/${encodeURIComponent(id)}`),
+  elevenLabsVoices: () => api.get<{ voices: { voice_id: string; name: string; preview_url: string | null }[] }>('/settings/elevenlabs/voices'),
   contentLanguage: () => api.get<{ language: string }>('/settings/content-language'),
   setContentLanguage: (language: string) => api.put('/settings/content-language', { language }),
   bannedWords: () => api.get<{ words: { word: string; replace: string }[] }>('/settings/banned-words'),
   setBannedWords: (words: { word: string; replace?: string }[]) => api.put('/settings/banned-words', { words }),
   networkCheck: () => api.get<{ ok: boolean; latencyMs: number; quality: string; warnings: string[] }>('/settings/network-check'),
+  blender: () => api.get<{ available: boolean; version: string | null; bin_path: string | null }>('/settings/blender'),
+  setBlenderBin: (bin_path: string) => api.put<{ available: boolean; version: string | null; bin_path: string | null }>('/settings/blender', { bin_path }),
   // ── Vast.ai Dashboard API ──────────────────────────────────────────────────
   // POST /vastai/check — Verifikasi API key & saldo akun
   checkVastAi: (apiKey: string) => api.post<{ ok: boolean; email?: string; credit?: number; error?: string }>('/settings/vastai/check', { api_key: apiKey }),

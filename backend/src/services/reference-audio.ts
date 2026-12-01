@@ -6,6 +6,7 @@ import { ffmpeg, checkFfmpegSuite } from '../utils/ffmpeg.js'
 
 const MAX_BYTES = 15 * 1024 * 1024
 const INLINE_PROVIDERS = new Set(['volcengine', 'minimax'])
+const LONG_AUDIO_PROVIDERS = new Set(['runpod', 'vastai'])
 
 function localAudioPath(url: string): string | null {
   if (!/^\/?static\//.test(url)) return null
@@ -25,6 +26,7 @@ function publicAudioUrl(url: string): string {
 /** Validate before creating a paid task. M4A/AAC samples are converted without trimming the voice. */
 export async function prepareReferenceAudio(refs: string[] | undefined, provider: string): Promise<string[]> {
   const urls = [...new Set((refs || []).map(url => url.trim()).filter(Boolean))]
+  if (LONG_AUDIO_PROVIDERS.has(provider)) return urls
   const minSeconds = provider === 'aliyun' ? 1 : 2
   let durationSum = 0
   const prepared: string[] = []

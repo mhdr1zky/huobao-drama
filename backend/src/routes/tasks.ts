@@ -7,6 +7,7 @@ import { safeTaskError } from '../services/video-download.js'
 import { getActiveConfig, getConfigById } from '../services/ai.js'
 import { getDramaStylePrompt } from '../services/style-preset.js'
 import { resolveStoryboardVoiceReferences } from '../services/character-voice-references.js'
+import { nativeVisualPrompt } from '../../../shared/video-audio.mjs'
 import { logTaskError, logTaskPayload, logTaskStart, logTaskSuccess } from '../utils/task-logger.js'
 
 const app = new Hono()
@@ -70,6 +71,10 @@ function normalizeVideoRequest(body: any) {
     seed: body.seed ?? parameters.seed,
     prompt_extend: body.prompt_extend ?? parameters.prompt_extend,
     watermark: body.watermark ?? parameters.watermark,
+    driven_audio_url: body.driven_audio_url,
+    audio_driven_mode: body.audio_driven_mode,
+    workflow_preset: body.workflow_preset,
+    blender_sequence_dir: body.blender_sequence_dir,
     official_media: media,
   }
 }
@@ -150,6 +155,7 @@ app.post('/', async (c) => {
     let configId: number | undefined = body.config_id
     let episodeResolution: string | undefined
     let storyboardDramaId: number | undefined
+    let nativeAudio = false
     if (body.storyboard_id) {
       const [sb] = await db.select().from(schema.storyboards).where(eq(schema.storyboards.id, Number(body.storyboard_id)))
       if (sb) {
@@ -157,20 +163,30 @@ app.post('/', async (c) => {
         const locked = type === 'image' ? ep?.imageConfigId : ep?.videoConfigId
         if (locked != null && configId == null) configId = locked
         if (type === 'video' && ep?.resolution) episodeResolution = ep.resolution
+        nativeAudio = type === 'video' && ep?.audioMode === 'native'
         storyboardDramaId = ep?.dramaId ?? undefined
       }
     }
 
     if (type === 'video' && videoBody) {
+      if (nativeAudio) {
+        const cast = db.select({ name: schema.characters.name }).from(schema.characters)
+          .where(eq(schema.characters.dramaId, storyboardDramaId!)).all()
+        videoBody.prompt = nativeVisualPrompt(String(videoBody.prompt || ''), cast)
+        videoBody.reference_audio_urls = []
+        videoBody.generate_audio = true
+      }
       const effectiveConfig = configId
         ? (await getConfigById(configId)) ?? await getActiveConfig('video')
         : await getActiveConfig('video')
       const validationError = validateVideoRequest(videoBody, effectiveConfig?.provider)
       if (validationError) return badRequest(c, validationError)
-      const voices = await resolveStoryboardVoiceReferences(String(videoBody.prompt || ''), Number(body.storyboard_id) || undefined, videoBody.reference_audio_urls)
-      videoBody.prompt = voices.prompt
-      videoBody.reference_audio_urls = voices.audioUrls
-      if (voices.hasVoiceReferences && videoBody.generate_audio === false) return badRequest(c, '引用角色音色时需要开启视频声音')
+      if (!nativeAudio) {
+        const voices = await resolveStoryboardVoiceReferences(String(videoBody.prompt || ''), Number(body.storyboard_id) || undefined, videoBody.reference_audio_urls)
+        videoBody.prompt = voices.prompt
+        videoBody.reference_audio_urls = voices.audioUrls
+        if (voices.hasVoiceReferences && videoBody.generate_audio === false) return badRequest(c, '引用角色音色时需要开启视频声音')
+      }
       const referenceError = validateVideoRequest(videoBody, effectiveConfig?.provider)
       if (referenceError) return badRequest(c, referenceError)
     }
@@ -227,6 +243,10 @@ app.post('/', async (c) => {
         seed: videoBody!.seed,
         promptExtend: videoBody!.prompt_extend,
         watermark: videoBody!.watermark,
+        drivenAudioUrl: videoBody!.driven_audio_url,
+        audioDrivenMode: videoBody!.audio_driven_mode,
+        workflowPreset: videoBody!.workflow_preset,
+        blenderSequenceDir: videoBody!.blender_sequence_dir,
         configId,
       })
 

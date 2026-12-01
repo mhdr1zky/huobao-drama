@@ -95,6 +95,32 @@
               </div>
             </div>
           </section>
+
+          <!-- Blender Headless CLI -->
+          <section class="card svc-group">
+            <div class="svc-group-head">
+              <div class="svc-group-heading">
+                <span class="svc-group-title">Blender Headless (Denah 3D & Frame Checkpoint)</span>
+                <div class="svc-group-sub">Opsional — dipakai untuk merender blocking 3D dan sequence frame deterministik.</div>
+              </div>
+              <button class="btn btn-sm btn-ghost" :disabled="blenderChecking" @click="checkBlender">
+                <Loader2 v-if="blenderChecking" :size="12" class="animate-spin" />
+                <span v-else>Periksa Ulang</span>
+              </button>
+            </div>
+            <div class="config-row">
+              <div class="config-main">
+                <div class="config-line">
+                  <span class="config-name">Status: {{ blenderInfo?.available ? `Terpasang (${blenderInfo.version})` : 'Belum Terdeteksi' }}</span>
+                </div>
+                <div class="config-sub mono">{{ blenderInfo?.bin_path || 'Instal Blender 4.x/5.x atau masukkan path blender.exe di bawah' }}</div>
+              </div>
+            </div>
+            <div class="model-add-row" style="margin-top:8px">
+              <input v-model="blenderBinInput" class="input mono" placeholder="C:\Program Files\Blender Foundation\Blender 4.2\blender.exe" />
+              <button type="button" class="btn btn-sm btn-primary" :disabled="blenderChecking" @click="saveBlenderBin">Simpan Path</button>
+            </div>
+          </section>
         </div>
 
         <!-- ===== AI 服务配置 ===== -->
@@ -103,6 +129,7 @@
             <h2 class="settings-title">{{ t('settings.ai.title') }}</h2>
             <p class="settings-desc">{{ t('settings.ai.desc') }}</p>
           </div>
+          <AudioVoiceSettings />
           <section class="card quick-card">
             <div class="quick-card-head">
               <div class="setup-title">{{ t('settings.ai.quickTitle') }}</div>
@@ -310,6 +337,32 @@
                 <div class="tip-title">💡 {{ t('settings.efficiency.tipTitle') }}</div>
                 <div class="tip-body">{{ t('settings.efficiency.tipBody') }}</div>
               </div>
+            </div>
+          </section>
+
+          <!-- Blender Headless CLI -->
+          <section class="card svc-group">
+            <div class="svc-group-head">
+              <div class="svc-group-heading">
+                <span class="svc-group-title">Blender Headless (Denah 3D & Frame Checkpoint)</span>
+                <div class="svc-group-sub">Opsional — dipakai untuk merender blocking 3D dan sequence frame deterministik.</div>
+              </div>
+              <button class="btn btn-sm btn-ghost" :disabled="blenderChecking" @click="checkBlender">
+                <Loader2 v-if="blenderChecking" :size="12" class="animate-spin" />
+                <span v-else>Periksa Ulang</span>
+              </button>
+            </div>
+            <div class="config-row">
+              <div class="config-main">
+                <div class="config-line">
+                  <span class="config-name">Status: {{ blenderInfo?.available ? `Terpasang (${blenderInfo.version})` : 'Belum Terdeteksi' }}</span>
+                </div>
+                <div class="config-sub mono">{{ blenderInfo?.bin_path || 'Instal Blender 4.x/5.x atau masukkan path blender.exe di bawah' }}</div>
+              </div>
+            </div>
+            <div class="model-add-row" style="margin-top:8px">
+              <input v-model="blenderBinInput" class="input mono" placeholder="C:\Program Files\Blender Foundation\Blender 4.2\blender.exe" />
+              <button type="button" class="btn btn-sm btn-primary" :disabled="blenderChecking" @click="saveBlenderBin">Simpan Path</button>
             </div>
           </section>
         </div>
@@ -832,6 +885,7 @@
 <script setup>
 import { Plus, Pencil, Trash2, FileText, ChevronDown, ChevronRight, Check, Loader2, Bot, Cpu, Sparkles, Palette, ExternalLink, Star, HardDrive, Database, RefreshCw, Download, Languages, SunMoon, X } from 'lucide-vue-next'
 import BaseSelect from '~/components/BaseSelect.vue'
+import AudioVoiceSettings from '~/components/AudioVoiceSettings.vue'
 import { toast } from 'vue-sonner'
 import { toastError } from '~/composables/useToast'
 import { localizedStyleName, localizedStyleDesc } from '~/utils/style-presets'
@@ -971,6 +1025,29 @@ const netChecking = ref(false)
 const netResult = ref(null)
 const vastInfo = ref(null)
 const runpodInfo = ref(null)
+const blenderChecking = ref(false)
+const blenderInfo = ref(null)
+const blenderBinInput = ref('')
+
+async function checkBlender() {
+  blenderChecking.value = true
+  try {
+    blenderInfo.value = await settingsAPI.blender()
+    if (blenderInfo.value?.bin_path && !blenderBinInput.value) {
+      blenderBinInput.value = blenderInfo.value.bin_path
+    }
+  } catch (e) { toastError(e) }
+  finally { blenderChecking.value = false }
+}
+
+async function saveBlenderBin() {
+  blenderChecking.value = true
+  try {
+    blenderInfo.value = await settingsAPI.setBlenderBin(blenderBinInput.value.trim())
+    toast.success('Konfigurasi Blender disimpan')
+  } catch (e) { toastError(e) }
+  finally { blenderChecking.value = false }
+}
 
 async function runNetworkCheck() {
   if (netChecking.value) return
@@ -1277,6 +1354,7 @@ async function setContentLanguage(lang) {
 }
 onMounted(loadContentLanguage)
 onMounted(loadBannedWords)
+onMounted(checkBlender)
 
 // agent type 用下划线（script_rewriter），skill 目录按 Mastra 规范用连字符（script-rewriter）
 const skillDirOf = (type) => type.replace(/_/g, '-')

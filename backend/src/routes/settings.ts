@@ -3,12 +3,75 @@
  */
 import { Hono } from 'hono'
 import { getContentLanguage, setContentLanguage, getToursSeen, setToursSeen, getBannedWords, setBannedWords, CONTENT_LANGUAGES, type ContentLanguage } from '../services/app-settings.js'
+import { addElevenLabsApiKeys, getElevenLabsSettings, listElevenLabsVoices, MAX_ELEVENLABS_KEYS, removeElevenLabsApiKey, setElevenLabsPrimaryKey, withElevenLabsKeys } from '../services/elevenlabs.js'
 import { checkLocalNetwork } from '../utils/network-check.js'
 import { checkVastAccount, searchBestGPUOffers, listInstances, rentInstance, destroyInstance } from '../services/vastai.js'
 import { checkRunPodAccount, listRunPodPods, listRunPodGpuTypes, stopRunPod, terminateRunPod } from '../services/runpod.js'
-import { success, badRequest } from '../utils/response.js'
+import { checkBlenderSuite, setCustomBlenderBin } from '../utils/blender.js'
+import { success, badRequest, serverError } from '../utils/response.js'
 
 const app = new Hono()
+
+const validElevenLabsKey = (key: unknown): key is string =>
+  typeof key === 'string' && key.length <= 512 && !/[\r\n]/.test(key)
+
+app.get('/elevenlabs', c => success(c, getElevenLabsSettings()))
+
+app.get('/blender', async c => {
+  const suite = await checkBlenderSuite(true)
+  return success(c, { available: suite.available, version: suite.version, bin_path: suite.binPath })
+})
+
+app.put('/blender', async c => {
+  const body = await c.req.json().catch(() => null)
+  const binPath = typeof body?.bin_path === 'string' ? body.bin_path.trim() : ''
+  setCustomBlenderBin(binPath || null)
+  const suite = await checkBlenderSuite(true)
+  if (binPath && !suite.available) {
+    return badRequest(c, 'Path Blender tidak valid atau tidak dapat dijalankan.')
+  }
+  return success(c, { available: suite.available, version: suite.version, bin_path: suite.binPath })
+})
+app.put('/elevenlabs', async c => {
+  const body = await c.req.json().catch(() => null)
+  if (!validElevenLabsKey(body?.api_key)) {
+    return badRequest(c, 'API key tidak valid.')
+  }
+  try {
+    setElevenLabsPrimaryKey(body.api_key.trim())
+    return success(c, getElevenLabsSettings())
+  } catch {
+    return serverError(c, 'API key ElevenLabs tidak dapat disimpan.')
+  }
+})
+app.post('/elevenlabs', async c => {
+  const body = await c.req.json().catch(() => null)
+  const keys: unknown = body?.api_keys
+  if (!Array.isArray(keys) || !keys.length || keys.length > MAX_ELEVENLABS_KEYS ||
+      !keys.every(key => validElevenLabsKey(key) && key.trim())) {
+    return badRequest(c, `Masukkan 1–${MAX_ELEVENLABS_KEYS} API key ElevenLabs yang valid.`)
+  }
+  try {
+    if (!addElevenLabsApiKeys(keys.map(key => key.trim()))) {
+      return badRequest(c, `Maksimal ${MAX_ELEVENLABS_KEYS} API key ElevenLabs dapat disimpan.`)
+    }
+    return success(c, getElevenLabsSettings())
+  } catch {
+    return serverError(c, 'API key ElevenLabs tidak dapat disimpan.')
+  }
+})
+app.delete('/elevenlabs/keys/:id', c => {
+  try {
+    removeElevenLabsApiKey(c.req.param('id'))
+    return success(c, getElevenLabsSettings())
+  } catch {
+    return serverError(c, 'API key ElevenLabs tidak dapat dihapus.')
+  }
+})
+app.get('/elevenlabs/voices', async c => {
+  try { return success(c, { voices: await withElevenLabsKeys(listElevenLabsVoices) }) }
+  catch (error) { return badRequest(c, (error as Error).message) }
+})
 
 // GET /network-check — Diagnostik koneksi internet PC lokal
 app.get('/network-check', async (c) => {

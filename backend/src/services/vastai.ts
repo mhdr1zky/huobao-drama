@@ -339,8 +339,8 @@ export async function getOrProvisionComfyUIPod(apiKey: string, maxBudgetPerHour 
 
 function buildInstanceEndpoint(inst: VastInstance): string {
   const host = inst.public_ipaddr ?? inst.ssh_host ?? '127.0.0.1'
-  // direct_port_start adalah port pertama yang di-forward secara langsung (tanpa NAT)
-  const port = inst.direct_port_start ?? 8188
+  const mapped8188 = inst.ports?.['8188/tcp']?.[0]?.HostPort
+  const port = mapped8188 ?? inst.direct_port_start ?? 8188
   return `http://${host}:${port}`
 }
 

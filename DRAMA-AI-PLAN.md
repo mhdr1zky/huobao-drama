@@ -1,3 +1,30 @@
+# Status implementasi — 29 November 2026
+
+Integrasi kini tersedia pada alur **Naskah → Aset → Audio → Video** dengan dua pilihan per episode:
+
+- **Hemat: suara bersama video**: pilih gaya suara karakter (alami, hangat, berat, cerah, tenang, tegas) atau tulis arahan sendiri. Dialog, arahan suara, SFX, dan musik ikut dikirim pada permintaan video. Tidak memanggil ElevenLabs. Panggilan API di aplikasi dibatasi ke model bersuara yang sudah didukung adapter: Seedance 2.0, MiniMax H3, dan Wan 3.0. RunPod/ComfyUI tetap memakai mode terpisah; untuk generator eksternal gunakan PDF.
+- **Audio terpisah / ElevenLabs**: simpan API key, lalu generate per shot atau antrekan shot yang belum memiliki audio. Voice ID dipilih otomatis dari suara akun saat menyiapkan audio dan disimpan per karakter agar konsisten antar-shot. Pemilihan mempertimbangkan label gender, bahasa, dan usia bila deskripsi karakter dan metadata suara tersedia. Pemetaan yang sudah tersimpan tetap digunakan. Unggah manual tetap tersedia. Shot hening dilewati; audio lama tidak diganti tanpa tindakan Buat Ulang. Penghentian antrekan berlaku setelah shot aktif selesai.
+
+**PDF Produksi Video, HTML cetak, dan salinan teks AI** menyertakan mode audio dan daftar arahan suara karakter. Dalam mode hemat, prompt setiap shot berisi instruksi audio yang sama dengan permintaan API. Jangkar episode terakhir tetap disertakan.
+
+Model ElevenLabs yang digunakan adalah **`eleven_v3`** melalui `POST /v1/text-to-dialogue`, sesuai [dokumentasi resmi](https://elevenlabs.io/docs/api-reference/text-to-dialogue/convert). Batas 2.000 karakter dan 10 suara per shot diperiksa sebelum generate. Penyebutan `eleven_v4` pada proposal awal di bawah merupakan asumsi lama, bukan konfigurasi implementasi.
+
+API key hanya dikembalikan sebagai status `configured`; nilainya tidak dicetak dalam log request. `voice_id` dan `voice_direction` disimpan pada karakter agar dapat dipakai lintas episode proyek. Durasi audio dibaca dengan FFprobe; durasi shot diperpanjang bila perlu, tanpa memangkas ucapan. Video yang sudah ada perlu dirender ulang setelah audio berubah. Referensi audio dan arahan suara tidak menjamin lip-sync sempurna; hasil mengikuti kemampuan model video.
+
+Endpoint baru:
+
+- `GET/PUT /api/v1/settings/elevenlabs` — status dan penyimpanan key.
+- `GET /api/v1/settings/elevenlabs/voices` — daftar suara akun dengan pagination.
+- `PUT /api/v1/characters/:id/elevenlabs-voice` — Voice ID dan arahan suara karakter.
+- `GET /api/v1/storyboards/:id/audio-plan` — validasi dialog sebelum generate.
+- `POST /api/v1/storyboards/:id/generate-audio` — membuat audio, menyimpan ke shot dan memperbarui durasi.
+- `PUT /api/v1/episodes/:id` menerima `audio_mode: native | separate`.
+
+Pembuatan satu take episode lalu pemotongan otomatis dengan Scribe, serta pipeline SFX ElevenLabs terpisah, masih berupa usulan lanjutan. Versi ini memakai generate per shot atau antrekan per shot, sehingga pemetaan audio ke storyboard tidak memerlukan pemotongan otomatis.
+
+---
+
+
 # Plan Integrasi ElevenLabs — HuoBao Drama App
 
 > Referensi utama: **DRAMA-AI.md** (OpikPun AI, v1.0, November 2026)

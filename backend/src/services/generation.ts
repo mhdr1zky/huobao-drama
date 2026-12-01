@@ -8,10 +8,18 @@ import fs from 'node:fs'
 import { getAbsolutePath } from '../utils/storage.js'
 import { downloadVideo, safeTaskError } from './video-download.js'
 import { prepareReferenceAudio, resolveReferenceAudioUrls } from './reference-audio.js'
+import { nativeAudioPrompt, nativeVisualPrompt, supportsNativeAudio } from '../../../shared/video-audio.mjs'
+import { getContentLanguage } from './app-settings.js'
 import { getActiveConfig, getConfigById } from './ai.js'
 import { now } from '../utils/response.js'
 import { downloadFile, fetchImageAsCompressedDataUrl, generateImageThumb, readImageAsCompressedDataUrl, readImageAsDataUrl, saveBase64Image } from '../utils/storage.js'
 import { extractVideoPoster } from '../utils/video-poster.js'
+import { muxShotAudio, resolveMediaAbsPath } from './ffmpeg-audio-mix.js'
+import { extractLastFrame, splitAudioIntoChunks } from './audio-chunking.js'
+import { buildComfyWorkflowGraph, inspectComfyNodes, uploadMediaToComfyUI, type ComfyWorkflowPreset } from './comfyui-client.js'
+import { ffmpeg } from '../utils/ffmpeg.js'
+import { STORAGE_ROOT } from '../utils/paths.js'
+import path from 'node:path'
 import { getOrProvisionComfyUIPod } from './vastai.js'
 import { getOrFindActiveRunPod } from './runpod.js'
 import { getImageAdapter, getVideoAdapter } from './adapters/registry'
@@ -71,6 +79,10 @@ interface GenerateVideoParams {
   seed?: number
   promptExtend?: boolean
   watermark?: boolean
+  drivenAudioUrl?: string
+  audioDrivenMode?: string
+  workflowPreset?: string
+  blenderSequenceDir?: string
   configId?: number
   forceNew?: boolean
 }
@@ -130,6 +142,21 @@ export async function generateVideo(params: GenerateVideoParams): Promise<number
       : await getActiveConfig('video')
     if (!config) throw new Error('未配置视频模型，请先到「设置」页添加并启用 AI 服务')
 
+    if (params.storyboardId) {
+      const shot = db.select().from(schema.storyboards).where(eq(schema.storyboards.id, params.storyboardId)).get()
+      const episode = shot && db.select().from(schema.episodes).where(eq(schema.episodes.id, shot.episodeId)).get()
+      if (shot && episode?.audioMode === 'native') {
+        if (!supportsNativeAudio(config.provider, params.model || config.model)) {
+          throw new Error('Mode hemat memerlukan model video bersuara: Seedance 2.0, MiniMax H3, atau Wan 3.0. Untuk RunPod/ComfyUI gunakan mode audio terpisah atau ekspor PDF ke generator video bersuara.')
+        }
+        const characters = db.select({ name: schema.characters.name, voiceDirection: schema.characters.voiceDirection })
+          .from(schema.characters).innerJoin(schema.episodeCharacters, eq(schema.episodeCharacters.characterId, schema.characters.id))
+          .where(eq(schema.episodeCharacters.episodeId, episode.id)).all()
+        params.prompt = `${nativeVisualPrompt(params.prompt, characters)}\n\n${nativeAudioPrompt(shot, characters, await getContentLanguage())}`
+        params.generateAudio = true
+        params.referenceAudioUrls = undefined
+      }
+    }
     params.referenceAudioUrls = await prepareReferenceAudio(params.referenceAudioUrls, config.provider)
 
     const id = await createTask('video', config, {
@@ -155,6 +182,10 @@ export async function generateVideo(params: GenerateVideoParams): Promise<number
       seed: params.seed,
       promptExtend: params.promptExtend,
       watermark: params.watermark,
+      drivenAudioUrl: params.drivenAudioUrl,
+      audioDrivenMode: params.audioDrivenMode,
+      workflowPreset: params.workflowPreset,
+      blenderSequenceDir: params.blenderSequenceDir,
     })
 
     logTaskStart('VideoTask', 'enqueue', {
@@ -263,6 +294,11 @@ async function processTask(id: number, config: AIConfig) {
       }
 
       const adapter = getVideoAdapter(effectiveConfig.provider)
+      const isComfyPod = (effectiveConfig.provider === 'runpod' || effectiveConfig.provider === 'vastai') && !effectiveConfig.baseUrl?.includes('api.runpod.ai/v2')
+      if (isComfyPod && (params.drivenAudioUrl || params.workflowPreset || params.blenderSequenceDir)) {
+        await runComfyWorkflowTask(record, effectiveConfig, params)
+        return
+      }
       const resolvedImageUrl = await normalizeVideoReferenceUrl(params.imageUrl)
       const resolvedFirstFrameUrl = await normalizeVideoReferenceUrl(params.firstFrameUrl)
       const resolvedLastFrameUrl = await normalizeVideoReferenceUrl(params.lastFrameUrl)
@@ -579,6 +615,18 @@ async function handleVideoComplete(record: SysTaskRecord, videoUrl: string, dura
       tx.update(schema.sysTask).set({ localPath, status: 'completed', stage: 'completed', errorCode: null,
         errorMsg: null, completedAt: now(), updatedAt: now() }).where(eq(schema.sysTask.id, record.id)).run()
     })
+    // Auto-mux dialog & SFX ke video shot pada mode audio terpisah (non-destruktif ke composedVideoUrl)
+    if (record.storyboardId) {
+      const [shot] = await db.select().from(schema.storyboards).where(eq(schema.storyboards.id, record.storyboardId))
+      if (shot && (shot.audioUrl || shot.sfxAudioUrl)) {
+        const [ep] = await db.select().from(schema.episodes).where(eq(schema.episodes.id, shot.episodeId))
+        if (ep?.audioMode !== 'native') {
+          await muxShotAudio(shot.id).catch(err => {
+            logTaskWarn('AudioMux', 'auto-mux-skipped', { storyboardId: shot.id, error: (err as Error).message })
+          })
+        }
+      }
+    }
   } catch (error) {
     await failTask(record.id, safeTaskError(error), 'delivery_failed')
   }
@@ -619,6 +667,11 @@ export async function recoverVideoTask(id: number): Promise<void> {
         // 签名链接可能过期：重新查询原任务拿新地址。
       }
       const originalConfig = config ?? await recoveryConfig(record)
+      const taskParams = parseTaskParams(record.params)
+      if (Array.isArray(taskParams.chunks) && (originalConfig.provider === 'runpod' || originalConfig.provider === 'vastai')) {
+        await runComfyWorkflowTask(record, originalConfig, taskParams)
+        return
+      }
       // Firemux 的交付恢复是独立接口；只在其明确返回交付失败时调用。
       if (record.provider === 'minimax' && (record.errorCode === 'delivery_failed' || record.stage === 'transferring') && !record.resultUrl) {
         const req = getVideoAdapter('minimax').buildPollRequest(originalConfig, record.taskId!)
@@ -631,6 +684,237 @@ export async function recoverVideoTask(id: number): Promise<void> {
   } catch (error) {
     activeTasks.delete(id)
     throw error
+  }
+}
+
+async function pollComfySinglePrompt(
+  recordId: number,
+  config: AIConfig,
+  promptId: string,
+): Promise<string> {
+  const adapter = getVideoAdapter(config.provider)
+  for (let i = 0; i < POLL_PROFILES.video.attempts; i++) {
+    await new Promise(r => setTimeout(r, POLL_PROFILES.video.intervalMs))
+    const { url, method, headers } = adapter.buildPollRequest(config, promptId)
+    const resp = await fetch(url, { method, headers, signal: AbortSignal.timeout(60_000) })
+    if (!resp.ok) continue
+    const result = await resp.json() as any
+    const pollResp = adapter.parsePollResponse(result)
+    if (pollResp.status === 'failed') {
+      throw new Error(pollResp.error || 'ComfyUI render failed')
+    }
+    if (pollResp.status === 'completed' && pollResp.videoUrl) {
+      return pollResp.videoUrl
+    }
+  }
+  throw new Error(`ComfyUI task ${recordId} polling timeout`)
+}
+
+async function concatAndRemuxComfyChunks(
+  chunkVideos: string[],
+  fullAudioAbs: string | null,
+  outVideoAbs: string,
+): Promise<void> {
+  const tempDir = path.dirname(chunkVideos[0])
+  const listPath = path.join(tempDir, 'chunks_concat.txt')
+  fs.writeFileSync(listPath, chunkVideos.map(v => `file '${v.replace(/'/g, "'\\''")}'`).join('\n'), 'utf-8')
+  const concatRaw = path.join(tempDir, 'chunks_concat.mp4')
+  await new Promise<void>((resolve, reject) => {
+    ffmpeg()
+      .input(listPath)
+      .inputOptions(['-f', 'concat', '-safe', '0'])
+      .outputOptions(['-c:v', 'libx264', '-preset', 'fast', '-crf', '20', '-pix_fmt', 'yuv420p', '-an'])
+      .output(concatRaw)
+      .on('end', () => resolve())
+      .on('error', reject)
+      .run()
+  })
+
+  if (fullAudioAbs && fs.existsSync(fullAudioAbs)) {
+    await new Promise<void>((resolve, reject) => {
+      ffmpeg()
+        .input(concatRaw)
+        .input(fullAudioAbs)
+        .outputOptions(['-map', '0:v:0', '-map', '1:a:0', '-c:v', 'copy', '-c:a', 'aac', '-ar', '48000', '-b:a', '192k', '-shortest', '-movflags', '+faststart'])
+        .output(outVideoAbs)
+        .on('end', () => resolve())
+        .on('error', reject)
+        .run()
+    })
+  } else {
+    fs.renameSync(concatRaw, outVideoAbs)
+  }
+}
+
+async function runComfyWorkflowTask(
+  record: SysTaskRecord,
+  config: AIConfig,
+  params: Record<string, any>,
+): Promise<void> {
+  const preset = (params.workflowPreset || (params.blenderSequenceDir ? 'controlnet_sequence' : 'h3_audio_driven')) as ComfyWorkflowPreset
+  const nodeCheck = await inspectComfyNodes(config.baseUrl, config.apiKey, preset).catch(() => ({ ok: true, missing: [] as string[] }))
+  if (!nodeCheck.ok) {
+    throw new Error(`Pod ComfyUI belum memiliki node wajib untuk ${preset}: ${nodeCheck.missing.join(', ')}`)
+  }
+
+  const chunkWorkDir = path.join(STORAGE_ROOT, 'temp', `comfy-task-${record.id}`)
+  fs.mkdirSync(chunkWorkDir, { recursive: true })
+
+  const fullAudioAbs = params.drivenAudioUrl ? resolveMediaAbsPath(params.drivenAudioUrl) : null
+  let chunks: Array<{
+    index: number
+    startSec: number
+    endSec: number
+    durationSec: number
+    frameCount: number
+    audioPath: string
+    status?: 'pending' | 'completed'
+    videoPath?: string
+    lastFramePath?: string
+  }> = Array.isArray(params.chunks) ? params.chunks : []
+
+  if (!chunks.length) {
+    if (fullAudioAbs && fs.existsSync(fullAudioAbs) && preset !== 'lipsync_postpass') {
+      chunks = (await splitAudioIntoChunks(fullAudioAbs, chunkWorkDir, {
+        maxChunkSec: 14.0,
+        alignH3Frames: preset === 'h3_audio_driven',
+        fps: 24,
+      })).map(c => ({ ...c, status: 'pending' as const }))
+    } else {
+      chunks = [{
+        index: 0,
+        startSec: 0,
+        endSec: Number(params.duration || 5),
+        durationSec: Number(params.duration || 5),
+        frameCount: Math.max(24, Math.round(Number(params.duration || 5) * 24)),
+        audioPath: fullAudioAbs || '',
+        status: 'pending',
+      }]
+    }
+    params.chunks = chunks
+    await db.update(schema.sysTask).set({ params: JSON.stringify(params), updatedAt: now() }).where(eq(schema.sysTask.id, record.id))
+  }
+
+  const adapter = getVideoAdapter(config.provider)
+  const firstRefRaw = params.firstFrameUrl || params.imageUrl || (Array.isArray(params.referenceImageUrls) ? params.referenceImageUrls[0] : null)
+  const initialImageAbs = firstRefRaw ? resolveMediaAbsPath(firstRefRaw) : null
+
+  for (let i = 0; i < chunks.length; i++) {
+    const chunk = chunks[i]
+    if (chunk.status === 'completed' && chunk.videoPath && fs.existsSync(chunk.videoPath)) {
+      continue
+    }
+
+    const uploadedImages: string[] = []
+    const frameAbs = i > 0 ? chunks[i - 1]?.lastFramePath : initialImageAbs
+    if (frameAbs && fs.existsSync(frameAbs)) {
+      const upImg = await uploadMediaToComfyUI(config.baseUrl, config.apiKey, frameAbs, 'image')
+      uploadedImages.push(upImg.name)
+    }
+
+    let uploadedAudio: string | undefined
+    if (chunk.audioPath && fs.existsSync(chunk.audioPath)) {
+      const upAud = await uploadMediaToComfyUI(config.baseUrl, config.apiKey, chunk.audioPath, 'audio')
+      uploadedAudio = upAud.name
+    }
+
+    let uploadedVideo: string | undefined
+    if (preset === 'lipsync_postpass') {
+      const refVid = Array.isArray(params.referenceVideoUrls) ? params.referenceVideoUrls[0] : null
+      const vidAbs = refVid ? resolveMediaAbsPath(refVid) : null
+      if (vidAbs && fs.existsSync(vidAbs)) {
+        const upVid = await uploadMediaToComfyUI(config.baseUrl, config.apiKey, vidAbs, 'video')
+        uploadedVideo = upVid.name
+      }
+    }
+
+    const graph = await buildComfyWorkflowGraph(preset, {
+      prompt: record.prompt || '',
+      uploadedImages,
+      uploadedAudio,
+      uploadedVideo,
+      sequenceDir: params.blenderSequenceDir ? resolveMediaAbsPath(params.blenderSequenceDir) : undefined,
+      frameCount: chunk.frameCount,
+      seed: params.seed ? Number(params.seed) + i : undefined,
+      filenamePrefix: `huobao/task-${record.id}-c${i}`,
+    })
+
+    const req = adapter.buildGenerateRequest(config, {
+      id: record.id,
+      model: record.model,
+      prompt: record.prompt,
+      comfyGraph: graph,
+    })
+
+    const resp = await fetch(req.url, {
+      method: req.method,
+      headers: req.headers,
+      body: JSON.stringify(req.body),
+      signal: AbortSignal.timeout(120_000),
+    })
+    if (!resp.ok) throw new Error(`ComfyUI submit gagal (${resp.status}): ${await resp.text()}`)
+    const submitRes = await resp.json() as any
+    const { taskId: promptId } = adapter.parseGenerateResponse(submitRes)
+    if (!promptId) throw new Error('ComfyUI tidak mengembalikan prompt_id')
+
+    await markPolling(record.id, promptId)
+    const chunkRemoteUrl = await pollComfySinglePrompt(record.id, config, promptId)
+
+    const chunkLocalAbs = path.join(chunkWorkDir, `chunk_${i}.mp4`)
+    const dlRes = await fetch(chunkRemoteUrl, { signal: AbortSignal.timeout(120_000) })
+    if (!dlRes.ok) throw new Error(`Gagal download chunk ${i} (${dlRes.status})`)
+    fs.writeFileSync(chunkLocalAbs, Buffer.from(await dlRes.arrayBuffer()))
+
+    const lastFrameAbs = path.join(chunkWorkDir, `chunk_${i}_last.png`)
+    await extractLastFrame(chunkLocalAbs, lastFrameAbs).catch(() => {})
+
+    chunk.status = 'completed'
+    chunk.videoPath = chunkLocalAbs
+    chunk.lastFramePath = fs.existsSync(lastFrameAbs) ? lastFrameAbs : undefined
+    params.chunks = chunks
+    await db.update(schema.sysTask).set({ params: JSON.stringify(params), updatedAt: now() }).where(eq(schema.sysTask.id, record.id))
+  }
+
+  const videoDir = path.join(STORAGE_ROOT, 'videos')
+  fs.mkdirSync(videoDir, { recursive: true })
+  const finalName = `comfy-${record.id}-${Date.now()}.mp4`
+  const finalAbs = path.join(videoDir, finalName)
+  const chunkVideos = chunks.map(c => c.videoPath!).filter(Boolean)
+
+  await concatAndRemuxComfyChunks(chunkVideos, fullAudioAbs, finalAbs)
+  const localRel = `static/videos/${finalName}`
+  await extractVideoPoster(localRel)
+
+  const totalDur = Math.ceil(chunks.reduce((acc, c) => acc + c.durationSec, 0))
+  db.transaction(tx => {
+    if (record.storyboardId) {
+      if (preset === 'lipsync_postpass') {
+        tx.update(schema.storyboards).set({ composedVideoUrl: localRel, updatedAt: now() })
+          .where(eq(schema.storyboards.id, record.storyboardId)).run()
+      } else {
+        tx.update(schema.storyboards).set({ videoUrl: localRel, duration: totalDur || undefined, updatedAt: now() })
+          .where(eq(schema.storyboards.id, record.storyboardId)).run()
+      }
+    }
+    tx.update(schema.sysTask).set({
+      localPath: localRel,
+      status: 'completed',
+      stage: 'completed',
+      errorCode: null,
+      errorMsg: null,
+      completedAt: now(),
+      updatedAt: now(),
+    }).where(eq(schema.sysTask.id, record.id)).run()
+  })
+
+  // Jika shot memiliki SFX (sfxAudioUrl) atau ini bukan post-pass, pastikan composedVideoUrl ter-mux rapi
+  if (record.storyboardId) {
+    const [shot] = await db.select().from(schema.storyboards).where(eq(schema.storyboards.id, record.storyboardId))
+    if (shot && (shot.audioUrl || shot.sfxAudioUrl) && preset !== 'lipsync_postpass') {
+      await muxShotAudio(shot.id).catch(err => {
+        logTaskWarn('AudioMux', 'comfy-auto-mux-skipped', { storyboardId: shot.id, error: (err as Error).message })
+      })
+    }
   }
 }
 

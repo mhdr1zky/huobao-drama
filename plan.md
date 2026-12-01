@@ -1,335 +1,277 @@
-# Rencana Modifikasi (`plan.md`) — Dukungan Bahasa Indonesia, AI Rewrite Multi-Bahasa, & Impor JSON Eksternal (Token Fallback)
+# Rencana Implementasi (`plan.md`) — FFmpeg Audio Muxing & Mixing, Lip-Sync / Audio-Driven Video (> 15s), & Blender Headless
 
-> Dokumen ini disusun berdasarkan [aturanmodifproyeku.md](file:///c:/Users/Hades/Documents/lab/aturanmodifproyeku.md), arsitektur [context.md](file:///c:/Users/Hades/Documents/lab/huobao-drama/context.md), serta kebutuhan penanganan kehabisan token AI pada alur produksi drama.
+> Dokumen rencana untuk menutup celah sinkronisasi audio-video, mixing audio final, dan kontrol komposisi/checkpoint berbasis Blender pada **HuoBao Drama**.  
+> Disusun berdasarkan kondisi codebase saat ini (`backend/src/*`, `frontend/app/*`, `shared/video-audio.mjs`, dan referensi pipeline di [DRAMA-AI.md](DRAMA-AI.md)).
 
 ---
 
-## 1. Tujuan dan Ruang Lingkup
+## 1. Tujuan & Ruang Lingkup
 
 ### Tujuan
-1. **Dukungan Penuh Bahasa Indonesia (`id`)**: Menambahkan Bahasa Indonesia ke seluruh lapisan aplikasi (antarmuka UI, selector bahasa terpadu, pengaturan bahasa konten backend, instruksi sistem Agent, dan file skill/prompt).
-2. **AI Rewrite Sesuai Bahasa yang Dipilih**: Memastikan proses AI Rewrite (penulisan ulang dari teks mentah/novel ke skenario drama) secara otomatis menghasilkan skenario dalam bahasa yang sedang dipilih oleh pengguna (misalnya Bahasa Indonesia, Inggris, Jepang, Korea, atau Mandarin), tanpa tercampur bahasa Mandarin bawaan.
-3. **Mekanisme Fallback Saat Kehabisan Token (AI Chat Gratisan & Impor JSON)**:
-   - Menyediakan fitur salin **Prompt Final** yang dirancang khusus untuk dijalankan bersama teks mentah/naskah di platform AI Chat gratis (seperti ChatGPT Free, Claude, Gemini Web, DeepSeek, dll.).
-   - Menyediakan fitur **Impor JSON / Teks** pada tahap **AI Rewrite** dan **Asset Production** (Karakter, Adegan/Scene, dan Properti) sehingga pengguna dapat langsung menempelkan output dari AI Chat gratisan ke dalam aplikasi tanpa memerlukan token API berbayar.
-   - Menjalankan logika validasi dan deduplikasi cerdas pada data yang diimpor (update/merge jika aset sudah ada di proyek, buat baru jika belum, dan hubungkan otomatis ke episode saat ini).
+1. **Post-Processing / FFmpeg Audio Muxing & Mixing (Per-Shot & Episode Merge)**:
+   - Menggabungkan `audio_url` (dialog per shot), `sfx_audio_url` (SFX per shot), `voice_audio_url` (voiceover episode), dan `bgm_audio_url` / `bgm_tracks` (BGM episode multi-fase) secara akurat ke video final menggunakan FFmpeg.
+   - Mendukung penyelarasan durasi otomatis (tidak memotong ucapan dialog), *auto-ducking* BGM saat dialog aktif (`sidechaincompress`), dan normalisasi kenyaringan (`loudnorm`).
+2. **Lip-Sync / Audio-Driven Video Generation (termasuk Audio > 15 Detik)**:
+   - Mengaktifkan generasi video berbasis audio asli (*audio-driven*) pada adapter **RunPod** dan **Vast.ai / ComfyUI** serta menyediakan jalur *lip-sync post-pass* untuk memperbaiki video yang sudah ada.
+   - Menangani file audio **> 15 detik** (yang saat ini ditolak `prepareReferenceAudio()`) melalui pemecahan audio otomatis di titik hening (*silence-aware chunking*) + *last-frame chaining* antar-segmen.
+3. **Integrasi Blender Headless (`blender -b`)**:
+   - Mengotomatiskan pembuatan *blocking / still patokan 3D* langsung dari backend & UI tanpa perintah terminal manual.
+   - Menyediakan mode *frame-sequence checkpoint* (RGB / Depth pass per frame dengan resume per frame yang sudah selesai) untuk kontrol animasi deterministik sebelum diproses ComfyUI/ControlNet.
 
-### Termasuk dalam Ruang Lingkup
-- File locale Bahasa Indonesia lengkap (`frontend/app/locales/id.json`) mencakup semua string navigasi, studio, setting, error, dan toast.
-- Penambahan opsi `'id'` ke dalam sistem i18n frontend (`i18n.ts`, `useUnifiedLanguage.ts`, `settings.vue`, `LocaleSwitcher.vue`).
-- Penambahan `'id'` ke backend `CONTENT_LANGUAGES` (`app-settings.ts`) dan `LANGUAGE_NATIVE_NAMES` (`language.ts`).
-- Pembuatan prompt dan skill Bahasa Indonesia di `backend/workspace/prompts/*.id.md` dan `backend/workspace/skills/**/*.id.md`.
-- Perbaikan alur `doRewrite` di `episode.vue` dan handler `agent.ts` agar parameter bahasa dikirimkan secara eksplisit dan ditaati oleh LLM.
-- Formulasi **Prompt Final** (AI Rewrite, Ekstraksi Karakter, Ekstraksi Adegan, Ekstraksi Properti, dan All-in-One).
-- Modul backend service `asset-import.ts` dan endpoint `POST /api/v1/episodes/:id/import-assets`.
-- Komponen UI: Modal Salin Prompt AI Chat (`AiChatPromptModal.vue`) dan Modal Impor JSON (`AssetImportModal.vue`).
-- Integrasi tombol aksi di UI `episode.vue` pada tahap Rewrite dan tab Asset Production (Characters, Scenes, Props).
-- Unit test otomatis untuk memastikan ketersediaan locale, integritas prompt, dan validitas impor JSON.
-
-### Tidak Termasuk dalam Ruang Lingkup
-- Mengubah skema database SQLite yang dapat merusak data lama (struktur tabel `characters`, `scenes`, `props`, `episodes` tetap dipertahankan).
-- Menghapus atau merusak dukungan 4 bahasa yang sudah ada (`zh`, `en`, `ja`, `ko`).
-- Mengubah alur video generation atau adapter vendor yang sudah berjalan.
+### Di Luar Ruang Lingkup
+- Mengubah perilaku model cloud eksternal (Volcengine Seedance 2.0, MiniMax H3, Aliyun Wan 3.0) di level API vendor (batas 15 detik pada *reference_audio* cloud tetap dipertahankan sesuai kontrak API resmi masing-masing vendor).
+- Mengganggu alur *mode hemat (`native`)* yang sudah berjalan saat pengguna memilih audio dibuat langsung oleh model video.
 
 ---
 
-## 2. Formulasi Prompt Final (Untuk Dijalankan Berbarengan Raw di AI Chat Gratisan)
+## 2. Kondisi Awal & Celah yang Ditemukan
 
-Berikut adalah prompt final baku yang siap digunakan bersama teks mentah (*raw*) di AI Chat gratisan (ChatGPT, Claude, Gemini, DeepSeek):
-
-### A. Prompt Final: AI Rewrite (Novel / Raw Text → Skenario Terformat)
-
-```text
-[SISTEM]
-Anda adalah penulis skenario (screenwriter) profesional spesialis drama pendek. Tugas Anda adalah mengadaptasi dan menulis ulang teks novel/mentah berikut menjadi naskah drama (screenplay) terformat dalam BAHASA INDONESIA.
-
-[ATURAN PENULISAN SKENARIO]
-1. Format Adegan WAJIB mengikuti struktur ini:
-   ## S编号 | 内景/外景 · Lokasi | Waktu
-   (Contoh: ## S01 | INT · Ruang Tamu Mewah | Malam atau ## S02 | EXT · Taman Kota | Pagi)
-2. Deskripsi Aksi: Ditulis dalam paragraf alami tanpa istilah teknis kamera (jangan tulis 'Close-up', 'Pan', 'Tilt'). Fokus pada tindakan karakter, ekspresi, dan suasana visual.
-3. Dialog Karakter WAJIB mengikuti format:
-   Nama Karakter: (kondisi emosi/ekspresi) Dialog yang diucapkan
-   (Contoh: Rangga: (menatap tajam, menahan amarah) Bukankah sudah kubilang jangan pernah temui dia lagi?!)
-4. Durasi per scene dirancang untuk 30-60 detik.
-5. Pertahankan plot utama dan hubungan antar karakter, tetapi tingkatkan intensitas dramatis, konflik cepat, dan keterikatan emosional khas drama pendek.
-6. Hindari kata-kata vulgar, kekerasan ekstrem, atau istilah sensitif yang memicu sensor.
-7. Seluruh output teks (deskripsi dan dialog) WAJIB menggunakan BAHASA INDONESIA yang natural dan ekspresif.
-
-[OUTPUT]
-Keluarkan LANGSUNG naskah skenario lengkap dari awal sampai akhir tanpa teks pengantar, basa-basi, atau penutup.
-
-[TEKS MENTAH / RAW NOVEL]
----
-[TEMPELKAN TEKS MENTAH DI SINI]
----
-```
-
----
-
-### B. Prompt Final: Ekstraksi Karakter (Output JSON)
-
-```text
-[SISTEM]
-Anda adalah asisten produksi drama. Analisis naskah skenario drama berikut, lalu ekstrak SEMUA karakter yang muncul atau berbicara dalam episode ini.
-
-[PERSYARATAN FIELD]
-Untuk setiap karakter, isi field berikut dalam BAHASA INDONESIA:
-- name: Nama lengkap karakter (konsisten, tanpa gelar berlebihan).
-- role: Peran karakter (misal: Protagonis, Antagonis, Sahabat, Ibu Kandung, Asisten).
-- appearance: Deskripsi fisik terperinci (perkiraan usia, bentuk wajah, postur tubuh, aura, pembawaan diri yang mencerminkan kepribadian).
-- styling: Gaya busana, riasan wajah, tatanan/warna rambut, dan aksesori khas.
-
-[FORMAT OUTPUT]
-Keluarkan HANYA JSON murni (Strict JSON) tanpa komentar, tanpa markdown tambahan di luar blok ```json. Format JSON:
-{
-  "characters": [
-    {
-      "name": "Nama Karakter",
-      "role": "Peran",
-      "appearance": "Deskripsi fisik visual mendalam",
-      "styling": "Pakaian, tata rias, dan tatanan rambut"
-    }
-  ]
-}
-
-[NASKAH SKENARIO]
----
-[TEMPELKAN NASKAH SKENARIO DI SINI]
----
-```
-
----
-
-### C. Prompt Final: Ekstraksi Adegan / Scene (Output JSON)
-
-```text
-[SISTEM]
-Anda adalah penata artistik & asisten produksi visual. Analisis naskah skenario drama berikut, lalu ekstrak SEMUA lokasi/adegan (scenes) yang ada dalam episode ini.
-
-[PERSYARATAN FIELD]
-Untuk setiap adegan, isi field berikut dalam BAHASA INDONESIA:
-- location: Nama lokasi yang jelas dan spesifik (misal: "Kafe Sudut Jalan", "Kamar Tidur Utama", "Lorong Rumah Sakit").
-- time: Waktu/suasana kejadian (misal: "Pagi Cerah", "Malam Hujan", "Senja", "Siang Terik").
-- prompt: Deskripsi visual mendalam untuk AI image generator (tata letak ruang, perabotan, palet warna, tekstur, atmosfer visual, arsitektur).
-- lighting: Tata pencahayaan (misal: "Cahaya lembut matahari sore menembus jendela", "Lampu neon redup dramatis", "Pencahayaan terang ruangan bersih").
-
-[FORMAT OUTPUT]
-Keluarkan HANYA JSON murni (Strict JSON). Format JSON:
-{
-  "scenes": [
-    {
-      "location": "Nama Lokasi",
-      "time": "Waktu",
-      "prompt": "Deskripsi visual lingkungan untuk generator gambar",
-      "lighting": "Tata cahaya dan atmosfer"
-    }
-  ]
-}
-
-[NASKAH SKENARIO]
----
-[TEMPELKAN NASKAH SKENARIO DI SINI]
----
-```
-
----
-
-### D. Prompt Final: Ekstraksi Properti Kunci / Prop (Output JSON)
-
-```text
-[SISTEM]
-Anda adalah manajer properti produksi film. Analisis naskah skenario drama berikut, lalu ekstrak HANYA properti kunci (key props).
-
-[KRITERIA SELEKSI PROPERTI - KETAT]
-Sebuah benda HANYA boleh diekstrak jika memenuhi DUA syarat mutlak ini:
-1. Mendorong kelanjutan cerita: Benda tersebut menjadi pusat konflik, barang bukti, surat rahasia, senjata, pusaka keluarga, atau hadiah penentu.
-2. Layak dibuatkan gambar aset tersendiri: Benda tersebut akan disorot kamera (close-up) atau muncul berulang kali.
-* PENTING: Jangan ekstrak barang harian biasa (sendok, gelas, rokok, hp biasa jika sekadar dipegang) dan jangan ekstrak furnitur latar (kursi, meja, pintu). Umumnya hanya ada 0 sampai 3 properti kunci per episode. Jika tidak ada properti penting, kembalikan array kosong.
-
-[PERSYARATAN FIELD]
-- name: Nama properti (misal: "Cincin Zamrud Warisan", "Pisau Lipat Berukir", "Surat Wasiat Bernoda Darah").
-- type: Tipe properti (misal: "Perhiasan", "Senjata", "Dokumen", "Elektronik Khusus").
-- description: Deskripsi fisik visual murni (material/bahan, warna, dimensi/ukuran, detail ornamen, tanda aus atau retakan). JANGAN sebutkan fungsi cerita.
-
-[FORMAT OUTPUT]
-Keluarkan HANYA JSON murni (Strict JSON). Format JSON:
-{
-  "props": [
-    {
-      "name": "Nama Properti",
-      "type": "Tipe",
-      "description": "Deskripsi tampilan fisik benda secara detail"
-    }
-  ]
-}
-
-[NASKAH SKENARIO]
----
-[TEMPELKAN NASKAH SKENARIO DI SINI]
----
-```
-
----
-
-### E. Prompt Final: All-in-One Asset Extraction (Karakter + Adegan + Properti Sekaligus)
-
-```text
-[SISTEM]
-Anda adalah asisten produksi drama AI. Analisis naskah skenario drama berikut, lalu ekstrak seluruh aset produksi: Karakter, Adegan, dan Properti Kunci sekaligus dalam SATU output JSON terstruktur.
-
-[PANDUAN EKSTRAKSI]
-1. Karakter (characters): Ekstrak semua tokoh yang berdialog atau bertindak nyata (name, role, appearance, styling).
-2. Adegan (scenes): Ekstrak seluruh lokasi latar peristiwa (location, time, prompt visual ruangan/alam, lighting pencahayaan).
-3. Properti Kunci (props): Ekstrak hanya benda penting pemicu cerita (0-3 benda) dengan kriteria ketat (name, type, description fisik). Jika tidak ada, biarkan array props kosong [].
-4. Seluruh isi deskripsi ditulis dalam BAHASA INDONESIA.
-
-[FORMAT OUTPUT]
-Keluarkan HANYA JSON murni (Strict JSON) tanpa teks pendahuluan atau penutup:
-{
-  "characters": [
-    {
-      "name": "Nama Tokoh",
-      "role": "Peran",
-      "appearance": "Deskripsi fisik visual",
-      "styling": "Pakaian, tata rias, rambut"
-    }
-  ],
-  "scenes": [
-    {
-      "location": "Nama Tempat",
-      "time": "Waktu",
-      "prompt": "Deskripsi visual ruang dan suasana",
-      "lighting": "Tata cahaya"
-    }
-  ],
-  "props": [
-    {
-      "name": "Nama Benda",
-      "type": "Tipe",
-      "description": "Deskripsi fisik benda"
-    }
-  ]
-}
-
-[NASKAH SKENARIO]
----
-[TEMPELKAN NASKAH SKENARIO DI SINI]
----
-```
-
----
-
-## 3. Daftar File yang Diubah / Dibuat
-
-| File | Aksi | Alasan |
+| Komponen | Kondisi Saat Ini | Celah |
 |---|---|---|
-| `frontend/app/locales/id.json` | Buat | Kamus terjemahan Bahasa Indonesia lengkap (100% paritas key dengan `en.json`) |
-| `frontend/app/composables/i18n.ts` | Ubah | Mendaftarkan locale `'id'` ke `UI_LOCALES` dan tipe `UiLocale` |
-| `frontend/app/composables/useUnifiedLanguage.ts` | Ubah | Menambahkan label nama Bahasa Indonesia (`langNameId`) pada dialog pergantian bahasa |
-| `frontend/app/pages/settings.vue` | Ubah | Menambahkan opsi `Bahasa Indonesia` ke `contentLangOptions` di menu pengaturan umum |
-| `backend/src/services/app-settings.ts` | Ubah | Mendaftarkan `'id'` ke `CONTENT_LANGUAGES` pada backend SQLite |
-| `backend/src/agents/language.ts` | Ubah | Menambahkan `'id': 'Bahasa Indonesia'` ke `LANGUAGE_NATIVE_NAMES` untuk directive output model |
-| `backend/workspace/prompts/script_rewriter.id.md` | Buat | Prompt sistem Agent Penulis Skenario versi Bahasa Indonesia |
-| `backend/workspace/prompts/extractor.id.md` | Buat | Prompt sistem Agent Ekstraksi Aset versi Bahasa Indonesia |
-| `backend/workspace/prompts/storyboard_breaker.id.md` | Buat | Prompt sistem Agent Pemecah Storyboard versi Bahasa Indonesia |
-| `backend/workspace/prompts/prompt_generator.id.md` | Buat | Prompt sistem Agent Generator Prompt Gambar/Video versi Bahasa Indonesia |
-| `backend/workspace/skills/script-rewriter/SKILL.id.md` | Buat | Petunjuk metodologi penulisan naskah drama versi Bahasa Indonesia |
-| `backend/workspace/skills/extractor/SKILL.id.md` | Buat | Petunjuk ekstraksi karakter, scene, dan prop versi Bahasa Indonesia |
-| `backend/workspace/skills/storyboard-breaker/SKILL.id.md` | Buat | Petunjuk pemecahan storyboard versi Bahasa Indonesia |
-| `backend/workspace/skills/prompt-generator/*/SKILL.id.md` | Buat | Petunjuk pembuatan prompt visual (karakter, scene, prop, video) versi Bahasa Indonesia |
-| `backend/src/routes/agent.ts` | Ubah | Meneruskan parameter `language` dari request body ke `buildAgentRequestContext` |
-| `frontend/app/composables/useAgent.ts` | Ubah | Mengirimkan `language` aktif saat memanggil endpoint Agent `/agent/:type/chat` |
-| `backend/src/services/asset-import.ts` | Buat | Layanan backend modular untuk validasi, deduplikasi, dan penyimpanan batch karakter, adegan, dan properti dari JSON |
-| `backend/src/routes/episodes.ts` | Ubah | Menambahkan endpoint `POST /api/v1/episodes/:id/import-assets` |
-| `frontend/app/components/AiChatPromptModal.vue` | Buat | Komponen modal UI untuk melihat dan menyalin Prompt Final + teks raw/skenario siap pakai ke AI Chat gratisan |
-| `frontend/app/components/AssetImportModal.vue` | Buat | Komponen modal UI untuk menempelkan JSON dari AI Chat, memvalidasi, mempratinjau, dan mengimpor ke episode |
-| `frontend/app/views/drama/episode.vue` | Ubah | Menambahkan tombol "Prompt AI Chat" & "Impor Hasil Chat / JSON" di tahap Rewrite dan Asset Production; menyesuaikan pesan rewrite agar spesifik bahasa yang dipilih |
-| `backend/tests/i18n-id-and-chat-import.test.ts` | Buat | Test suite otomatis untuk menguji konfigurasi bahasa ID, handler prompt, dan API import-assets |
-| `backend/tests/script-rewrite-context.test.ts` | Ubah | Memastikan `SKILL.id.md` ikut terverifikasi dalam uji kelayakan skill |
+| `backend/src/services/ffmpeg-merge.ts` | Hanya melakukan `concat` pada `sb.videoUrl \|\| sb.composedVideoUrl`. | Tidak membaca `sb.audioUrl`, `sb.sfxAudioUrl`, `episode.bgmAudioUrl`, `episode.bgmTracks`, atau `episode.voiceAudioUrl`. |
+| `backend/src/services/generation.ts` (`handleVideoComplete`) | Mengunduh video, ekstrak poster, lalu menyimpan ke `storyboards.videoUrl`. | Tidak ada langkah post-processing FFmpeg untuk me-mux audio dialog/SFX milik shot tersebut. |
+| `backend/src/services/reference-audio.ts` | Validasi ketat 1/2–15 detik untuk semua provider. | Audio dialog > 15 detik ditolak sebelum dikirim ke task video; belum ada mekanisme chunking. |
+| `backend/src/services/adapters/runpod-video.ts` & `vastai-video.ts` | Mengirim graph dummy (`KSampler` + `CLIPTextEncode`) dan mengabaikan `referenceAudioUrls`. | Belum mengunggah gambar/audio ke ComfyUI (`/upload/image`, `/upload/audio`) dan belum memakai workflow audio-driven/lip-sync. |
+| `DRAMA-AI.md` (`alat/denah.py`) | Berupa skrip manual CLI Blender di luar aplikasi web. | Belum ada deteksi Blender CLI, endpoint backend, maupun UI blocking 3D di `episode.vue`. |
 
 ---
 
-## 4. Langkah Kecil Berurutan
+## 3. Arsitektur Alur Target
 
-### Langkah 1 — Dukungan Penuh Bahasa Indonesia (i18n Frontend, Backend Settings, Prompts & Skills) ✅ Selesai
-- **Perubahan**:
-  - Buat `frontend/app/locales/id.json` berisi terjemahan menyeluruh aplikasi ke dalam Bahasa Indonesia.
-  - Perbarui `frontend/app/composables/i18n.ts` (`UI_LOCALES` & `UiLocale`), `useUnifiedLanguage.ts`, dan `frontend/app/pages/settings.vue`.
-  - Daftarkan `'id'` di `backend/src/services/app-settings.ts` dan `backend/src/agents/language.ts`.
-  - Buat berkas prompt dan skill Bahasa Indonesia di `backend/workspace/prompts/*.id.md` dan `backend/workspace/skills/**/*.id.md`.
-- **Test verifikasi**:
-  - Jalankan `node --test backend/tests/script-rewrite-context.test.ts`.
-  - Uji paritas key JSON locale dengan skrip test untuk memverifikasi tidak ada key terjemahan yang hilang antara `en.json` dan `id.json`.
-
-### Langkah 2 — Kepatuhan Bahasa pada AI Rewrite & Agent Context ✅ Selesai
-- **Perubahan**:
-  - Di `backend/src/routes/agent.ts`, terima `body.language` dan masukkan ke dalam `buildAgentRequestContext`.
-  - Di `frontend/app/composables/useAgent.ts`, sertakan `language: i18n.global.locale.value` pada payload POST `/agent/:type/chat`.
-  - Di `frontend/app/views/drama/episode.vue`, ubah pemanggilan `doRewrite()` agar mengirim instruksi spesifik dalam bahasa yang aktif (tidak lagi hardcode teks Mandarin), sehingga model langsung menulis naskah dalam Bahasa Indonesia/Inggris sesuai pilihan.
-- **Test verifikasi**:
-  - Test unit di `backend/tests/i18n-id-and-chat-import.test.ts` memvalidasi bahwa `buildLanguageDirective('id')` menghasilkan arahan output Bahasa Indonesia dan `script_rewriter` mengintegrasikan instruksi bahasa dengan benar.
-
-### Langkah 3 — Backend Service & Endpoint Impor Aset JSON (`POST /episodes/:id/import-assets`) ✅ Selesai
-- **Perubahan**:
-  - Buat `backend/src/services/asset-import.ts` yang mengekstrak logika deduplikasi (dari `extract-tools.ts`) menjadi fungsi reusable: `importCharacters()`, `importScenes()`, `importProps()`, dan `importAllAssets()`.
-  - Tambahkan route `POST /api/v1/episodes/:id/import-assets` di `backend/src/routes/episodes.ts` yang menerima `{ characters?: [...], scenes?: [...], props?: [...] }`.
-  - Hubungkan `extract-tools.ts` agar memanfaatkan service ini (menghindari duplikasi kode).
-- **Test verifikasi**:
-  - Unit test pengujian endpoint `import-assets`: memverifikasi format valid, handling deduplikasi (karakter/scene yang sama di-merge), serta penanganan data kosong atau parsial.
-
-### Langkah 4 — Komponen Modal UI: Salin Prompt AI Chat & Impor JSON ✅ Selesai
-- **Perubahan**:
-  - Buat komponen `frontend/app/components/AiChatPromptModal.vue`:
-    - Menampilkan pilihan tipe prompt (AI Rewrite, Karakter, Adegan, Properti, atau All-in-One).
-    - Otomatis menggabungkan teks prompt sistem dengan isi naskah mentah (untuk rewrite) atau naskah skenario (untuk aset).
-    - Tombol "Salin Prompt + Naskah" dengan feedback visual (*Copied!*).
-  - Buat komponen `frontend/app/components/AssetImportModal.vue`:
-    - Area textarea untuk menempelkan JSON dari AI Chat.
-    - Parser JSON cerdas (mendukung JSON murni, JSON dalam tag markdown ````json ... ````, atau objek bertingkat).
-    - Preview item yang terdeteksi sebelum disimpan.
-    - Tombol eksekusi impor yang memanggil API backend dan memperbarui state lokal.
-- **Test verifikasi**:
-  - Validasi parsing JSON di frontend test / komponen syntax checker.
-
-### Langkah 5 — Integrasi Tombol & Alur Kerja pada Episode Workbench (`episode.vue`) ✅ Selesai
-- **Perubahan**:
-  - Di Tab **Step 1: Rewrite**:
-    - Tambahkan tombol "Salin Prompt AI Chat" di samping "Mulai Tulis Ulang".
-    - Tambahkan tombol "Impor Skenario / JSON" untuk langsung mengisi editor skenario jika dibuat di luar aplikasi.
-  - Di Tab **Step 2: Asset Production** (Karakter, Adegan, Properti):
-    - Tambahkan tombol "Salin Prompt Ekstraksi" (dengan opsi per tab maupun All-in-One).
-    - Tambahkan tombol "Impor JSON Aset" yang membuka `AssetImportModal`.
-    - Setelah impor selesai, picu pembaruan daftar aset secara reaktif (`refresh()`).
-- **Test verifikasi**:
-  - Uji alur UI lengkap di frontend, memastikan tombol muncul di tempat yang tepat, responsif, dan state data ter-refresh dengan benar setelah impor.
-
-### Langkah 6 — Verifikasi Akhir, Build Check, & Clean Commit ✅ Selesai
-- **Perubahan**:
-  - Jalankan `npm run typecheck` di backend dan frontend.
-  - Jalankan seluruh rangkaian unit test backend (`node --test backend/tests/*.test.*`).
-  - Lakukan commit rapi dengan pesan deskriptif.
-- **Test verifikasi**:
-  - Seluruh test lulus 100%, tidak ada error kompilasi TypeScript atau linting.
+```text
+[1] Blender Headless (Opsional)
+    └─► Still Blocking 3D / Depth / Frame-Sequence Checkpoint (frame_0001..NNNN.png)
+            │
+            ▼
+[2] Audio Produksi (ElevenLabs / Upload)
+    └─► sb.audio_url (dialog) + sb.sfx_audio_url + episode.bgm_tracks / bgm_audio_url
+            │
+            ├──► [3A] ComfyUI Audio-Driven / Lip-Sync (RunPod / Vast.ai)
+            │         • Audio > batas model -> split di titik hening (audio-chunking.ts)
+            │         • Render per segmen + last-frame checkpoint chaining
+            │         • Gabung segmen video + re-mux audio asli utuh
+            │
+            └──► [3B] Generator Video Cloud (Seedance 2.0 / MiniMax H3 / Wan 3.0)
+                      • Opsional: Two-Stage Lip-Sync Post-Pass (LatentSync / MuseTalk)
+            │
+            ▼
+[4] FFmpeg Post-Processing & Episode Merge
+    ├─► Per-Shot Mux: sb.videoUrl + sb.audioUrl + sb.sfxAudioUrl ──► sb.composedVideoUrl
+    └─► Episode Merge: concat(composedVideoUrl || videoUrl) + BGM multi-fase + auto-ducking + loudnorm
+```
 
 ---
 
-## 5. Risiko dan Mitigasinya
+## 4. Perubahan Skema Database
+
+Tambahkan kolom **nullable** (backward-compatible untuk SQLite yang sudah ada via `ALTER TABLE` di `backend/src/db/sqlite-schema.ts` dan definisi di `backend/src/db/schema.ts`):
+
+### Tabel `storyboards`
+| Kolom | Tipe | Kegunaan |
+|---|---|---|
+| `blender_blocking_url` | `TEXT` | Path relatif still blocking 3D hasil render Blender (`static/blender/...png`). |
+| `blender_params` | `TEXT` | JSON konfigurasi blocking (pose, jarak antar karakter, posisi/lensa kamera, seed/resolusi) agar dapat diedit ulang. |
+
+> Catatan: Kolom `storyboards.composed_video_url`, `storyboards.audio_url`, `storyboards.sfx_audio_url`, `episodes.bgm_audio_url`, `episodes.bgm_tracks`, dan `episodes.voice_audio_url` **sudah tersedia** di `schema.ts` dan `sqlite-schema.ts`. `composed_video_url` digunakan sebagai target hasil mux/lip-sync agar `video_url` mentah tetap aman dan non-destruktif.
+
+### Tabel `sys_task` (via field `params` JSON)
+Simpan metadata checkpoint/chunking di `sys_task.params` tanpa perlu kolom baru:
+- `audioDrivenMode`: `'none' | 'comfy_audio_driven' | 'lipsync_postpass'`
+- `chunks`: array `{ index, startSec, endSec, audioPath, frameCount, status, videoPath, lastFramePath }` sehingga task yang gagal di tengah bisa me-resume hanya dari chunk yang belum selesai.
+
+---
+
+## 5. Rancangan Teknis Per Pilar
+
+### Pilar A — Post-Processing / FFmpeg Audio Muxing & Mixing
+
+#### A.1 Service Baru: `backend/src/services/ffmpeg-audio-mix.ts`
+1. **Per-Shot Audio Mux (`muxShotAudio(storyboardId, opts)`)**:
+   - Validasi dengan `checkFfmpegSuite()` dari `backend/src/utils/ffmpeg.ts`.
+   - Probe durasi `videoUrl` (`V`), `audioUrl` (`A_dlg`), dan `sfxAudioUrl` (`A_sfx`).
+   - **Penyelarasan Durasi**:
+     - Jika `A_dlg > V`: perpanjang video dengan `tpad=stop_mode=clone:stop_duration=<selisih>` (atau opsi *stretch* ringan `setpts` bila `selisih <= 15%`), sehingga dialog tidak pernah terpotong.
+     - Jika `V > A_dlg`: tambahkan silence di akhir dialog (`apad`) sepanjang `V`.
+   - **Mixing Audio (`filter_complex`)**:
+     - Audio bawaan video: dimatikan secara default saat `audioMode === 'separate'` (atau dicampur pelan bila `keepVideoAudio: true`, mis. `-18 dB`).
+     - Trek dialog (`audioUrl`): `volume=1.0`, dinormalisasi (`loudnorm`).
+     - Trek SFX (`sfxAudioUrl`): `volume=0.45` (atau dikonfigurasi) dengan opsi *sidechain ducking* terhadap dialog.
+   - **Output**: simpan ke `static/composed/<uuid>.mp4`, buat poster via `extractVideoPoster()`, dan perbarui `storyboards.composedVideoUrl`.
+   - **Integrasi Otomatis**: dipanggil di akhir `handleVideoComplete()` (`backend/src/services/generation.ts`) ketika `episode.audioMode === 'separate'` dan shot memiliki `audioUrl` atau `sfxAudioUrl`. Kegagalan mux dicatat sebagai warning tanpa menggagalkan `videoUrl` mentah.
+
+2. **Episode Merge Mixing (`mergeEpisodeVideos()` di `backend/src/services/ffmpeg-merge.ts`)**:
+   - **Prioritas sumber klip**: `sb.composedVideoUrl || sb.videoUrl` (jika `useMixedAudio !== false`), agar video shot yang sudah ter-mux dialog & SFX otomatis dipakai saat merge.
+   - **Normalisasi Klip Sebelum Concat**:
+     - Setiap klip dipastikan memiliki stream video (`fps`, resolusi seragam, `yuv420p`) dan stream audio (`48kHz`, stereo). Klip hening yang tidak punya stream audio disuntikkan `anullsrc` sehingga `concat` tidak gagal atau mengalami *audio drift*.
+     - Hitung peta waktu aktual per shot (`startSec`, `endSec`) dari `ffprobe` pasca-normalisasi.
+   - **Layering BGM & Voiceover Episode**:
+     - **`episode.bgmTracks`** (multi-fase, mis. Fase 1/2/3): petakan waktu mulai/selesai berdasarkan kelompok shot, tambahkan `afade=t=in` & `afade=t=out` (1,5 detik) agar perpindahan musik mulus.
+     - **`episode.bgmAudioUrl`** (single BGM fallback): `-stream_loop -1` dipotong sepanjang durasi total episode dengan fade-out 2 detik di akhir.
+     - **`episode.voiceAudioUrl`**: dipakai pada jalur dialog bila tidak bentrok dengan dialog per shot (atau opsi `preferEpisodeVoice`).
+     - **Auto-Ducking (`sidechaincompress`)**: trek dialog mengompres level BGM otomatis saat karakter bicara (`threshold=-30dB`, `ratio=4`, `attack=150ms`, `release=500ms`), diakhiri `loudnorm=I=-16:TP=-1.5:LRA=11`.
+
+#### A.2 Endpoint & UI
+- `POST /api/v1/storyboards/:id/mux-audio` di `backend/src/routes/storyboards.ts` untuk re-mux manual dengan parameter `{ keep_video_audio, dialogue_volume, sfx_volume }`.
+- Perluas `POST /api/v1/merge/episodes/:id/merge` di `backend/src/routes/merge.ts` dengan opsi `{ use_mixed_audio, include_bgm, bgm_volume, auto_ducking, keep_video_audio }`.
+- UI di `frontend/app/views/drama/episode.vue`: panel kontrol mixing di tab **Export** serta badge status audio ter-mux & tombol *"Mux Audio"* di kartu shot.
+
+---
+
+### Pilar B — Integrasi Blender Headless (`blender -b`)
+
+#### B.1 Utilitas CLI: `backend/src/utils/blender.ts`
+- Mirip `backend/src/utils/ffmpeg.ts`:
+  - Resolusi binary dari `process.env.BLENDER_BIN` → `PATH` (`blender`) → direktori instalasi standar (Windows `C:\Program Files\Blender Foundation\Blender *\blender.exe`, Linux/macOS).
+  - `checkBlenderSuite()` menjalankan `blender --version` dengan timeout aman dan cache status sukses.
+
+#### B.2 Skrip Python Blender (`backend/scripts/blender/`)
+1. **`blocking_still.py`** (evolusi dari `alat/denah.py` di `DRAMA-AI.md`):
+   - Membaca file JSON konfigurasi shot berisi: resolusi, rasio aspek, panjang lensa (dipetakan dari `shotType`: ECU=85mm, MCU=50mm, MS=35mm, WS=24mm), sudut kamera (`angle`), daftar karakter (posisi XYZ, arah hadap, pose `standing`/`sitting`, warna proxy), daftar properti kotak proxy, dan daftar pass (`rgb`, `depth`).
+   - Merender dengan Cycles headless (16 samples + denoiser) ke file PNG (`blocking.png` dan opsional `blocking_depth.png`).
+2. **`blocking_sequence.py`** (Checkpoint Per Frame):
+   - Menerima `keyframes` (keadaan `t=0` → `t=duration` untuk kamera dan karakter).
+   - Mengatur `scene.render.use_overwrite = False` agar Blender melewati frame yang sudah valid di disk dan otomatis melanjutkan dari frame terakhir jika proses sempat terhenti.
+   - Menghasilkan `frame_0001.png .. frame_NNNN.png` (dan pass depth jika diminta) sebagai input ControlNet / video-to-video di ComfyUI.
+
+#### B.3 Service, Routes, & UI
+- **Service baru:** `backend/src/services/blender-render.ts` dengan concurrency queue (maks 1 proses aktif agar CPU/GPU lokal tidak tercekik).
+- **Routes baru:** `backend/src/routes/blender.ts` (didaftarkan di `backend/src/index.ts`):
+  - `POST /api/v1/storyboards/:id/blender-blocking` → render still 3D, simpan ke `static/blender/`, update `blenderBlockingUrl` + `blenderParams`, dan opsional set sebagai `firstFrameImage`.
+  - `POST /api/v1/storyboards/:id/blender-sequence` → render frame sequence dengan checkpoint per frame.
+- **Settings:** Tambah `GET/PUT /api/v1/settings/blender` di `backend/src/routes/settings.ts` + kartu status di `frontend/app/pages/settings.vue`.
+- **UI Workbench (`episode.vue`):** Modal/drawer **"Denah 3D (Blender)"** pada panel referensi shot (atur pose, jarak meter, rotasi tokoh, lensa, sudut kamera) dengan tombol cepat *"Jadikan Keyframe Realistis"* (memanggil `generateImage` menggunakan hasil denah + foto karakter/scene).
+
+---
+
+### Pilar C — Lip-Sync & Audio-Driven Video Generation (> 15 Detik)
+
+#### C.1 Pemecahan Audio > 15 Detik: `backend/src/services/audio-chunking.ts`
+- Gunakan FFmpeg `silencedetect` (`noise=-35dB:d=0.25`) untuk mencari jeda alami sebelum batas durasi segmen (mis. `maxChunkSeconds = 14.0` untuk H3 24fps dengan `17k + 5` frame, atau sesuai batas preset model).
+- Jika tidak ada jeda hening yang cukup dekat, cari titik energi terendah di jendela ±1,5 detik sebelum batas maksimal, lalu potong dengan fade mikro 10ms agar bebas *click*.
+- Hasilkan manifest chunk untuk `sys_task.params`.
+
+#### C.2 Klien & Workflow ComfyUI: `backend/src/services/comfyui-client.ts` + `backend/workspace/workflows/`
+- Fungsi helper untuk Pod RunPod/Vast.ai:
+  - `uploadImageToComfyUI(baseUrl, apiKey, localPath)` → `POST /upload/image`
+  - `uploadAudioToComfyUI(baseUrl, apiKey, localPath)` → `POST /upload/image` / `/upload/audio` (mengembalikan nama file di direktori input ComfyUI)
+  - `inspectComfyNodes(baseUrl, apiKey)` → cek ketersediaan node wajib di `/object_info` sebelum menjalankan task berbayar (fail-fast dengan pesan yang jelas).
+- Preset workflow JSON yang dapat dipilih pada konfigurasi provider `runpod` / `vastai`:
+  1. **`h3_audio_driven.json`**: `MolmoH3ReferenceToVideo` + `MiniMaxH3AudioLatentControlT8` (mengikuti resep terbukti di `DRAMA-AI.md`), menerima `<Picture 1..N>` + audio chunk (`17k + 5` frame).
+  2. **`wan_s2v.json` / `infinitetalk.json`**: alternatif speech-to-video open-weights.
+  3. **`lipsync_postpass.json`** (LatentSync / MuseTalk): menerima video yang sudah jadi + audio dialog untuk sinkronisasi ulang area bibir saja.
+
+#### C.3 Chained Generation & Recovery
+- Di `backend/src/services/generation.ts` dan `backend/src/services/adapters/runpod-video.ts` + `vastai-video.ts`:
+  - Jika `drivenAudioUrl` terdiri dari `N > 1` chunk:
+    1. Render chunk `0` dengan `firstFrameImage` / `referenceImageUrls`.
+    2. Download hasil chunk `0`, ekstrak frame terakhir via FFmpeg ke `lastFramePath` (checkpoint di disk).
+    3. Render chunk `1` menggunakan `lastFramePath` sebagai `firstFrameImage` + `chunk_1.wav`, dan seterusnya.
+    4. Setelah semua chunk selesai, gabungkan video chunk via FFmpeg dan **re-mux dengan `sb.audioUrl` utuh** agar audio tidak memiliki sambungan.
+  - Jika task gagal di chunk ke-`m`, `recoverVideoTask()` melanjutkan dari chunk ke-`m` tanpa mengulang chunk `0..m-1`.
+- Tambah endpoint `POST /api/v1/storyboards/:id/lipsync` di `backend/src/routes/storyboards.ts` untuk memicu two-stage lip-sync pada shot yang sudah memiliki video.
+
+---
+
+## 6. Daftar File yang Akan Dibuat / Diubah
+
+| File | Aksi | Ringkasan Perubahan |
+|---|---|---|
+| `backend/src/db/schema.ts` | Ubah | Tambah `blenderBlockingUrl`, `blenderParams` di `storyboards` |
+| `backend/src/db/sqlite-schema.ts` | Ubah | Migrasi idempoten `ALTER TABLE storyboards ADD COLUMN ...` |
+| `backend/src/services/ffmpeg-audio-mix.ts` | Buat | `muxShotAudio()` dan helper normalisasi + mixing multi-track `filter_complex` |
+| `backend/src/services/ffmpeg-merge.ts` | Ubah | Prioritaskan `composedVideoUrl`, normalisasi stream, mix `bgmTracks`/`bgmAudioUrl` + auto-ducking |
+| `backend/src/routes/merge.ts` | Ubah | Terima parameter opsi mixing audio di `POST /episodes/:id/merge` |
+| `backend/src/routes/storyboards.ts` | Ubah | Tambah `POST /:id/mux-audio` dan `POST /:id/lipsync` |
+| `backend/src/services/generation.ts` | Ubah | Auto-mux pasca-video selesai, orkestrasi chunking > 15s & recovery per chunk |
+| `backend/src/services/reference-audio.ts` | Ubah | Pisahkan jalur validasi *cloud timbre reference* (≤15s) vs *driven audio* |
+| `backend/src/routes/tasks.ts` | Ubah | Teruskan `driven_audio_url` dan `audio_driven_mode` pada payload `POST /tasks` |
+| `backend/src/services/audio-chunking.ts` | Buat | Pemecahan audio > 15s di titik hening + validasi panjang frame (`17k+5` / preset) |
+| `backend/src/services/comfyui-client.ts` | Buat | Upload image/audio ke ComfyUI pod, preflight `/object_info`, builder graph JSON |
+| `backend/workspace/workflows/*.json` | Buat | Template workflow `h3_audio_driven.json`, `wan_s2v.json`, `lipsync_postpass.json` |
+| `backend/src/services/adapters/types.ts` | Ubah | Tambah field `drivenAudioUrl`, `audioDrivenMode`, `workflowPreset` di `VideoGenerationRecord` |
+| `backend/src/services/adapters/runpod-video.ts` | Ubah | Gunakan workflow ComfyUI nyata + aset terunggah (bukan graph dummy) |
+| `backend/src/services/adapters/vastai-video.ts` | Ubah | Gunakan workflow ComfyUI nyata + aset terunggah (bukan graph dummy) |
+| `backend/src/utils/blender.ts` | Buat | Deteksi `BLENDER_BIN` & `checkBlenderSuite()` |
+| `backend/scripts/blender/blocking_still.py` | Buat | Render still blocking 3D + depth pass via `bpy` |
+| `backend/scripts/blender/blocking_sequence.py` | Buat | Render frame sequence dengan checkpoint (`use_overwrite = False`) |
+| `backend/src/services/blender-render.ts` | Buat | Queue & runner Blender headless + penyimpan hasil ke `storage/blender/` |
+| `backend/src/routes/blender.ts` | Buat | Endpoint `/blender-blocking` dan `/blender-sequence` |
+| `backend/src/routes/settings.ts` | Ubah | Tambah `GET/PUT /settings/blender` |
+| `backend/src/index.ts` | Ubah | Daftarkan route `/blender` |
+| `frontend/app/composables/useApi.ts` | Ubah | Tambah wrapper API untuk `muxAudio`, `lipsync`, `blender`, dan parameter `merge` |
+| `frontend/app/pages/settings.vue` | Ubah | Tambah bagian status/konfigurasi Blender CLI & preset workflow ComfyUI |
+| `frontend/app/views/drama/episode.vue` | Ubah | Tambah UI opsi mixing di Export, tombol Mux/Lip-Sync di shot, dan modal Denah 3D Blender |
+| `frontend/app/locales/*.json` | Ubah | Tambah terjemahan key baru (minimal `id.json`, `en.json`, dan locale aktif lainnya) |
+| `backend/tests/*.test.ts` | Buat | Unit & integration test untuk FFmpeg mixing, audio chunking, Blender wrapper, dan adapter |
+
+---
+
+## 7. Langkah Implementasi Berurutan (Fase)
+
+### Fase 1 — FFmpeg Audio Muxing & Mixing (Prioritas Pertama)
+1. Implementasikan `backend/src/services/ffmpeg-audio-mix.ts` (`muxShotAudio` + helper `buildEpisodeAudioFilter`).
+2. Perbarui `backend/src/services/ffmpeg-merge.ts` dan `backend/src/routes/merge.ts` agar:
+   - memakai `sb.composedVideoUrl || sb.videoUrl`,
+   - menormalisasi klip hening/non-audio sebelum concat,
+   - menggabungkan `bgmTracks` / `bgmAudioUrl` / `voiceAudioUrl` dengan `sidechaincompress` + `loudnorm`.
+3. Hubungkan auto-mux di `handleVideoComplete()` (`generation.ts`) dan route `POST /storyboards/:id/mux-audio`.
+4. Tambah kontrol mixing di tab Export & kartu shot di `episode.vue` + `useApi.ts`.
+5. **Verifikasi Fase 1:**
+   - Buat test `backend/tests/ffmpeg-audio-mix.test.ts` (menguji pembuatan argumen FFmpeg, kasus audio > durasi video, klip tanpa stream audio, dan integrasi merge end-to-end dengan klip sample mini).
+   - Jalankan `npm run typecheck` di `backend/` dan `node --test backend/tests/ffmpeg-audio-mix.test.ts`.
+
+### Fase 2 — Integrasi Blender Headless
+1. Implementasikan `backend/src/utils/blender.ts` dan route `GET/PUT /settings/blender`.
+2. Tulis `backend/scripts/blender/blocking_still.py` dan `blocking_sequence.py`.
+3. Tambah kolom `blenderBlockingUrl`, `blenderParams` di `schema.ts` & `sqlite-schema.ts`.
+4. Buat `backend/src/services/blender-render.ts` dan `backend/src/routes/blender.ts`.
+5. Tambah UI deteksi Blender di `settings.vue` dan modal **Denah 3D (Blender)** di `episode.vue`.
+6. **Verifikasi Fase 2:**
+   - Buat test `backend/tests/blender-integration.test.ts` (uji parsing JSON konfigurasi, degradasi elegan saat Blender tidak terpasang, dan eksekusi nyata bila `BLENDER_BIN` tersedia).
+
+### Fase 3 — Audio Chunking (> 15s) & ComfyUI Audio-Driven / Lip-Sync
+1. Buat `backend/src/services/audio-chunking.ts` dengan FFmpeg `silencedetect` + pemotongan frame-aligned.
+2. Buat `backend/src/services/comfyui-client.ts` dan template workflow JSON (`h3_audio_driven.json`, `wan_s2v.json`, `lipsync_postpass.json`).
+3. Perbarui `reference-audio.ts`, `tasks.ts`, `types.ts`, `runpod-video.ts`, `vastai-video.ts`, dan `generation.ts` untuk:
+   - upload media ke ComfyUI,
+   - eksekusi multi-chunk berantai (*last-frame chaining*),
+   - recovery per chunk di `recoverVideoTask()`,
+   - endpoint `POST /storyboards/:id/lipsync`.
+4. Perbarui UI `episode.vue` & `settings.vue` untuk memilih workflow audio-driven dan tombol *Lip-Sync*.
+5. **Verifikasi Fase 3:**
+   - Buat test `backend/tests/audio-chunking-and-comfy.test.ts` (mock server ComfyUI untuk menguji upload media, pembagian chunk > 15s, chaining `last_frame`, dan recovery chunk yang gagal).
+
+### Fase 4 — Blender Frame-Sequence Checkpoint + ComfyUI ControlNet
+1. Hubungkan output `blocking_sequence.py` (`frame_0001..NNNN.png` + depth/pose pass) ke `comfyui-client.ts` (`VHS_LoadImagesPath` / `ControlNetApply`).
+2. Pastikan checkpoint per frame di Blender dan checkpoint per chunk di `sys_task` bekerja bersama sehingga kegagalan render hanya mengulang segmen yang belum selesai.
+3. **Verifikasi Fase 4:**
+   - Uji resume `blocking_sequence.py` saat sebagian frame sudah ada di disk, serta validasi payload workflow ControlNet ke mock ComfyUI.
+
+---
+
+## 8. Risiko & Mitigasi
 
 | Risiko | Mitigasi |
 |---|---|
-| AI Chat gratisan memberikan format JSON yang tidak valid (misal: diapit teks basa-basi atau kutipan markdown rusak) | **Parser Sanitizer Cerdas**: Modal impor dilengkapi regex extractor yang otomatis mencari blok `{ ... }` atau `[ ... ]` pertama yang valid dan menghapus markdown pembungkus. |
-| Pengguna menempelkan karakter/adegan yang sudah ada sebelumnya sehingga terjadi duplikasi ID | **Deduplikasi Otomatis**: Backend `asset-import.ts` menggunakan fungsi normalisasi nama dan lokasi yang sama dengan agent resmi untuk mendeteksi kecocokan dan melakukan *merge/update* alih-alih membuat entitas duplikat. |
-| AI Rewrite menghasilkan naskah bercampur bahasa Mandarin karena LLM terbiasa dengan data latihan tertentu | **Double Language Enforcement**: Prompt sistem Bahasa Indonesia (`script_rewriter.id.md`) + `buildLanguageDirective` berbobot "HIGHEST PRIORITY" + pesan eksekusi runtime yang dikirim eksplisit dalam Bahasa Indonesia memastikan model merespons murni dalam Bahasa Indonesia. |
-| Ukuran file locale Bahasa Indonesia (`id.json`) besar dan rentan ada key yang tertinggal | **Key Parity Automated Test**: Dibuat unit test untuk memvalidasi setiap nested key di `en.json` memiliki pasangan padanan di `id.json`. |
+| Durasi audio dialog melebihi durasi video hasil AI, menyebabkan dialog terpotong | `muxShotAudio()` otomatis mendeteksi `durasiAudio > durasiVideo` via `ffprobe` dan memperpanjang frame akhir (`tpad=stop_mode=clone`) agar dialog utuh. |
+| Beberapa klip di episode tidak memiliki audio stream sehingga FFmpeg `concat` gagal | Lakukan normalisasi stream sebelum concat dengan menyuntikkan `anullsrc` (`48kHz stereo`) pada klip tanpa stream audio. |
+| Audio > 15 detik dipotong paksa di tengah kata sehingga lip-sync dan intonasi rusak | `audio-chunking.ts` memprioritaskan pemotongan di titik hening (`silencedetect`), dan setelah video chunk digabung, audio asli utuh di-mux ulang menimpa sambungan. |
+| Pod ComfyUI (RunPod/Vast.ai) tidak memiliki custom node/model yang dibutuhkan | `comfyui-client.ts` mengecek `/object_info` sebelum submit job dan langsung memberi pesan error spesifik node/model apa yang kurang. |
+| Pengguna belum menginstal Blender di mesin lokal/server | `checkBlenderSuite()` melakukan pengecekan aman tanpa crash; fitur Blender berstatus opsional dengan panduan path/instalasi di `settings.vue`, sementara alur utama tetap berjalan normal. |
+| Proses Blender CPU/GPU berat berjalan bersamaan dan membuat sistem hang | `blender-render.ts` menerapkan antrean internal (concurrency = 1) dan batas timeout per render. |
 
 ---
 
-## 6. Kriteria Selesai (Definition of Done)
+## 9. Kriteria Selesai (Definition of Done)
 
-1. Terdapat opsi **Bahasa Indonesia** pada pemilih bahasa di antarmuka (topbar dan halaman pengaturan).
-2. Seluruh teks antarmuka berubah menjadi Bahasa Indonesia saat opsi dipilih.
-3. Ketika proses AI Rewrite dijalankan dengan Bahasa Indonesia aktif, hasil skenario yang tersimpan di episode terbukti menggunakan Bahasa Indonesia (judul adegan `## S01 | ...`, narasi aksi, dan dialog).
-4. Tombol "Salin Prompt AI Chat" tersedia di editor skenario dan tab aset, menghasilkan prompt final yang lengkap dengan teks naskah sumber.
-5. Tombol "Impor JSON Aset" berhasil mem-parsing dan menyimpan data karakter, adegan, dan properti dari AI Chat gratisan ke database SQLite tanpa error.
-6. Seluruh automated test berjalan sukses (`npm run typecheck` dan `node --test`).
+1. **FFmpeg Muxing & Mixing:**
+   - Shot dengan `videoUrl` + `audioUrl` (+ `sfxAudioUrl`) otomatis menghasilkan `composedVideoUrl` dengan dialog dan SFX sinkron tanpa memotong ucapan.
+   - Merge episode menghasilkan video final dengan trek dialog + SFX + BGM (`bgmAudioUrl` atau `bgmTracks` multi-fase) yang memiliki transisi fade dan *auto-ducking*.
+2. **Lip-Sync & Audio > 15 Detik:**
+   - Audio berdurasi > 15 detik dapat diproses di pipeline ComfyUI (`runpod` / `vastai`) melalui pemecahan chunk otomatis + *last-frame chaining*, serta dapat di-recover per chunk.
+   - Tersedia aksi *Lip-Sync Post-Pass* untuk video yang sudah ada.
+3. **Blender Headless:**
+   - Aplikasi mendeteksi instalasi Blender melalui `settings.vue` dan mampu merender still blocking 3D serta frame sequence ber-checkpoint langsung dari workbench `episode.vue`.
+4. **Kualitas & Pengujian:**
+   - `npm run typecheck` di `backend/` lulus tanpa error.
+   - Seluruh unit/integration test baru maupun lama di `backend/tests/` dan `frontend/tests/` lulus 100%.

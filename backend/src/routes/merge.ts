@@ -2,7 +2,7 @@ import { Hono } from 'hono'
 import { and, eq, isNull } from 'drizzle-orm'
 import { db, schema } from '../db/index.js'
 import { success, badRequest } from '../utils/response.js'
-import { mergeEpisodeVideos } from '../services/ffmpeg-merge.js'
+import { mergeEpisodeVideos, type MergeAudioOptions } from '../services/ffmpeg-merge.js'
 import { toSnakeCase } from '../utils/transform.js'
 import { logTaskError, logTaskStart, logTaskSuccess } from '../utils/task-logger.js'
 
@@ -15,16 +15,27 @@ app.post('/episodes/:id/merge', async (c) => {
   if (!ep) return badRequest(c, '剧集不存在')
 
   let storyboardIds: number[] | undefined
+  let audioOptions: MergeAudioOptions = {}
   try {
     const body = await c.req.json()
     if (Array.isArray(body?.storyboard_ids)) {
       storyboardIds = body.storyboard_ids.map(Number).filter(Boolean)
     }
+    if (body && typeof body === 'object') {
+      audioOptions = {
+        useMixedAudio: body.use_mixed_audio !== undefined ? Boolean(body.use_mixed_audio) : undefined,
+        includeBgm: body.include_bgm !== undefined ? Boolean(body.include_bgm) : undefined,
+        bgmVolume: typeof body.bgm_volume === 'number' ? body.bgm_volume : undefined,
+        autoDucking: body.auto_ducking !== undefined ? Boolean(body.auto_ducking) : undefined,
+        keepVideoAudio: body.keep_video_audio !== undefined ? Boolean(body.keep_video_audio) : undefined,
+        preferEpisodeVoice: body.prefer_episode_voice !== undefined ? Boolean(body.prefer_episode_voice) : undefined,
+      }
+    }
   } catch { /* 无 body 时拼接全部 */ }
 
   try {
-    logTaskStart('MergeAPI', 'episode-merge', { episodeId, dramaId: ep.dramaId, storyboardIds })
-    const mergeId = await mergeEpisodeVideos(episodeId, ep.dramaId, storyboardIds)
+    logTaskStart('MergeAPI', 'episode-merge', { episodeId, dramaId: ep.dramaId, storyboardIds, audioOptions })
+    const mergeId = await mergeEpisodeVideos(episodeId, ep.dramaId, storyboardIds, audioOptions)
     logTaskSuccess('MergeAPI', 'episode-merge', { episodeId, mergeId })
     return success(c, { merge_id: mergeId, status: 'processing' })
   } catch (err: any) {

@@ -397,16 +397,17 @@ export function initSqliteSchema(sqlite: Database.Database) {
   }
   // 角色音色由用户上传；旧库补充可空字段，不修改已有角色和图片。
   const characterColumns = new Set((sqlite.prepare('PRAGMA table_info(characters)').all() as { name: string }[]).map(c => c.name))
-  for (const name of ['voice_audio_url', 'voice_audio_name']) {
+  for (const name of ['voice_audio_url', 'voice_audio_name', 'voice_id', 'voice_direction']) {
     if (!characterColumns.has(name)) sqlite.exec(`ALTER TABLE characters ADD COLUMN ${name} TEXT`)
   }
   // 分镜镜头对白音频与 Lip-Sync 音轨及 SFX 音效；旧库补充可空字段
   const storyboardColumns = new Set((sqlite.prepare('PRAGMA table_info(storyboards)').all() as { name: string }[]).map(c => c.name))
-  for (const name of ['dialogue', 'audio_url', 'audio_name', 'sfx_audio_url', 'sfx_audio_name']) {
+  for (const name of ['dialogue', 'audio_url', 'audio_name', 'sfx_audio_url', 'sfx_audio_name', 'blender_blocking_url', 'blender_params']) {
     if (!storyboardColumns.has(name)) sqlite.exec(`ALTER TABLE storyboards ADD COLUMN ${name} TEXT`)
   }
   // 剧集背景音乐 (BGM) 与全集独立配音音轨
   const episodeColumns = new Set((sqlite.prepare('PRAGMA table_info(episodes)').all() as { name: string }[]).map(c => c.name))
+  if (!episodeColumns.has('audio_mode')) sqlite.exec("ALTER TABLE episodes ADD COLUMN audio_mode TEXT NOT NULL DEFAULT 'separate'")
   for (const name of ['bgm_audio_url', 'bgm_audio_name', 'bgm_tracks', 'voice_audio_url', 'voice_audio_name']) {
     if (!episodeColumns.has(name)) sqlite.exec(`ALTER TABLE episodes ADD COLUMN ${name} TEXT`)
   }

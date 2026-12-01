@@ -144,7 +144,19 @@ Klik ganda file `start.bat` di folder utama proyek, atau jalankan via terminal:
 ```cmd
 .\start.bat
 ```
-Skrip ini akan otomatis menyalakan backend, frontend, dan membuka browser di `http://localhost:3013`.
+Skrip ini menyalakan layanan secara tersembunyi dan membuka `http://127.0.0.1:3013` setelah backend, frontend, serta koneksi API melalui frontend siap.
+
+Saat launcher bekerja, jendela progres menampilkan pemeriksaan awal, status backend dan frontend, validasi koneksi API, serta waktu berjalan. Indikator bergerak selama menunggu layanan siap. Setelah berhasil, jendela menampilkan status siap lalu menutup otomatis; bila gagal, rincian masalah dan tombol **Buka log** tetap tersedia. Tombol **Sembunyikan** menyembunyikan progres sementara startup tetap berjalan. Untuk menjalankan launcher tanpa antarmuka progres, gunakan opsi PowerShell `-NoProgress`; `-NoDialogs` juga menonaktifkan antarmuka ini untuk pengujian otomatis.
+
+- Klik ganda: mulai aplikasi atau pulihkan layanan yang mati. Jika kedua layanan sudah sehat, muncul konfirmasi untuk menghentikannya.
+- `start.bat start`: pastikan kedua layanan berjalan; layanan yang sehat tetap dipertahankan.
+- `start.bat stop`: hentikan proses aplikasi dari folder proyek ini.
+- `start.bat restart`: mulai ulang kedua layanan.
+- `start.bat status`: tampilkan status kesiapan dan PID setiap layanan di terminal.
+
+Launcher memeriksa Node.js, berkas dependensi, dan modul SQLite sebelum menjalankan backend. Jika port digunakan aplikasi lain, launcher menampilkan PID pemilik port dan tidak menghentikannya. Kegagalan startup ditampilkan dengan lokasi log; browser tidak dibuka jika salah satu layanan belum siap.
+
+Log tersedia di folder utama: `backend.runtime.log`, `backend.error.log`, `frontend.runtime.log`, dan `frontend.error.log`. Satu generasi log sebelumnya disimpan dengan akhiran `.previous.log`. Pemeriksaan launcher terisolasi dapat dijalankan melalui `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test-start-app.ps1`.
 
 #### Cara 2: Manual Development Mode
 Jalankan di dua jendela terminal:
@@ -164,6 +176,14 @@ Buka browser di: `http://localhost:3013`.
 ---
 
 ## 📖 Panduan Visual
+
+Ekspor PDF episode memisahkan **Referensi Aset** (karakter, lokasi, properti, dan arahan suara) dari **Storyboard per Bagian**. Di dialog ekspor, pilih batas durasi 5, 10, 15, atau 30 detik (default 30), pilih file referensi atau bagian storyboard, lalu klik **Cetak / Simpan PDF Terpilih** untuk menyimpan masing-masing file. **Unduh HTML Cetak** dan **Salin Teks AI** juga mengikuti file yang dipilih.
+
+Tombol **Generate Video** di aplikasi tetap bekerja per shot. Untuk Alibaba atau generator yang menerima satu video berisi beberapa shot, pilih bagian lalu gunakan **Salin Prompt Bagian**: prompt gabungan tersebut merupakan satu permintaan video maksimal 30 detik, dengan timeline tiap shot di dalamnya. Prompt yang sama juga tercantum di PDF bagian tersebut. Unggah gambar referensi melalui input referensi generator.
+
+PDF storyboard memakai format ringkas **Video Generation Brief**: pengaturan keluaran, aturan generasi, ID referensi aset, timeline shot lokal, dan kontinuitas. Instruksi, visual, dan dialog hanya dicantumkan sekali; teks yang disalin memakai data yang sama. Prompt keyframe dan detail audio tambahan bersifat opsional. Jika dialog berada pada shot yang melewati batas file, teksnya diberi label **Unassigned source dialogue** dan perlu dialokasikan waktunya sebelum generasi agar AI tidak mengulang seluruh dialog di setiap fragmen.
+
+Pembagian menggunakan rentang waktu tetap: dengan batas 30 detik, Bagian 1 mencakup 0-30 detik (30 detik pertama), Bagian 2 mencakup 30-60 detik, lalu 60-90 detik, dan seterusnya. Bagian terakhir dapat lebih pendek. Shot yang melewati batas waktu dipecah menjadi fragmen dengan nomor shot asli, rentang waktu sumber, dan petunjuk kelanjutan. Setiap storyboard menunjuk ke file referensi aset terpisah dan frame akhir bagian sebelumnya. Untuk shot terpecah, tinjau alokasi aksi/dialog sebelum generasi agar naskah sumber tidak diulang di tiap fragmen. Pilih batas sesuai kemampuan model video yang digunakan.
 
 Alur lengkap pembuatan drama dari novel hingga video selesai:
 

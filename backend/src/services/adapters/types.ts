@@ -111,6 +111,11 @@ export interface VideoGenerationRecord {
   seed?: number | null
   promptExtend?: number | boolean | null
   watermark?: number | boolean | null
+  drivenAudioUrl?: string | null
+  audioDrivenMode?: string | null
+  workflowPreset?: string | null
+  blenderSequenceDir?: string | null
+  comfyGraph?: Record<string, any> | null
   // ... 其他字段
 }
 

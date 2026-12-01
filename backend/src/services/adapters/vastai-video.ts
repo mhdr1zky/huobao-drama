@@ -37,8 +37,10 @@ export class VastAIVideoAdapter implements VideoProviderAdapter {
       } catch {}
     }
 
-    // ComfyUI /prompt payload graph
-    const payload = {
+    // ComfyUI /prompt payload graph (gunakan graph preset jika sudah dibangun)
+    const payload = record.comfyGraph
+      ? { prompt: record.comfyGraph, client_id: `huobao-task-${record.id}` }
+      : {
       prompt: {
         "3": {
           "class_type": "KSampler",

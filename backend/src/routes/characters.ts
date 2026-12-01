@@ -15,6 +15,22 @@ import { logTaskError, logTaskStart, logTaskSuccess } from '../utils/task-logger
 const app = new Hono()
 const CHARACTER_IMAGE_SIZE = '1920x1080'
 
+app.put('/:id/elevenlabs-voice', async c => {
+  const id = Number(c.req.param('id'))
+  if (!Number.isSafeInteger(id) || id <= 0) return badRequest(c, 'ID karakter tidak valid.')
+  const body = await c.req.json().catch(() => null)
+  if (typeof body?.voice_id !== 'string' || !/^[a-zA-Z0-9_-]{0,128}$/.test(body.voice_id)) {
+    return badRequest(c, 'Voice ID tidak valid.')
+  }
+  if (body.voice_direction !== undefined && (typeof body.voice_direction !== 'string' || body.voice_direction.length > 600)) return badRequest(c, 'Arahan suara maksimal 600 karakter.')
+  const row = db.update(schema.characters).set({ voiceId: body.voice_id || null,
+    ...(body.voice_direction !== undefined ? { voiceDirection: body.voice_direction.trim() || null } : {}), updatedAt: now() })
+    .where(and(eq(schema.characters.id, id), isNull(schema.characters.deletedAt)))
+    .returning({ id: schema.characters.id, voice_id: schema.characters.voiceId }).get()
+  if (!row) return notFound(c, 'Karakter tidak ditemukan.')
+  return success(c, row)
+})
+
 // 用户上传的角色音色样本独立于生图和 AI 提取，跨剧集复用同一个角色绑定。
 app.post('/:id/voice', bodyLimit({ maxSize: AUDIO_MAX_BYTES + 64 * 1024,
   onError: c => badRequest(c, '音频文件大小不能超过 20MB'),

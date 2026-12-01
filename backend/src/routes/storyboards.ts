@@ -4,8 +4,74 @@ import { db, getInsertId, schema } from '../db/index.js'
 import { success, created, now, badRequest } from '../utils/response.js'
 import { toSnakeCase } from '../utils/transform.js'
 import { logTaskPayload, logTaskStart, logTaskSuccess } from '../utils/task-logger.js'
+import { HTTPException } from 'hono/http-exception'
+import { generateShotAudio, planShotAudio } from '../services/shot-audio.js'
+import { muxShotAudio } from '../services/ffmpeg-audio-mix.js'
+import { generateVideo } from '../services/generation.js'
 
 const app = new Hono()
+
+app.get('/:id/audio-plan', async c => {
+  try {
+    const { shot, payload } = await planShotAudio(Number(c.req.param('id')))
+    return success(c, { ready: true, has_audio: !!shot.audioUrl, characters: payload.inputs.reduce((sum, input) => sum + input.text.length, 0) })
+  } catch (error) {
+    if (error instanceof HTTPException) return c.json({ code: error.status, message: error.message }, error.status)
+    return badRequest(c, (error as Error).message)
+  }
+})
+app.post('/:id/generate-audio', async c => {
+  const body = await c.req.json().catch(() => null)
+  if (!body || typeof body.replace !== 'boolean') return badRequest(c, 'Parameter replace harus boolean.')
+  try { return success(c, await generateShotAudio(Number(c.req.param('id')), body.replace)) }
+  catch (error) {
+    if (error instanceof HTTPException) return c.json({ code: error.status, message: error.message }, error.status)
+    return badRequest(c, (error as Error).message)
+  }
+})
+
+app.post('/:id/mux-audio', async c => {
+  const id = Number(c.req.param('id'))
+  const body = await c.req.json().catch(() => ({}))
+  try {
+    const result = await muxShotAudio(id, {
+      keepVideoAudio: body?.keep_video_audio !== undefined ? Boolean(body.keep_video_audio) : undefined,
+      videoAudioVolume: typeof body?.video_audio_volume === 'number' ? body.video_audio_volume : undefined,
+      dialogueVolume: typeof body?.dialogue_volume === 'number' ? body.dialogue_volume : undefined,
+      sfxVolume: typeof body?.sfx_volume === 'number' ? body.sfx_volume : undefined,
+      autoDucking: body?.auto_ducking !== undefined ? Boolean(body.auto_ducking) : undefined,
+    })
+    return success(c, result)
+  } catch (error) {
+    return badRequest(c, (error as Error).message)
+  }
+})
+
+app.post('/:id/lipsync', async c => {
+  const id = Number(c.req.param('id'))
+  const body = await c.req.json().catch(() => ({}))
+  try {
+    const [sb] = await db.select().from(schema.storyboards).where(eq(schema.storyboards.id, id))
+    if (!sb) return badRequest(c, 'Storyboard tidak ditemukan')
+    if (!sb.videoUrl) return badRequest(c, 'Shot belum memiliki video untuk disinkronkan')
+    if (!sb.audioUrl) return badRequest(c, 'Shot belum memiliki audio dialog (audio_url)')
+    const [ep] = await db.select().from(schema.episodes).where(eq(schema.episodes.id, sb.episodeId))
+    const taskId = await generateVideo({
+      storyboardId: sb.id,
+      dramaId: ep?.dramaId,
+      prompt: sb.videoPrompt || sb.description || 'Lip-sync pass',
+      referenceVideoUrls: [sb.videoUrl],
+      drivenAudioUrl: sb.audioUrl,
+      audioDrivenMode: 'lipsync_postpass',
+      workflowPreset: 'lipsync_postpass',
+      configId: body?.config_id || ep?.videoConfigId || undefined,
+      forceNew: true,
+    })
+    return success(c, { task_id: taskId, status: 'processing' })
+  } catch (error) {
+    return badRequest(c, (error as Error).message)
+  }
+})
 
 async function syncStoryboardCharacters(storyboardId: number, characterIds: number[]) {
   await db.delete(schema.storyboardCharacters)

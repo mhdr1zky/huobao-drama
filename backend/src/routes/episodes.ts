@@ -58,7 +58,7 @@ app.put('/:id', async (c) => {
   const id = Number(c.req.param('id'))
   const body = await c.req.json()
 
-  const allowed = ['content', 'script_content', 'title', 'description', 'status', 'resolution', 'bgm_audio_url', 'bgm_audio_name', 'bgm_tracks', 'voice_audio_url', 'voice_audio_name']
+  const allowed = ['content', 'script_content', 'title', 'description', 'status', 'resolution', 'audio_mode', 'bgm_audio_url', 'bgm_audio_name', 'bgm_tracks', 'voice_audio_url', 'voice_audio_name']
   const updates: Record<string, any> = {}
   for (const key of allowed) {
     if (key in body) updates[key] = body[key]
@@ -70,6 +70,16 @@ app.put('/:id', async (c) => {
 
   // Map snake_case to camelCase for drizzle
   const drizzleUpdates: Record<string, any> = { updatedAt: now() }
+  if ('audio_mode' in updates) {
+    if (!['native', 'separate'].includes(updates.audio_mode)) return badRequest(c, 'Mode audio tidak valid.')
+    drizzleUpdates.audioMode = updates.audio_mode
+  }
+  for (const [snake, camel] of Object.entries({ bgm_audio_url: 'bgmAudioUrl', bgm_audio_name: 'bgmAudioName', bgm_tracks: 'bgmTracks', voice_audio_url: 'voiceAudioUrl', voice_audio_name: 'voiceAudioName' })) {
+    if (snake in updates) {
+      if (updates[snake] !== null && typeof updates[snake] !== 'string') return badRequest(c, `${snake} harus berupa teks.`)
+      drizzleUpdates[camel] = updates[snake]
+    }
+  }
   if ('content' in updates) drizzleUpdates.content = updates.content
   if ('script_content' in updates) drizzleUpdates.scriptContent = updates.script_content
   if ('title' in updates) drizzleUpdates.title = updates.title
