@@ -30,6 +30,7 @@ export interface VastInstance {
   id: number
   actual_status: string
   intended_status?: string
+  status_msg?: string
   public_ipaddr?: string
   ssh_host?: string
   ssh_port?: number
@@ -187,6 +188,45 @@ export async function listInstances(apiKey: string): Promise<VastInstance[]> {
  * aplikasi hanya butuh akses SSH atau port terbuka untuk memanggil API.
  * Image default: pytorch dengan CUDA – bisa diganti sesuai kebutuhan.
  */
+const DEFAULT_H3_ONSTART = [
+  '#!/bin/bash',
+  '(exec > >(tee -a /root/huobao-setup.log) 2>&1',
+  'C=""; for d in /workspace/ComfyUI /opt/ComfyUI /opt/workspace-internal/ComfyUI /root/ComfyUI /app/ComfyUI; do [ -d "$d/custom_nodes" ] && C="$d" && break; done',
+  'if [ -z "$C" ]; then C=$(dirname "$(find / -maxdepth 4 -name "main.py" -path "*ComfyUI*" 2>/dev/null | head -n1)"); fi',
+  'echo "[huobao] ComfyUI dir: $C"',
+  '[ -z "$C" ] || [ ! -d "$C" ] && exit 1',
+  'PY=$(command -v python3 || echo /venv/main/bin/python)',
+  '[ -x /venv/main/bin/python ] && PY=/venv/main/bin/python',
+  'echo "[huobao] Python: $PY"',
+  'cd "$C/custom_nodes" || exit 0',
+  'for r in kijai/ComfyUI-KJNodes Kosinkadink/ComfyUI-VideoHelperSuite T8mars/comfyui-minimax-h3-audio-T8 alisson-anjos/ComfyUI-Molmo2-H3; do',
+  '  d=$(basename "$r"); [ -d "$d" ] || git clone -q --depth 1 "https://github.com/$r"',
+  'done',
+  'for d in ComfyUI-KJNodes ComfyUI-VideoHelperSuite comfyui-minimax-h3-audio-T8; do',
+  '  [ -f "$d/requirements.txt" ] && "$PY" -m pip install -q --root-user-action=ignore -r "$d/requirements.txt"',
+  'done',
+  '"$PY" -m pip install -q --root-user-action=ignore --no-deps molmo_utils',
+  'M="$C/models"; H="https://huggingface.co"',
+  'mkdir -p "$M/diffusion_models" "$M/loras" "$M/vae" "$M/text_encoders/Molmo2-8B-Minimax-H3/projections" "$M/text_encoders/Molmo2-8B-Minimax-H3/quantization"',
+  'dl() { [ -s "$1" ] || curl -sfL --retry 3 -o "$1" "$2"; }',
+  'dl "$M/diffusion_models/PRISM_DMAD_PDMD_int8.safetensors" "$H/MiniMax-H3/PRISM-DMAD/resolve/main/PRISM_DMAD_PDMD_int8.safetensors" &',
+  'dl "$M/loras/h3-realism-people-t2v-i2v-r2v.safetensors" "$H/fal/MiniMax-H3-Realism-People-LoRA/resolve/main/h3-realism-people-t2v-i2v-r2v.safetensors" &',
+  'dl "$M/vae/minimax_h3_video_vae_int8_convrot.safetensors" "$H/Comfy-Org/MiniMax-H3/resolve/main/vae/minimax_h3_video_vae_int8_convrot.safetensors" &',
+  'MO="$M/text_encoders/Molmo2-8B-Minimax-H3"',
+  'for f in molmo2_8b_int8_convrot.safetensors projections/molmo2-8b-h3-tap24-phaseb-pilot.safetensors config.json configuration_molmo2.py convrot_config.json convrot_runtime.py generation_config.json image_processing_molmo2.py merges.txt modeling_molmo2.py preprocessor_config.json processing_molmo2.py processor_config.json special_tokens_map.json tokenizer.json tokenizer_config.json vocab.json added_tokens.json chat_template.jinja video_preprocessor_config.json video_processing_molmo2.py quantization/convrot_runtime.py; do',
+  '  dl "$MO/$f" "$H/Alissonerdx/Molmo2-8B-Minimax-H3/resolve/main/$f" &',
+  'done',
+  'wait',
+  'if command -v supervisorctl >/dev/null 2>&1 && supervisorctl status comfyui >/dev/null 2>&1; then',
+  '  supervisorctl restart comfyui || true',
+  'else',
+  '  pkill -f "main.py.*8188" || true',
+  '  nohup "$PY" "$C/main.py" --listen 0.0.0.0 --port 8188 > /root/comfyui.log 2>&1 &',
+  'fi',
+  'touch /tmp/.huobao_h3_ready',
+  ') &',
+].join('\n')
+
 export async function rentInstance(
   apiKey: string,
   offerId: number,
@@ -198,14 +238,22 @@ export async function rentInstance(
     onstart?: string
   } = {},
 ): Promise<{ instanceId: number; instanceApiKey?: string }> {
+  const hasCustomImage = Boolean(opts.image || process.env.VAST_IMAGE)
   const payload: Record<string, unknown> = {
-    image: opts.image ?? (process.env.VAST_IMAGE || 'yanwk/comfyui-boot:cu124'),
-    disk: opts.diskGb ?? Number(process.env.VAST_DISK_GB || 60),
-    runtype: opts.runtype ?? 'ssh',
+    image: opts.image ?? (process.env.VAST_IMAGE || 'vastai/comfy:v0.46.0-cuda-12.9-py312'),
+    disk: opts.diskGb ?? Number(process.env.VAST_DISK_GB || 150),
+    runtype: opts.runtype ?? (hasCustomImage ? 'args' : 'ssh'),
     target_state: 'running',
+    env: opts.env && Object.keys(opts.env).length
+      ? opts.env
+      : {
+          '-p 8188:8188': '1',
+          PORTAL_CONFIG: 'localhost:8188:8188:/:ComfyUI',
+          COMFYUI_ARGS: '--listen 0.0.0.0 --port 8188',
+        },
   }
-  if (opts.env && Object.keys(opts.env).length) payload.env = opts.env
-  if (opts.onstart) payload.onstart = opts.onstart
+  const onstartScript = opts.onstart ?? process.env.VAST_ONSTART ?? (hasCustomImage ? undefined : DEFAULT_H3_ONSTART)
+  if (onstartScript) payload.onstart = onstartScript
 
   const data = await vastRequest<any>(apiKey, 'PUT', `/asks/${offerId}/`, payload)
 
@@ -265,7 +313,13 @@ export async function waitForRunning(
         attempt,
       })
       if (inst.actual_status === 'running') return inst
+      if (inst.intended_status === 'stopped' || inst.actual_status === 'exited' || inst.actual_status === 'error') {
+        const reason = inst.status_msg?.trim() || `actual_status=${inst.actual_status}, intended_status=${inst.intended_status}`
+        await destroyInstance(apiKey, instanceId)
+        throw new Error(`Pod Vast.ai ${instanceId} gagal startup: ${reason}`)
+      }
     } catch (err: any) {
+      if (err?.message?.startsWith('Pod Vast.ai ')) throw err
       logTaskProgress('VastAI', 'poll-instance-error', { instanceId, attempt, error: err.message })
     }
   }
@@ -331,8 +385,38 @@ export async function getOrProvisionPod(
 
 /** Alias lama – dipakai oleh vastai-video.ts */
 export async function getOrProvisionComfyUIPod(apiKey: string, maxBudgetPerHour = 1.0): Promise<string> {
-  const { instance } = await getOrProvisionPod(apiKey, maxBudgetPerHour)
-  return buildInstanceEndpoint(instance)
+  const { instanceId, instance } = await getOrProvisionPod(apiKey, maxBudgetPerHour)
+  const endpoint = buildInstanceEndpoint(instance)
+  try {
+    await waitForComfyUIReady(endpoint)
+  } catch (err) {
+    await destroyInstance(apiKey, instanceId)
+    throw err
+  }
+  return endpoint
+}
+
+async function waitForComfyUIReady(endpointUrl: string, timeoutMs = 900_000): Promise<void> {
+  const start = Date.now()
+  let httpReadyLogged = false
+  while (Date.now() - start < timeoutMs) {
+    try {
+      const res = await fetch(`${endpointUrl}/object_info`, { signal: AbortSignal.timeout(8_000) })
+      if (res.ok) {
+        if (!httpReadyLogged) {
+          httpReadyLogged = true
+          logTaskProgress('VastAI', 'comfyui-http-up-waiting-nodes', { endpointUrl })
+        }
+        const info = await res.json() as Record<string, unknown>
+        if ('MolmoH3ReferenceToVideo' in info && 'MiniMaxH3AudioLatentControlT8' in info && 'VHS_VideoCombine' in info) {
+          logTaskSuccess('VastAI', 'comfyui-http-ready', { endpointUrl, nodesReady: true })
+          return
+        }
+      }
+    } catch { /* container/setup masih berjalan */ }
+    await new Promise(r => setTimeout(r, 8_000))
+  }
+  throw new Error(`ComfyUI + node H3 di ${endpointUrl} belum siap setelah ${Math.round(timeoutMs / 1000)}s`)
 }
 
 // ─── Internal ─────────────────────────────────────────────────────────────────
@@ -344,7 +428,7 @@ function buildInstanceEndpoint(inst: VastInstance): string {
   return `http://${host}:${port}`
 }
 
-function resetIdleTimer(apiKey: string, idleMinutes = 15) {
+function resetIdleTimer(apiKey: string, idleMinutes = Number(process.env.VAST_IDLE_MINUTES || 45)) {
   if (!currentPod) return
   if (currentPod.idleTimer) clearTimeout(currentPod.idleTimer)
   currentPod.idleTimer = setTimeout(() => {
