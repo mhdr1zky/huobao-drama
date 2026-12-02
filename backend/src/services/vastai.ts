@@ -208,8 +208,8 @@ const DEFAULT_H3_ONSTART = [
   '"$PY" -m pip install -q --root-user-action=ignore --no-deps molmo_utils',
   'M="$C/models"; H="https://huggingface.co"',
   'mkdir -p "$M/diffusion_models" "$M/loras" "$M/vae" "$M/text_encoders/Molmo2-8B-Minimax-H3/projections" "$M/text_encoders/Molmo2-8B-Minimax-H3/quantization"',
-  'dl() { [ -s "$1" ] || curl -sfL --retry 3 -o "$1" "$2"; }',
-  'dl "$M/diffusion_models/PRISM_DMAD_PDMD_int8.safetensors" "$H/MiniMax-H3/PRISM-DMAD/resolve/main/PRISM_DMAD_PDMD_int8.safetensors" &',
+  'dl() { if [ ! -s "$1" ]; then if command -v aria2c >/dev/null 2>&1; then aria2c -q -x 16 -s 16 -d "$(dirname "$1")" -o "$(basename "$1")" "$2"; else curl -sfL --retry 3 -o "$1" "$2"; fi; fi; }',
+  'dl "$M/diffusion_models/PRISM_DMAD_PDMD_int8.safetensors" "$H/Woovee/h3-prism-dmad-pdmd-runpod/resolve/main/diffusion_models/PRISM_DMAD_PDMD_int8.safetensors" &',
   'dl "$M/loras/h3-realism-people-t2v-i2v-r2v.safetensors" "$H/fal/MiniMax-H3-Realism-People-LoRA/resolve/main/h3-realism-people-t2v-i2v-r2v.safetensors" &',
   'dl "$M/vae/minimax_h3_video_vae_int8_convrot.safetensors" "$H/Comfy-Org/MiniMax-H3/resolve/main/vae/minimax_h3_video_vae_int8_convrot.safetensors" &',
   'MO="$M/text_encoders/Molmo2-8B-Minimax-H3"',
@@ -238,11 +238,10 @@ export async function rentInstance(
     onstart?: string
   } = {},
 ): Promise<{ instanceId: number; instanceApiKey?: string }> {
-  const hasCustomImage = Boolean(opts.image || process.env.VAST_IMAGE)
   const payload: Record<string, unknown> = {
     image: opts.image ?? (process.env.VAST_IMAGE || 'vastai/comfy:v0.46.0-cuda-12.9-py312'),
     disk: opts.diskGb ?? Number(process.env.VAST_DISK_GB || 150),
-    runtype: opts.runtype ?? (hasCustomImage ? 'args' : 'ssh'),
+    runtype: opts.runtype ?? 'ssh',
     target_state: 'running',
     env: opts.env && Object.keys(opts.env).length
       ? opts.env
@@ -252,7 +251,7 @@ export async function rentInstance(
           COMFYUI_ARGS: '--listen 0.0.0.0 --port 8188',
         },
   }
-  const onstartScript = opts.onstart ?? process.env.VAST_ONSTART ?? (hasCustomImage ? undefined : DEFAULT_H3_ONSTART)
+  const onstartScript = opts.onstart ?? process.env.VAST_ONSTART ?? DEFAULT_H3_ONSTART
   if (onstartScript) payload.onstart = onstartScript
 
   const data = await vastRequest<any>(apiKey, 'PUT', `/asks/${offerId}/`, payload)

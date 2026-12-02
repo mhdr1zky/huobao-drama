@@ -1,18 +1,15 @@
-# Pre-baked ComfyUI + MiniMax H3 Audio-Driven image for Vast.ai Auto-Rent
-# Build & push (example):
-#   docker build -f Dockerfile.vastai-h3 -t <your-dockerhub-user>/huobao-comfy-h3:latest .
-#   docker push <your-dockerhub-user>/huobao-comfy-h3:latest
-# Then set in backend/.env:
-#   VAST_IMAGE=<your-dockerhub-user>/huobao-comfy-h3:latest
-#   VAST_DISK_GB=150
-
+# Pre-baked ComfyUI + H3 Custom Nodes + LoRA/VAE image for Vast.ai Auto-Rent
+# (Large 20GB+ diffusion/text-encoder weights are fetched at pod boot onto the 150GB pod disk via aria2c)
 FROM vastai/comfy:v0.46.0-cuda-12.9-py312
 
 ENV COMFY_DIR=/opt/workspace-internal/ComfyUI \
     PY=/venv/main/bin/python \
     HF_BASE=https://huggingface.co
 
-# 1. Install custom nodes
+# 1. Install aria2 for fast multi-connection model download on Vast.ai pod
+RUN apt-get update -qq && apt-get install -y --no-install-recommends aria2 && rm -rf /var/lib/apt/lists/*
+
+# 2. Install custom nodes & Python dependencies
 RUN cd "${COMFY_DIR}/custom_nodes" && \
     for r in kijai/ComfyUI-KJNodes Kosinkadink/ComfyUI-VideoHelperSuite T8mars/comfyui-minimax-h3-audio-T8 alisson-anjos/ComfyUI-Molmo2-H3; do \
       d=$(basename "$r"); [ -d "$d" ] || git clone --depth 1 "https://github.com/$r"; \
@@ -22,23 +19,12 @@ RUN cd "${COMFY_DIR}/custom_nodes" && \
     done && \
     "${PY}" -m pip install --no-cache-dir --root-user-action=ignore --no-deps molmo_utils
 
-# 2. Download H3 models, LoRA, VAE & Molmo2 text encoder
+# 3. Pre-bake smaller H3 LoRA & VAE weights
 RUN M="${COMFY_DIR}/models" && \
     mkdir -p "$M/diffusion_models" "$M/loras" "$M/vae" \
              "$M/text_encoders/Molmo2-8B-Minimax-H3/projections" \
              "$M/text_encoders/Molmo2-8B-Minimax-H3/quantization" && \
-    curl -sfL --retry 3 -o "$M/diffusion_models/PRISM_DMAD_PDMD_int8.safetensors" \
-      "${HF_BASE}/MiniMax-H3/PRISM-DMAD/resolve/main/PRISM_DMAD_PDMD_int8.safetensors" && \
     curl -sfL --retry 3 -o "$M/loras/h3-realism-people-t2v-i2v-r2v.safetensors" \
       "${HF_BASE}/fal/MiniMax-H3-Realism-People-LoRA/resolve/main/h3-realism-people-t2v-i2v-r2v.safetensors" && \
     curl -sfL --retry 3 -o "$M/vae/minimax_h3_video_vae_int8_convrot.safetensors" \
-      "${HF_BASE}/Comfy-Org/MiniMax-H3/resolve/main/vae/minimax_h3_video_vae_int8_convrot.safetensors" && \
-    MO="$M/text_encoders/Molmo2-8B-Minimax-H3" && \
-    for f in molmo2_8b_int8_convrot.safetensors projections/molmo2-8b-h3-tap24-phaseb-pilot.safetensors \
-             config.json configuration_molmo2.py convrot_config.json convrot_runtime.py generation_config.json \
-             image_processing_molmo2.py merges.txt modeling_molmo2.py preprocessor_config.json processing_molmo2.py \
-             processor_config.json special_tokens_map.json tokenizer.json tokenizer_config.json vocab.json \
-             added_tokens.json chat_template.jinja video_preprocessor_config.json video_processing_molmo2.py \
-             quantization/convrot_runtime.py; do \
-      curl -sfL --retry 3 -o "$MO/$f" "${HF_BASE}/Alissonerdx/Molmo2-8B-Minimax-H3/resolve/main/$f"; \
-    done
+      "${HF_BASE}/Comfy-Org/MiniMax-H3/resolve/main/vae/minimax_h3_video_vae_int8_convrot.safetensors"
