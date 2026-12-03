@@ -63,6 +63,7 @@ export const sqliteSchemaStatements = [
     final_prompt TEXT,
     personality TEXT,
     image_url TEXT,
+    face_image_url TEXT,
     voice_audio_url TEXT,
     voice_audio_name TEXT,
     reference_images TEXT,
@@ -107,6 +108,7 @@ export const sqliteSchemaStatements = [
     atmosphere TEXT,
     image_prompt TEXT,
     video_prompt TEXT,
+    facial_continuity TEXT,
     bgm_prompt TEXT,
     sound_effect TEXT,
     dialogue TEXT,
@@ -443,12 +445,12 @@ export function initSqliteSchema(sqlite: Database.Database) {
   }
   // 角色音色由用户上传；旧库补充可空字段，不修改已有角色和图片。
   const characterColumns = new Set((sqlite.prepare('PRAGMA table_info(characters)').all() as { name: string }[]).map(c => c.name))
-  for (const name of ['voice_audio_url', 'voice_audio_name', 'voice_id', 'voice_direction']) {
+  for (const name of ['voice_audio_url', 'voice_audio_name', 'voice_id', 'voice_direction', 'face_image_url']) {
     if (!characterColumns.has(name)) sqlite.exec(`ALTER TABLE characters ADD COLUMN ${name} TEXT`)
   }
   // 分镜镜头对白音频与 Lip-Sync 音轨及 SFX 音效；旧库补充可空字段
   const storyboardColumns = new Set((sqlite.prepare('PRAGMA table_info(storyboards)').all() as { name: string }[]).map(c => c.name))
-  for (const name of ['dialogue', 'audio_url', 'audio_name', 'sfx_audio_url', 'sfx_audio_name', 'blender_blocking_url', 'blender_params']) {
+  for (const name of ['dialogue', 'audio_url', 'audio_name', 'sfx_audio_url', 'sfx_audio_name', 'blender_blocking_url', 'blender_params', 'facial_continuity']) {
     if (!storyboardColumns.has(name)) sqlite.exec(`ALTER TABLE storyboards ADD COLUMN ${name} TEXT`)
   }
   // 剧集背景音乐 (BGM) 与全集独立配音音轨

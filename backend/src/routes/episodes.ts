@@ -222,7 +222,7 @@ app.get('/:episode_id/storyboards', async (c) => {
     .where(and(eq(schema.storyboards.episodeId, episodeId), isNull(schema.storyboards.deletedAt)))
     .orderBy(schema.storyboards.storyboardNumber, schema.storyboards.id)
   const opening = rows[0]
-  const incoming = opening && !opening.firstFrameImage ? await incomingSceneAnchor(episodeId, opening.id) : undefined
+  const incoming = opening ? await incomingSceneAnchor(episodeId, opening.id) : undefined
   const episode = db.select().from(schema.episodes).where(eq(schema.episodes.id, episodeId)).get()
   const target = episode && sceneAnchorTarget(episode)
 
@@ -257,6 +257,7 @@ app.get('/:episode_id/storyboards', async (c) => {
   return success(c, rows.map((row, index) => ({
     ...toSnakeCase(row),
     sfx_pending: episode?.audioMode !== 'native' && isShotSfxPending(row.id, row.videoUrl),
+    previous_shot_anchor_image: index === 0 ? incoming : rows[index - 1]?.lastFrameImage || undefined,
     continuity_first_frame_image: row.firstFrameImage ? undefined
       : index === 0 ? incoming : rows[index - 1]?.lastFrameImage || undefined,
     continuity_target_status: row.id === anchor?.id && row.lastFrameImage

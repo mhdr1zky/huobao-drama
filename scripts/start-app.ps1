@@ -89,8 +89,8 @@ function New-AppConfiguration {
         Node = (Get-Command node.exe -ErrorAction Stop).Source
         Services = @(
             [pscustomobject]@{ Name = 'backend'; Directory = $backend; Port = $BackendPort
-                Cli = (Join-Path $backend 'node_modules\tsx\dist\cli.mjs')
-                Arguments = @('watch', 'src/index.ts'); HealthPath = '/api/v1/health' },
+                Cli = (Join-Path $backend 'node_modules\tsx\dist\loader.mjs')
+                Entry = (Join-Path $backend 'src\index.ts'); HealthPath = '/api/v1/health' },
             [pscustomobject]@{ Name = 'frontend'; Directory = $frontend; Port = $FrontendPort
                 Cli = (Join-Path $frontend 'node_modules\nuxt\bin\nuxt.mjs')
                 Arguments = @('dev', '--port', "$FrontendPort", '--host', '127.0.0.1'); HealthPath = '/' }
@@ -193,13 +193,13 @@ function Start-AppService {
     }
     $supervisor = Join-Path $PSScriptRoot 'supervise-service.mjs'
     $lifecycleLog = Join-Path $Configuration.Root "$($Service.Name).lifecycle.log"
-    $serviceArguments = $Service.Arguments
+    $serviceArguments = @(('"' + $Service.Cli + '"')) + $Service.Arguments
     if ($Service.Name -eq 'backend') {
-        $entry = Join-Path $Service.Directory 'src\index.ts'
-        $serviceArguments = @(('"' + $entry + '"'))
+        # Run the server directly so the supervisor owns the process listening on the port.
+        $loader = [uri]::new($Service.Cli).AbsoluteUri
+        $serviceArguments = @('--import', ('"' + $loader + '"'), ('"' + $Service.Entry + '"'))
     }
-    $arguments = @(('"' + $supervisor + '"'), $Service.Name, ('"' + $lifecycleLog + '"'),
-        ('"' + $Service.Cli + '"')) + $serviceArguments
+    $arguments = @(('"' + $supervisor + '"'), $Service.Name, ('"' + $lifecycleLog + '"')) + $serviceArguments
     $previousPort = $env:PORT
     try {
         if ($Service.Name -eq 'backend') { $env:PORT = [string]$Service.Port }

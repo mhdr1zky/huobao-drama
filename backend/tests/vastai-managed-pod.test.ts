@@ -14,7 +14,7 @@ process.env.VAST_H3_WARMUP = 'false'
 
 const { db, schema } = await import('../src/db/index.js')
 const { default: settings } = await import('../src/routes/settings.js')
-const { getOrProvisionComfyUIPod, getVastRenderEndpoint, retainVastPod } = await import('../src/services/vastai.js')
+const { getOrProvisionComfyUIPod, getVastRenderEndpoint, retainVastPod, searchBestGPUOffers } = await import('../src/services/vastai.js')
 
 after(() => {
   db.$client.close()
@@ -27,6 +27,33 @@ const offer = {
   id: 71, gpu_name: 'RTX 4090', num_gpus: 1, dph_total: 0.32,
   inet_down: 900, inet_up: 300, reliability2: 0.99, direct_port_count: 2,
 }
+
+test('GPU search prioritizes both transfer rates below $0.003/GB before ranking by estimated cost', async (t) => {
+  const preferred = [
+    { ...offer, id: 1, dph_total: 0.32, inet_down_cost: 0.002, inet_up_cost: 0.002 },
+    { ...offer, id: 2, dph_total: 0.321, inet_down_cost: 0, inet_up_cost: 0.001 },
+  ]
+  const fallback = [
+    { ...offer, id: 3, dph_total: 0.20, inet_down_cost: 0.003, inet_up_cost: 0.001 },
+    { ...offer, id: 4, dph_total: 0.21, inet_down_cost: 0.001, inet_up_cost: 0.003 },
+    { ...offer, id: 5, dph_total: 0.10 },
+  ]
+  const queries: Record<string, unknown>[] = []
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    const query = JSON.parse(new URL(url).searchParams.get('q')!)
+    queries.push(query)
+    return Response.json({ offers: query.inet_down_cost ? preferred : [...fallback, preferred[0]] })
+  })
+
+  const results = await searchBestGPUOffers('test-key', 1, 'RTX 4090')
+  assert.deepEqual(queries[0].gpu_name, { eq: 'RTX 4090' })
+  assert.deepEqual(queries[0].inet_down_cost, { lt: 0.003 })
+  assert.deepEqual(queries[0].inet_up_cost, { lt: 0.003 })
+  assert.equal(queries[1].inet_down_cost, undefined)
+  assert.deepEqual(results.map(item => item.id), [2, 1, 3, 4, 5])
+  assert.equal(results[0].inet_down_cost, 0)
+  assert.equal(results[4].estimated_cost, null)
+})
 const instance = {
   id: 901, actual_status: 'running', intended_status: 'running', gpu_name: 'RTX 4090',
   dph_total: 0.32, public_ipaddr: '203.0.113.7', ports: { '8188/tcp': [{ HostPort: 41999 }] },

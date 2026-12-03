@@ -32,7 +32,9 @@ export interface VastOffer {
   geolocation?: string
   direct_port_count: number
   public_ipaddr?: string
-  score?: number
+  inet_down_cost: number | null
+  inet_up_cost: number | null
+  estimated_cost: number | null
 }
 
 export interface VastInstance {
@@ -182,9 +184,14 @@ export async function checkVastAccount(apiKey: string): Promise<VastAccountInfo>
  *  - dph_total, inet_down, inet_up, direct_port_count, gpu_name
  */
 const VAST_MIN_DISK_GB = 150
+const VAST_PREFERRED_TRANSFER_RATE = 0.003
 const VAST_GPU_MODELS = ['RTX 5090', 'RTX 4090', 'RTX 4090 D', 'RTX 6000 Ada'] as const
 
 type VastGpuModel = typeof VAST_GPU_MODELS[number]
+
+function transferRate(rate: unknown): number | null {
+  return typeof rate === 'number' && Number.isFinite(rate) && rate >= 0 ? rate : null
+}
 
 export async function searchBestGPUOffers(
   apiKey: string,
@@ -193,48 +200,73 @@ export async function searchBestGPUOffers(
   offerId?: number,
 ): Promise<VastOffer[]> {
   try {
+    const diskGb = Math.max(VAST_MIN_DISK_GB, Number(process.env.VAST_DISK_GB) || 0)
     const query = {
       rentable: { eq: true },
       num_gpus: { eq: 1 },
       verified: { eq: true },
       cpu_ram: { gte: 40_000 },
-      disk_space: { gte: Math.max(VAST_MIN_DISK_GB, Number(process.env.VAST_DISK_GB) || 0) },
+      disk_space: { gte: diskGb },
+      allocated_storage: diskGb,
       reliability2: { gte: 0.98 },
       inet_down: { gte: 1_000 },
       cuda_max_good: { gte: 13 },
       inet_up: { gte: 50 },
       direct_port_count: { gte: 1 },
       dph_total: { lte: maxDph },
+      order: [['dph_total', 'asc'], ['inet_down_cost', 'asc'], ['inet_up_cost', 'asc']],
       gpu_name: typeof gpu === 'string' ? { eq: gpu } : { in: gpu },
       ...(offerId === undefined ? {} : { ask_contract_id: { eq: offerId } }),
     }
 
-    const data = await vastGet<any>(apiKey, `/bundles/?q=${encodeURIComponent(JSON.stringify(query))}`)
-    const raw: any[] = Array.isArray(data.offers) ? data.offers : []
+    async function fetchOffers(filters: object): Promise<any[]> {
+      const data = await vastGet<any>(apiKey, `/bundles/?q=${encodeURIComponent(JSON.stringify({ ...query, ...filters }))}`)
+      return Array.isArray(data.offers) ? data.offers : []
+    }
 
-    const scored: VastOffer[] = raw.map(o => {
-      // inet_down dan reliability dibobot tinggi untuk video upload cepat
-      const bandwidthScore = Math.min(o.inet_down / 1000, 2) * 20   // maks 40 poin
-      const reliabilityScore = (o.reliability2 ?? o.reliability ?? 0.9) * 35  // maks 35 poin
-      const priceScore = Math.max(0, (maxDph - o.dph_total) / maxDph) * 25     // maks 25 poin
+    const preferred = offerId === undefined ? await fetchOffers({
+      inet_down_cost: { lt: VAST_PREFERRED_TRANSFER_RATE },
+      inet_up_cost: { lt: VAST_PREFERRED_TRANSFER_RATE },
+    }) : []
+    const raw = preferred.length >= 10 ? preferred : [
+      ...new Map([...await fetchOffers({}), ...preferred].map(o => [o?.id, o])).values(),
+    ]
+
+    const offers: VastOffer[] = raw.filter(o => Number.isFinite(o?.dph_total)).map(o => {
+      const downloadRate = transferRate(o.inet_down_cost)
+      const uploadRate = transferRate(o.inet_up_cost)
 
       return {
         id: o.id,
         gpu_name: o.gpu_name,
         num_gpus: o.num_gpus,
-        dph_total: Number((o.dph_total as number).toFixed(4)),
+        dph_total: o.dph_total,
         inet_down: Math.round(o.inet_down),
         inet_up: Math.round(o.inet_up),
-        reliability: Number(((o.reliability2 ?? o.reliability) as number).toFixed(3)),
+        reliability: o.reliability2 ?? o.reliability ?? 0.9,
         geolocation: o.geolocation,
         direct_port_count: o.direct_port_count,
         public_ipaddr: o.public_ipaddr,
-        score: Number((bandwidthScore + reliabilityScore + priceScore).toFixed(1)),
+        inet_down_cost: downloadRate,
+        inet_up_cost: uploadRate,
+        // Bandingkan 1 jam sewa, 1 GB unduhan, dan 1 GB unggahan.
+        estimated_cost: downloadRate === null || uploadRate === null
+          ? null
+          : o.dph_total + downloadRate + uploadRate,
       }
     })
 
-    scored.sort((a, b) => (b.score ?? 0) - (a.score ?? 0))
-    return scored.slice(0, 10)
+    const hasPreferredRates = (offer: VastOffer) =>
+      (offer.inet_down_cost ?? Infinity) < VAST_PREFERRED_TRANSFER_RATE
+      && (offer.inet_up_cost ?? Infinity) < VAST_PREFERRED_TRANSFER_RATE
+
+    offers.sort((a, b) =>
+      Number(hasPreferredRates(b)) - Number(hasPreferredRates(a))
+      || (a.estimated_cost ?? Infinity) - (b.estimated_cost ?? Infinity)
+      || a.dph_total - b.dph_total
+      || b.reliability - a.reliability
+      || a.id - b.id)
+    return offers.slice(0, 10)
   } catch (e: any) {
     logTaskError('VastAI', 'search-offers-failed', { error: e.message })
     return []

@@ -124,6 +124,16 @@ app.put('/:id', async (c) => {
     if (snakeKey in body) updates[key] = body[snakeKey]
     else if (key in body) updates[key] = body[key]
   }
+  if (Object.hasOwn(body, 'face_image_url')) {
+    const faceImage = body.face_image_url
+    if (faceImage !== null && (typeof faceImage !== 'string' || !/^static\/uploads\/[\w-]+\.(?:jpe?g|png|webp)$/i.test(faceImage))) {
+      return badRequest(c, 'Unggah potret wajah dalam format JPG, PNG, atau WebP.')
+    }
+    if (faceImage && !await fs.stat(getAbsolutePath(faceImage)).then(file => file.isFile(), () => false)) {
+      return badRequest(c, 'File potret wajah tidak ditemukan.')
+    }
+    updates.faceImageUrl = faceImage
+  }
   // 手动编辑最终提示词时以传入值为准；未传入则保留原值（修改信息时不再自动置空）
   if (body.final_prompt !== undefined) updates.finalPrompt = body.final_prompt || null
   else if (body.finalPrompt !== undefined) updates.finalPrompt = body.finalPrompt || null

@@ -100,4 +100,5 @@ test('persists the closing frame and sends it to the video generator for the con
   const [opening] = await openingRows()
   assert.equal(opening.first_frame_image, 'static/manual.jpg')
   assert.equal(opening.continuity_first_frame_image, undefined)
+  assert.equal(opening.previous_shot_anchor_image, replacement)
 })

@@ -27,10 +27,11 @@ Write one line per sub-shot. Pace each time range for its action, dialogue, and 
 
 ## Mapping to the Storyboard Description
 
-The `description` is the sole content source of the video_prompt (visuals, actions, dialogue, and narration are all in it). Conversion rules:
+Use `description` for visible action and staging. Read the separate `dialogue` field when present.
 
 - Assign one time range to each sub-shot and preserve the order and content of the description.
-- Dialogue/narration is extracted from the "CharacterName says: "..."" / "Narration: ..." entries inside the corresponding `【Shot N】` and assigned to that sub-shot's mapped segments; **do not invent new dialogue beyond the description**
+- Use `dialogue` for the wording, speakers, and order of spoken turns when it is present. Use dialogue embedded in `description` as a fallback and use its sub-shot markers to place speech and narration. Keep each spoken line once and preserve its speaker. Use supplied timings when available.
+- In each turn, name the visible speaker and show natural articulation in sync with that line. Keep listeners' lips at rest during the turn. For a small mouth gesture, specify its extent, a single brief movement where appropriate, and a return to rest before speech resumes. A lip lick is a brief touch of the tongue tip against the lower lip with the jaw barely open.
 - Visual actions follow the `description`; `atmosphere` is only used to supplement each segment's lighting, color tone, and mood descriptions
 
 ## Within-Segment Structure

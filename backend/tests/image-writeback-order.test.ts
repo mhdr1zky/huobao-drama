@@ -8,7 +8,7 @@ import { eq } from 'drizzle-orm'
 
 // Isolated DB/storage; never read or modify user tasks/configurations.
 const root = await fs.mkdtemp(path.join(os.tmpdir(), 'huobao-image-writeback-'))
-process.env.SQLITE_PATH = path.join(root, 'tasks.sqlite3')
+process.env.SQLITE_PATH = ':memory:'
 process.env.HUOBAO_DATA_DIR = root
 process.env.STORAGE_PATH = path.join(root, 'static')
 process.env.MYSQL_AUTO_IMPORT = 'false'
@@ -117,6 +117,21 @@ test('a stale image task does not overwrite the newer composed image of the same
   const sb = db.select().from(schema.storyboards).where(eq(schema.storyboards.id, composed.id)).get()!
   assert.equal(sb.composedImage, newerRow.localPath)
   assert.notEqual(sb.composedImage, olderRow.localPath)
+})
+
+test('a generated keyframe preview leaves the active first frame and storyboard image intact', async () => {
+  const candidate = db.insert(schema.storyboards).values({
+    episodeId: 1, storyboardNumber: 3, firstFrameImage: 'static/active.png',
+    composedImage: 'static/composed.png', createdAt: ts, updatedAt: ts,
+  }).returning().get()
+  const id = await generateImage({
+    storyboardId: candidate.id, dramaId: 1, prompt: 'preview',
+    configId: config.id, frameType: 'keyframe_preview',
+  })
+  assert.ok((await waitFor(id, 'completed')).localPath)
+  const saved = db.select().from(schema.storyboards).where(eq(schema.storyboards.id, candidate.id)).get()!
+  assert.equal(saved.firstFrameImage, candidate.firstFrameImage)
+  assert.equal(saved.composedImage, candidate.composedImage)
 })
 
 test.after(async () => {

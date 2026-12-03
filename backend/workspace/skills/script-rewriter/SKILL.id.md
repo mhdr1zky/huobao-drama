@@ -5,6 +5,20 @@ description: Methodology and rules for rewriting a novel into a formatted script
 
 # Script Rewriting Guide
 
+## Gestur kecil dan dialog
+
+- Pertahankan pembicara dan urutan dialog dari sumber. Tulis satu giliran bicara per baris. Letakkan aksi fisik sebelum, di sela, atau setelah dialog sesuai urutan kejadian.
+- Jelaskan batas gestur kecil yang penting dengan detail yang terlihat: bagian tubuh yang bergerak, seberapa jauh, berapa kali, dan kapan kembali ke posisi awal. Tempatkan gestur mulut di jeda dialog. Contoh: ujung lidah menyentuh bibir bawah sekali lalu langsung masuk kembali, dengan rahang nyaris tertutup. Setelah itu, karakter mulai bicara. Gunakan detail yang diperlukan untuk menjaga maksud sumber.
+
+Contoh penulisan dalam naskah
+
+```
+Sebelum bicara, Sun Jiao sedikit membuka mulut. Ujung lidahnya menyentuh bibir bawah sekali dan langsung masuk kembali. Ia menutup mulut sejenak sambil menatap Jiang Chen.
+
+Sun Jiao: Mari kita bicarakan bayaranku.
+Jiang Chen: Apa yang kau inginkan?
+```
+
 ## Rewriting Principles
 
 1. **Preserve the core plot**: do not change the main storyline or character relationships

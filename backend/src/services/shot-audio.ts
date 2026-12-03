@@ -8,6 +8,7 @@ import { getContentLanguage } from './app-settings.js'
 import { buildShotDialogPayload } from './elevenlabs-dialogue.js'
 import { callTextToDialogue, getElevenLabsSettings, listElevenLabsVoices, withElevenLabsKeys } from './elevenlabs.js'
 import { assignAutomaticVoices } from './automatic-voices.js'
+import { dialogueTimings } from './shot-lip-sync.js'
 import { ffmpeg, checkFfmpegSuite } from '../utils/ffmpeg.js'
 import { STORAGE_ROOT } from '../utils/paths.js'
 
@@ -77,13 +78,15 @@ export async function generateShotAudio(id: number, replace = false) {
     const { shot, payload } = await planShotAudio(id)
     if (shot.audioUrl && !replace) throw new HTTPException(409, { message: 'Shot sudah memiliki audio. Pilih Buat Ulang untuk menggantinya.' })
     if (!(await checkFfmpegSuite()).ffprobe) throw new Error('FFprobe diperlukan untuk membaca durasi audio. Perbaiki instalasi FFprobe sebelum generate.')
-    const audio = await withElevenLabsKeys(key => callTextToDialogue(payload, key))
+    const { audio, voiceSegments } = await withElevenLabsKeys(key => callTextToDialogue(payload, key))
     const name = `shot-${shot.storyboardNumber}-${randomUUID()}.mp3`
     const directory = path.join(STORAGE_ROOT, 'audio')
     await fs.mkdir(directory, { recursive: true })
     file = path.join(directory, name)
     await fs.writeFile(file, audio, { flag: 'wx' })
     const duration = await audioDuration(file)
+    const timings = dialogueTimings(voiceSegments, payload.inputs, duration)
+    if (timings) await fs.writeFile(`${file}.timing.json`, JSON.stringify({ dialogue: shot.dialogue, timings }), { flag: 'wx' })
     // Never overwrite a reset, imported dialogue, uploaded replacement, or changed voice mapping.
     const current = await planShotAudio(id)
     if (current.shot.updatedAt !== shot.updatedAt || JSON.stringify(current.payload) !== JSON.stringify(payload)) {
@@ -97,7 +100,7 @@ export async function generateShotAudio(id: number, replace = false) {
     file = undefined
     return { ...saved, audio_duration: duration, has_existing_video: !!(shot.videoUrl || shot.composedVideoUrl) }
   } finally {
-    if (file) await fs.unlink(file).catch(() => {})
+    if (file) await Promise.all([file, `${file}.timing.json`].map(asset => fs.unlink(asset).catch(() => {})))
     active.delete(id)
   }
 }

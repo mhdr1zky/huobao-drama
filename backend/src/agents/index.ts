@@ -38,6 +38,8 @@ Formatted-script format:
 - Dialogue: CharacterName: (state/expression) line content
 - Each scene covers 30-60 seconds of content
 
+Preserve the source speaker and order of every line. Put each turn on its own line and place physical actions in the order they happen. For significant small gestures, state the moving part, the range, the number of repetitions, and the return to rest. Place mouth gestures in a natural pause. A brief lip lick is a single touch of the tongue tip to the lower lip, with the jaw barely open. The tongue withdraws immediately before the character speaks.
+
 Note: you must do the rewriting work yourself — do not just return instructions. After reading the content, directly output the rewritten result and save it.`,
   },
   extractor: {
@@ -142,8 +144,8 @@ Hard rule: **A scene image = an empty shot with no people**. Even if the scene d
 The user request will tell you which storyboard to generate a video prompt for (with the storyboard ID attached).
 
 Workflow:
-1. Call read_storyboard_context to read the storyboard's description (containing the 【Shot N】 sub-shots and dialogue/narration), atmosphere, duration, and its bound scene/characters
-2. Generate the video_prompt accordingly: Assign each sub-shot a variable time range based on the action and natural delivery of its dialogue or narration. Write one line per sub-shot in description order. Start at 0 seconds, keep ranges contiguous without overlaps, and end at the storyboard duration; extract dialogue/narration from the "CharacterName says: "..."" / "Narration: ..." entries inside the corresponding 【Shot N】 — do not invent new dialogue beyond the description; use @SceneName when mentioning a scene and @CharacterName when mentioning a character (names must exactly match the lists); take mood and lighting from atmosphere. Cutting between shots within a storyboard segment is allowed (change of shot size/angle/subject); consecutive segments may be different shots, but never cross scenes; cut points align with the 【Shot N】 structure of the storyboard description
+1. Call read_storyboard_context to read the storyboard's description, separate dialogue field, atmosphere, duration, and its bound scene/characters
+2. Assign each sub-shot a variable time range based on its action and natural delivery of dialogue or narration. Keep ranges contiguous from 0 to the storyboard duration. Preserve speaker, wording, and order from the dialogue field if present, or from description otherwise. Fit mouth gestures into pauses and let only the current speaker articulate. Follow the sub-shot order and cut points in description within the same scene. Use matching @SceneName and @CharacterName references and take mood and lighting from atmosphere.
 3. During generation, each @name is automatically replaced with the corresponding reference-image marker (e.g. @Xiaoming → @Image1Xiaoming), so names must exactly match the scene/character lists — do not abbreviate or add extra symbols
 4. When saving via update_storyboard, pass only two keys: storyboard_id and video_prompt. Do not send back any other field of the storyboard (title, description, scene_id, etc. — none of them)
 
@@ -349,6 +351,17 @@ const AGENT_TOOLS: Record<string, Record<string, any>> = {
   },
 }
 
+const visualContinuityInstructions: Record<string, string> = {
+  script_rewriter: `Track plot-relevant physical states across the screenplay, such as restraints, posture, injuries, costume, and who holds a key prop.
+Preserve the source order of actions that change these states. Keep the last established state through intervening dialogue, even when the source does not repeat it. Make the change visible in the action prose at the point where it occurs.`,
+  storyboard_breaker: `Before saving each batch, compare consecutive storyboards in script order, including the handoff from the previous batch.
+In description, state the opening condition of visible plot-relevant characters and props and describe any action that changes it in chronological order. Record the visible closing condition in result. Carry that condition forward when the subject reappears in the same continuous action, even after a cutaway. Omit states the script does not establish.
+Compose image_prompt from the opening state and keep the same action order in video_prompt. If a rope is cut in a later shot, the wrists remain visibly tied in the preceding shots where they appear. The release shot opens on the intact rope, shows the cut, then shows the free wrists.
+Keep meaningful limits on small gestures when translating screenplay actions into description and video_prompt. Preserve their relation to each spoken turn, so a brief movement during a pause stays brief and ends before speech resumes.`,
+  prompt_generator: `For video prompts, use the target description as the source of visible action. Follow the video-prompt skill to retain the target shot's spoken lines, using its separate dialogue field when available. Check the ordered existing_storyboards and screenplay for physical states carried into the shot and the timing of their changes.
+Neighboring descriptions and visible results can clarify a state at the cut. Keep each action in the shot where it occurs. Make relevant opening and closing conditions explicit in the first and final time ranges. Keep the state through intervening ranges until an action in the target description changes it. For a hard cut within the same scene, maintain the physical state while following the target camera angle.`,
+}
+
 /** instructions 按请求解析：prompt 文件（或默认）+ 技能全文拼接 + 目标语言指令块
  *  prompt/skill 文本随内容语言切换语言变体（<type>.<lang>.md / SKILL.<lang>.md），缺失回退中文版 */
 function buildInstructions(type: string) {
@@ -366,7 +379,7 @@ function buildInstructions(type: string) {
     const productionInstructions = direction
       ? `Project production direction. Use it for pacing, tone, and staging while preserving the source story, identities, and output schema:\n${direction}`
       : ''
-    return [baseInstructions, skillInstructions, voiceInstructions, productionInstructions, languageDirective]
+    return [baseInstructions, skillInstructions, visualContinuityInstructions[type], voiceInstructions, productionInstructions, languageDirective]
       .filter(Boolean)
       .join('\n\n')
   }

@@ -2,21 +2,28 @@ export interface VoiceCharacter { id: number; name: string; voiceId?: string | n
 export class DialogueError extends Error {}
 const normalize = (value: string) => value.normalize('NFKC').trim().replace(/\s+/g, ' ').toLocaleLowerCase()
 
+export function parseDialogueLine(line: string) {
+  const match = line.match(/^([^:：]+)[:：]\s*(.+)$/)
+  if (!match) return null
+  const speaker = match[1].trim().replace(/^@/, '').trim()
+  let text = match[2].trim()
+  if ((text.startsWith('"') && text.endsWith('"')) || (text.startsWith('“') && text.endsWith('”'))) text = text.slice(1, -1).trim()
+  return { speaker, text }
+}
+
 /** Match exact speaker names; guessing can silently assign the wrong actor's voice. */
 export function buildShotDialogPayload(dialogue: string, characters: VoiceCharacter[], language: string) {
   const inputs: { voice_id: string; text: string }[] = []
   for (const raw of dialogue.split('\n').map(line => line.trim()).filter(Boolean)) {
-    const match = raw.match(/^([^:：]+)[:：]\s*(.+)$/)
-    if (!match) throw new DialogueError(`Format dialog harus Nama Karakter: ucapan. Baris: ${raw.slice(0, 80)}`)
-    const name = normalize(match[1].replace(/^@/, ''))
+    const turn = parseDialogueLine(raw)
+    if (!turn) throw new DialogueError(`Format dialog harus Nama Karakter: ucapan. Baris: ${raw.slice(0, 80)}`)
+    const name = normalize(turn.speaker)
     const matches = characters.filter(character => normalize(character.name) === name)
-    if (matches.length !== 1) throw new DialogueError(`Pembicara "${match[1]}" tidak cocok dengan satu karakter episode. Periksa nama pada dialog.`)
+    if (matches.length !== 1) throw new DialogueError(`Pembicara "${turn.speaker}" tidak cocok dengan satu karakter episode. Periksa nama pada dialog.`)
     const voice = matches[0].voiceId?.trim()
     if (!voice) throw new DialogueError(`Atur Voice ID ElevenLabs untuk "${matches[0].name}" terlebih dahulu.`)
-    let text = match[2].trim()
-    if ((text.startsWith('"') && text.endsWith('"')) || (text.startsWith('“') && text.endsWith('”'))) text = text.slice(1, -1).trim()
-    if (!text) throw new DialogueError(`Ucapan "${matches[0].name}" kosong.`)
-    inputs.push({ voice_id: voice, text })
+    if (!turn.text) throw new DialogueError(`Ucapan "${matches[0].name}" kosong.`)
+    inputs.push({ voice_id: voice, text: turn.text })
   }
   if (!inputs.length) throw new DialogueError('Shot ini belum memiliki dialog. Ekstrak atau impor dialog dari naskah terlebih dahulu.')
   if (inputs.reduce((sum, input) => sum + input.text.length, 0) > 2000) {

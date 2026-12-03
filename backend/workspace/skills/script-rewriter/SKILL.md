@@ -5,6 +5,13 @@ description: Methodology and rules for rewriting a novel into a formatted script
 
 # Script Rewriting Guide
 
+## Fine gestures and dialogue
+
+- Preserve the source speaker and order of every line. Put each turn on its own dialogue line and place physical actions before, between, or after the relevant lines in the order they happen.
+- Describe important small gestures using visible limits: what moves, how far, how often, and when it returns to rest. Fit mouth gestures into a natural pause around speech. For a brief lip lick, the tip of the tongue touches the lower lip once and withdraws immediately; the jaw barely opens. Then the character speaks. Preserve the source intent and use only the detail needed to make it clear.
+
+Write the gesture in the action paragraph and put the first spoken line after the gesture ends. Keep the listener's reaction separate from their next spoken turn.
+
 ## Rewriting Principles
 
 1. **Preserve the core plot**: do not change the main storyline or character relationships

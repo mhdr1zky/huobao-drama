@@ -1,8 +1,9 @@
 import './utils/crash-log.js'
-import { serve } from '@hono/node-server'
+import { createAdaptorServer } from '@hono/node-server'
 import { serveStatic } from '@hono/node-server/serve-static'
 import { Hono } from 'hono'
 import { cors } from 'hono/cors'
+import { once } from 'node:events'
 import path from 'path'
 import { fileURLToPath } from 'url'
 
@@ -26,6 +27,7 @@ import serverUpdate from './routes/serverUpdate.js'
 import blender from './routes/blender.js'
 import { requestLogger, errorHandler } from './middleware/logger.js'
 import { resumeInterruptedTasks } from './services/generation.js'
+import { failInterruptedMerges } from './services/ffmpeg-merge.js'
 import { DATA_ROOT } from './utils/paths.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -86,8 +88,17 @@ app.use('*', serveStatic({ root: distPath }))
 app.get('*', serveStatic({ root: distPath, path: 'index.html' }))
 
 const port = Number(process.env.PORT || 5679)
-console.log(`🚀 Huobao Drama TS server on http://localhost:${port}`)
+let ready = false
+const server = createAdaptorServer({
+  fetch: (request) => ready
+    ? app.fetch(request)
+    : Response.json({ status: 'starting' }, { status: 503 }),
+})
+const listening = once(server, 'listening')
+server.listen(port)
+await listening
 
+await failInterruptedMerges()
 await resumeInterruptedTasks()
-
-serve({ fetch: app.fetch, port })
+ready = true
+console.log(`🚀 Huobao Drama TS server on http://localhost:${port}`)

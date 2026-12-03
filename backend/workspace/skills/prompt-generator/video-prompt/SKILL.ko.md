@@ -27,10 +27,11 @@ Write one line per sub-shot. Pace each time range for its action, dialogue, and 
 
 ## 스토리보드 묘사와의 매핑
 
-`description` 은 video_prompt 의 유일한 내용 출처입니다(화면, 동작, 대사, 내레이션이 모두 그 안에 있음). 변환 규칙:
+화면 동작과 인물 배치는 `description` 을 따릅니다. `dialogue` 가 있으면 함께 읽습니다.
 
 - Assign one time range to each sub-shot and preserve the order and content of the description.
-- 대사/내레이션은 해당 `【샷N】` 안의 「캐릭터명이 말한다: 「…」」「내레이션: …」에서 추출해 해당 서브 컷이 매핑된 구간에 배분합니다; **description 밖의 새 대사를 창작하지 마세요**
+- `dialogue` 가 있으면 대사 문구, 화자, 순서를 그곳에서 가져오고, 비어 있으면 `description` 의 대사를 사용합니다. `description` 의 서브 컷 표시에 맞춰 대사와 내레이션을 배치하고 같은 발언은 한 번만 씁니다. 타임코드가 있으면 따릅니다.
+- 각 발언의 화면 속 화자를 명시하고 말에 맞춰 자연스럽게 입을 움직이도록 씁니다. 듣는 사람의 입술은 편안히 다문 상태를 유지합니다. 작은 입 동작은 범위와 횟수를 명시하고 다음 대사 전에 원래 상태로 돌아오게 합니다. 입술을 살짝 핥을 때는 입을 조금만 벌려 혀끝을 아랫입술에 잠깐 댑니다.
 - 화면 동작은 `description` 을 기준으로 하고, `atmosphere` 는 각 구간의 조명, 색조, 분위기 묘사를 보충하는 데만 사용합니다
 
 ## 구간 내 구조

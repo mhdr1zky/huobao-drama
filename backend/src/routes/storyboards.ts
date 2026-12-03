@@ -214,6 +214,12 @@ app.put('/:id', async (c) => {
   }
 
   const updates: Record<string, any> = { updatedAt: now() }
+  if (Object.hasOwn(body, 'facial_continuity')) {
+    if (typeof body.facial_continuity !== 'string' || body.facial_continuity.length > 500) {
+      return badRequest(c, 'Kondisi wajah maksimal 500 karakter.')
+    }
+    updates.facialContinuity = body.facial_continuity.trim() || null
+  }
   for (const [snakeKey, camelKey] of Object.entries(fieldMap)) {
     if (snakeKey in body) updates[camelKey] = body[snakeKey]
   }

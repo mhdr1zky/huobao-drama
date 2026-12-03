@@ -38,7 +38,15 @@ http.createServer(async(req,res)=>{
 try {
     foreach ($service in $configuration.Services) {
         [void][IO.Directory]::CreateDirectory((Split-Path $service.Cli -Parent))
-        [IO.File]::WriteAllText($service.Cli, $fixture)
+        if ($service.Name -eq 'backend') {
+            $loader = [uri]::new((Join-Path $repository 'backend\node_modules\tsx\dist\loader.mjs')).AbsoluteUri
+            [IO.File]::WriteAllText($service.Cli, "import `"$loader`";")
+            [void][IO.Directory]::CreateDirectory((Split-Path $service.Entry -Parent))
+            [IO.File]::WriteAllText((Join-Path $service.Directory 'package.json'), '{"type":"module"}')
+            [IO.File]::WriteAllText($service.Entry, $fixture)
+        } else {
+            [IO.File]::WriteAllText($service.Cli, $fixture)
+        }
     }
     $sqliteDirectory = Join-Path $testRoot 'backend\node_modules\better-sqlite3'
     [void][IO.Directory]::CreateDirectory($sqliteDirectory)
@@ -57,6 +65,9 @@ try {
     Assert-Launcher (@($snapshot.Steps | Where-Object { $_.Status -eq 'done' }).Count -eq 4) 'progress reflects verified backend, frontend and API readiness'
     $before = @($configuration.Services | ForEach-Object { Get-AppServiceState $_ })
     Assert-Launcher (@($before | Where-Object { $_.Ready }).Count -eq 2) 'both services and frontend proxy are ready in a path with spaces and an apostrophe'
+    $backendListener = Get-CimInstance Win32_Process -Filter "ProcessId=$($before[0].ProcessIds[0])"
+    $backendParent = Get-CimInstance Win32_Process -Filter "ProcessId=$($backendListener.ParentProcessId)"
+    Assert-Launcher ($backendParent.CommandLine -match 'supervise-service\.mjs" backend ') 'backend listener is a direct child of its supervisor'
     Start-AppServices $configuration 10
     $after = @($configuration.Services | ForEach-Object { Get-AppServiceState $_ })
     Assert-Launcher (($before[0].ProcessIds -join ',') -eq ($after[0].ProcessIds -join ',') -and ($before[1].ProcessIds -join ',') -eq ($after[1].ProcessIds -join ',')) 'starting twice does not create duplicate processes'

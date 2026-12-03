@@ -154,8 +154,17 @@ export async function listElevenLabsVoices(apiKey: string) {
   throw new Error('Daftar suara terlalu besar. Kurangi jumlah suara dalam akun ElevenLabs lalu coba lagi.')
 }
 
-export async function callTextToDialogue(payload: object, apiKey: string): Promise<Buffer> {
-  return readAudio(await request('/v1/text-to-dialogue?output_format=mp3_44100_128', apiKey, payload))
+export async function callTextToDialogue(payload: object, apiKey: string) {
+  const response = await request('/v1/text-to-dialogue/with-timestamps?output_format=mp3_44100_128', apiKey, payload)
+  const data = await response.json().catch(() => null) as { audio_base64?: unknown; voice_segments?: unknown } | null
+  const encoded = data?.audio_base64
+  const limit = 20 * 1024 * 1024
+  if (typeof encoded !== 'string' || encoded.length > Math.ceil(limit / 3) * 4 || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) {
+    throw new Error('ElevenLabs tidak mengembalikan berkas audio yang valid (maksimal 20MB).')
+  }
+  const audio = Buffer.from(encoded, 'base64')
+  if (audio.length === 0 || audio.length > limit) throw new Error('Hasil audio kosong atau melebihi batas 20MB.')
+  return { audio, voiceSegments: data?.voice_segments }
 }
 
 export async function callSoundEffects(text: string, duration: number, apiKey: string): Promise<Buffer> {

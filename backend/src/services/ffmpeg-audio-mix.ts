@@ -9,11 +9,12 @@ import { db, schema } from '../db/index.js'
 import { now } from '../utils/response.js'
 import { extractVideoPoster } from '../utils/video-poster.js'
 import { ffmpeg, checkFfmpegSuite } from '../utils/ffmpeg.js'
-import { DATA_ROOT, STORAGE_ROOT } from '../utils/paths.js'
+import { STORAGE_ROOT } from '../utils/paths.js'
 import { logTaskError, logTaskStart, logTaskSuccess } from '../utils/task-logger.js'
 
 export interface MediaProbeInfo {
   duration: number
+  videoDuration?: number
   hasVideo: boolean
   hasAudio: boolean
   width?: number
@@ -39,8 +40,8 @@ export interface ShotMuxPlan {
 
 export function resolveMediaAbsPath(relativeOrAbs: string): string {
   const clean = relativeOrAbs.replace(/^\/+/, '')
+  if (clean.startsWith('static/')) return path.join(STORAGE_ROOT, clean.slice('static/'.length))
   if (path.isAbsolute(relativeOrAbs)) return relativeOrAbs
-  if (clean.startsWith('static/')) return path.join(DATA_ROOT, clean)
   return path.join(STORAGE_ROOT, clean)
 }
 
@@ -55,8 +56,10 @@ export function probeMedia(filePath: string): Promise<MediaProbeInfo> {
       const videoStream = streams.find(s => s.codec_type === 'video')
       const audioStream = streams.find(s => s.codec_type === 'audio')
       const duration = Number(metadata?.format?.duration || videoStream?.duration || audioStream?.duration || 0)
+      const videoDuration = Number(videoStream?.duration)
       resolve({
         duration: Number.isFinite(duration) && duration > 0 ? duration : 0,
+        videoDuration: videoDuration > 0 && Number.isFinite(videoDuration) ? videoDuration : undefined,
         hasVideo: Boolean(videoStream),
         hasAudio: Boolean(audioStream),
         width: videoStream?.width,
@@ -86,7 +89,7 @@ export function buildShotMuxPlan(params: {
   const sfxVol = opts.sfxVolume ?? 0.45
   const autoDucking = opts.autoDucking ?? true
 
-  const videoDur = params.videoInfo.duration || 0
+  const videoDur = params.videoInfo.videoDuration ?? params.videoInfo.duration
   const dlgDur = params.dialogueInfo?.hasAudio ? (params.dialogueInfo.duration || 0) : 0
   const sfxDur = params.sfxInfo?.hasAudio ? (params.sfxInfo.duration || 0) : 0
   const targetDuration = Math.max(videoDur, dlgDur, 0.1)

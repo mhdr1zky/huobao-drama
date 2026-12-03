@@ -5,7 +5,7 @@ import fs from 'fs'
 import path from 'path'
 import { v4 as uuid } from 'uuid'
 import { db, getInsertId, schema } from '../db/index.js'
-import { eq } from 'drizzle-orm'
+import { and, eq, isNull } from 'drizzle-orm'
 import { now } from '../utils/response.js'
 import { logTaskError, logTaskStart, logTaskSuccess } from '../utils/task-logger.js'
 import { extractVideoPoster } from '../utils/video-poster.js'
@@ -26,6 +26,12 @@ export interface BgmSegmentSpec {
   filePath: string
   startSec: number
   durationSec: number
+}
+
+export async function failInterruptedMerges() {
+  await db.update(schema.videoMerges)
+    .set({ status: 'failed', errorMsg: '服务重启中断了视频拼接，请重试' })
+    .where(and(eq(schema.videoMerges.status, 'processing'), isNull(schema.videoMerges.deletedAt)))
 }
 
 function toAbsPath(relativePath: string): string {
@@ -205,7 +211,7 @@ async function normalizeClipForConcat(inputAbs: string, outputAbs: string, targe
   await new Promise<void>((resolve, reject) => {
     const cmd = ffmpeg().input(inputAbs)
     if (!info.hasAudio) {
-      cmd.input('anullsrc=r=48000:cl=stereo').inputOptions(['-f', 'lavfi', '-t', String(Math.max(0.5, info.duration || 1))])
+      cmd.complexFilter('anullsrc=r=48000:cl=stereo[silence]')
     }
     const vf = `scale=${targetW}:${targetH}:force_original_aspect_ratio=decrease,pad=${targetW}:${targetH}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=24,format=yuv420p`
     const opts = [
@@ -219,11 +225,7 @@ async function normalizeClipForConcat(inputAbs: string, outputAbs: string, targe
       '-b:a', '192k',
       '-shortest',
     ]
-    if (!info.hasAudio) {
-      opts.push('-map', '0:v:0', '-map', '1:a:0')
-    } else {
-      opts.push('-map', '0:v:0', '-map', '0:a:0')
-    }
+    opts.push('-map', '0:v:0', '-map', info.hasAudio ? '0:a:0' : '[silence]')
     cmd.outputOptions(opts)
       .output(outputAbs)
       .on('end', () => resolve())

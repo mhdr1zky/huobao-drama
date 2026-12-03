@@ -8,6 +8,7 @@ export function nativeAudioPrompt(shot, characters, language = 'id') {
     '[NATIVE VIDEO AUDIO — ECONOMY MODE]',
     `Generate picture and synchronized sound together. Spoken language: ${language}.`,
     'Keep character voices consistent across shots. Match visible mouth movements to the exact spoken dialogue. Do not read speaker labels or bracketed emotion directions aloud.',
+    'Only the current on-screen speaker articulates. Keep the listeners’ lips at rest and preserve pauses. Off-screen narration does not move any visible character’s lips.',
     voices.length ? `VOICE CAST:\n${voices.join('\n')}` : '',
     dialogue ? `EXACT DIALOGUE (no extra lines):\n${dialogue}` : 'NO SPEECH: this shot has no dialogue. Do not invent narration or dialogue.',
     shot.sound_effect || shot.soundEffect ? `SFX: ${shot.sound_effect || shot.soundEffect}` : 'SFX: subtle ambience and foley matching visible actions.',

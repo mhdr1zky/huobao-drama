@@ -17,6 +17,7 @@ process.env.SQLITE_PATH = path.join(root, 'test.sqlite3')
 process.env.HUOBAO_DATA_DIR = root
 process.env.STORAGE_PATH = path.join(root, 'static')
 process.env.MYSQL_AUTO_IMPORT = 'false'
+const { dialogueTimings, readDialogueTimings, shotLipSyncPrompt } = await import('../src/services/shot-lip-sync.ts')
 const { db, schema } = await import('../src/db/index.ts')
 const app = new Hono()
 app.route('/settings', (await import('../src/routes/settings.ts')).default)
@@ -181,7 +182,7 @@ test('unmapped characters generate automatically, persist voices and reuse them 
     }
     renders++
     assert.deepEqual(JSON.parse(init!.body as string).inputs, [{ voice_id: 'autoA', text: 'Halo.' }, { voice_id: 'autoB', text: 'Hai.' }])
-    return new Response(audioSample(), { headers: { 'content-type': 'audio/mpeg' } })
+    return timedAudioSample()
   }
   try {
     const response = await json(`/storyboards/${sb.id}/generate-audio`, 'POST', { replace: false })
@@ -229,6 +230,31 @@ function audioSample() {
   return sample
 }
 
+function timedAudioSample(voiceSegments: object[] = []) {
+  return Response.json({ audio_base64: audioSample().toString('base64'), voice_segments: voiceSegments })
+}
+
+test('lip-sync timing scopes each continuation to its actual speakers and leaves legacy audio un-timed', () => {
+  const dialogue = 'Rani: Halo.\nBudi: Hai.\nNarator: Mereka berangkat.'
+  const inputs = ['rani', 'budi', 'voiceover'].map(voice_id => ({ voice_id }))
+  const segments = [
+    { dialogue_input_index: 0, voice_id: 'rani', start_time_seconds: 0.1, end_time_seconds: 3.5 },
+    { dialogue_input_index: 1, voice_id: 'budi', start_time_seconds: 4, end_time_seconds: 7 },
+    { dialogue_input_index: 2, voice_id: 'voiceover', start_time_seconds: 8, end_time_seconds: 9 },
+  ]
+  const timings = dialogueTimings(segments, inputs, 10)
+  assert.ok(timings)
+  const next = shotLipSyncPrompt(dialogue, { timings, segment: { startSec: 4, endSec: 10 } })
+  assert.match(next, /0\.00–3\.00s: Budi speaks/)
+  assert.match(next, /4\.00–5\.00s: Off-screen narration/)
+  assert.doesNotMatch(next, /Rani|Halo/)
+  assert.match(shotLipSyncPrompt(dialogue, { timings, segment: { startSec: 3, endSec: 4 } }), /0\.00–0\.50s: Rani/)
+  assert.match(shotLipSyncPrompt(dialogue, { timings, segment: { startSec: 9, endSec: 10 } }), /no speaking turns/)
+  assert.equal(dialogueTimings(segments.slice(1), inputs, 10), undefined)
+  assert.match(shotLipSyncPrompt(dialogue), /Rani: Halo.*Budi: Hai/s)
+  assert.match(shotLipSyncPrompt('', { silentShot: true }), /silent/)
+})
+
 test('shot audio retries with backup keys only after a confirmed credit rejection', async () => {
   const settings = await json('/settings/elevenlabs', 'POST', { api_keys: ['backup-test-key'] })
   const backup = (await settings.json()).data.keys[1]
@@ -238,7 +264,7 @@ test('shot audio retries with backup keys only after a confirmed credit rejectio
   const calls: { key: string | null; body: BodyInit | null | undefined }[] = []
   let respond = (key: string | null) => key === 'test-only-key'
     ? Response.json({ detail: { status: 'quota_exceeded' } }, { status: 401 })
-    : new Response(audioSample(), { headers: { 'content-type': 'audio/mpeg' } })
+    : timedAudioSample()
   globalThis.fetch = async (_url, init) => {
     const key = new Headers(init?.headers).get('xi-api-key')
     calls.push({ key, body: init?.body })
@@ -279,13 +305,14 @@ test('generate saves playable audio to the shot, extends duration and prevents a
   const sb = shot()
   const original = globalThis.fetch
   let requests = 0
-  globalThis.fetch = async (_url, init) => {
+  globalThis.fetch = async (url, init) => {
     requests++
+    assert.match(String(url), /\/text-to-dialogue\/with-timestamps\?/)
     const payload = JSON.parse(init!.body as string)
     assert.equal(payload.model_id, 'eleven_v3')
     assert.equal(payload.language_code, 'en')
     assert.deepEqual(payload.inputs, [{ voice_id: 'voiceRani', text: '[calm] Halo.' }])
-    return new Response(audioSample(), { headers: { 'content-type': 'audio/mpeg' } })
+    return timedAudioSample([{ dialogue_input_index: 0, voice_id: 'voiceRani', start_time_seconds: 0.2, end_time_seconds: 2 }])
   }
   try {
     const response = await json(`/storyboards/${sb.id}/generate-audio`, 'POST', { replace: false })
@@ -295,6 +322,8 @@ test('generate saves playable audio to the shot, extends duration and prevents a
     assert.equal(data.audio_duration, 2.5)
     assert.match(read(sb.id).audioUrl!, /^static\/audio\//)
     assert.equal((await fs.stat(path.join(root, data.audio_url))).size, audioSample().length)
+    assert.deepEqual(await readDialogueTimings(data.audio_url, sb.dialogue!), [{ startSec: 0.2, endSec: 2 }])
+    assert.equal(await readDialogueTimings(data.audio_url, 'Rani: Changed dialogue'), undefined)
     assert.equal((await json(`/storyboards/${sb.id}/generate-audio`, 'POST', { replace: false })).status, 409)
     assert.equal(requests, 1)
     globalThis.fetch = async () => new Response('key=secret', { status: 401 })
@@ -312,7 +341,7 @@ test('invalid dialogue makes no API call; concurrent requests and reset during g
   let requested!: () => void
   const started = new Promise<void>(resolve => { requested = resolve })
   const pending = new Promise<void>(resolve => { unblock = resolve })
-  globalThis.fetch = async () => { requested(); await pending; return new Response(audioSample(), { headers: { 'content-type': 'audio/mpeg' } }) }
+  globalThis.fetch = async () => { requested(); await pending; return timedAudioSample() }
   try {
     const first = json(`/storyboards/${sb.id}/generate-audio`, 'POST', { replace: false })
     await started

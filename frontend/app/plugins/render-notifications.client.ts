@@ -42,7 +42,7 @@ export default defineNuxtPlugin(() => {
     void Notification.requestPermission().catch(() => {})
   }
 
-  async function show(message: RenderNotification, id: number) {
+  async function show(message: RenderNotification, id: number | string) {
     if (desktop?.notifyRenderDone) {
       await desktop.notifyRenderDone(message)
     } else if ('Notification' in window && Notification.permission === 'granted') {
@@ -86,5 +86,9 @@ export default defineNuxtPlugin(() => {
   }
 
   schedule()
-  return { provide: { renderNotifications: { requestPermission, track } } }
+  return { provide: { renderNotifications: {
+    requestPermission,
+    track,
+    show: (message: RenderNotification, id: number | string) => show(message, id).catch(() => {}),
+  } } }
 })

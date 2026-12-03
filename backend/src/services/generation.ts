@@ -16,8 +16,9 @@ import { now } from '../utils/response.js'
 import { downloadFile, fetchImageAsCompressedDataUrl, generateImageThumb, readImageAsCompressedDataUrl, readImageAsDataUrl, saveBase64Image } from '../utils/storage.js'
 import { extractVideoPoster } from '../utils/video-poster.js'
 import { queueSceneAnchor } from './scene-anchor.js'
-import { resolveMediaAbsPath } from './ffmpeg-audio-mix.js'
+import { probeMedia, resolveMediaAbsPath } from './ffmpeg-audio-mix.js'
 import { prepareRenderedShotAudio } from './shot-sfx.js'
+import { readDialogueTimings, shotLipSyncPrompt, type DialogueTiming } from './shot-lip-sync.js'
 import { alignFrameCount17kPlus5, extractLastFrame, splitAudioIntoChunks } from './audio-chunking.js'
 import { buildComfyWorkflowGraph, cancelComfyVideo, ComfyRenderError, ComfyTrackingError, getComfyVideoSize, inspectComfyNodes, pollComfyVideo, uploadMediaToComfyUI, type ComfyWorkflowPreset } from './comfyui-client.js'
 import { withComfyRenderProgress } from './comfyui-progress.js'
@@ -207,10 +208,13 @@ async function submitVideo(params: GenerateVideoParams): Promise<number> {
     if (!config) throw new Error('未配置视频模型，请先到「设置」页添加并启用 AI 服务')
 
     let dramaId = params.dramaId
+    let facialContinuity: string | null | undefined
+    let lipSync: { dialogue: string; timings?: DialogueTiming[]; silentShot: boolean } | undefined
     if (params.storyboardId) {
       const shot = db.select().from(schema.storyboards).where(eq(schema.storyboards.id, params.storyboardId)).get()
       const episode = shot && db.select().from(schema.episodes).where(eq(schema.episodes.id, shot.episodeId)).get()
       dramaId = episode?.dramaId ?? dramaId
+      facialContinuity = shot?.facialContinuity
       if (shot && episode?.audioMode === 'native') {
         if (!supportsNativeAudio(config.provider, params.model || config.model)) {
           throw new Error('Mode hemat memerlukan model video bersuara: Seedance 2.0, MiniMax H3, atau Wan 3.0. Untuk RunPod/ComfyUI gunakan mode audio terpisah atau ekspor PDF ke generator video bersuara.')
@@ -221,12 +225,37 @@ async function submitVideo(params: GenerateVideoParams): Promise<number> {
         params.prompt = `${nativeVisualPrompt(params.prompt, characters)}\n\n${nativeAudioPrompt(shot, characters, await getContentLanguage())}`
         params.generateAudio = true
         params.referenceAudioUrls = undefined
+      } else if (shot && params.workflowPreset !== 'lipsync_postpass' && params.audioDrivenMode !== 'lipsync_postpass') {
+        const dialogue = shot.dialogue?.trim() ?? ''
+        const provider = getVideoAdapter(config.provider).provider
+        const comfyPod = provider === 'vastai' || (provider === 'runpod' && !config.baseUrl?.includes('api.runpod.ai/v2'))
+        const speechWorkflow = !params.blenderSequenceDir && (!params.workflowPreset ||
+          params.workflowPreset === 'h3_audio_driven' || params.workflowPreset === 'wan_s2v')
+        if (comfyPod && speechWorkflow) {
+          params.drivenAudioUrl ||= shot.audioUrl || undefined
+          if (dialogue && !params.drivenAudioUrl) {
+            throw new Error('Shot ini memiliki dialog. Buat atau unggah audio dialog sebelum merender lip-sync.')
+          }
+          if (params.drivenAudioUrl && !fs.existsSync(resolveMediaAbsPath(params.drivenAudioUrl.replace(/^\/static\//, 'static/')))) {
+            throw new Error('File audio dialog tidak ditemukan. Unggah ulang audio sebelum merender lip-sync.')
+          }
+          const timings = params.drivenAudioUrl?.replace(/^\//, '') === shot.audioUrl?.replace(/^\//, '') && params.drivenAudioUrl
+            ? await readDialogueTimings(params.drivenAudioUrl, shot.dialogue ?? '') : undefined
+          lipSync = { dialogue, timings, silentShot: !params.drivenAudioUrl && !dialogue }
+        } else if (!comfyPod && shot.audioUrl && params.referenceAudioUrls?.some(url => url.replace(/^\//, '') === shot.audioUrl?.replace(/^\//, ''))) {
+          params.prompt = [params.prompt, shotLipSyncPrompt(dialogue)].filter(Boolean).join('\n\n')
+        }
       }
     }
     if (params.workflowPreset !== 'lipsync_postpass' && params.audioDrivenMode !== 'lipsync_postpass') {
       const direction = await getDramaDirection(dramaId)
       if (direction) {
         params.prompt = [`Production direction:\n${direction}`, params.prompt].filter(Boolean).join('\n\n')
+      }
+      if (facialContinuity) {
+        params.prompt = [params.prompt,
+          `Facial appearance for this shot: ${facialContinuity}\nPreserve each character's facial identity. Follow this shot's facial appearance when applying production lighting and when continuing from the opening frame.`,
+        ].filter(Boolean).join('\n\n')
       }
     }
     params.referenceAudioUrls = await prepareReferenceAudio(params.referenceAudioUrls, config.provider)
@@ -257,6 +286,7 @@ async function submitVideo(params: GenerateVideoParams): Promise<number> {
       drivenAudioUrl: params.drivenAudioUrl,
       audioDrivenMode: params.audioDrivenMode,
       workflowPreset: params.workflowPreset,
+      lipSync,
       blenderSequenceDir: params.blenderSequenceDir,
       vastInstanceId: params.vastInstanceId,
       vastOfferId: params.vastOfferId,
@@ -631,8 +661,9 @@ async function handleImageCompleteBase64(record: SysTaskRecord, base64Data: stri
 // 图片完成后回写业务表：分镜(按 frameType)、角色、场景、道具
 async function writeBackImageAssets(record: SysTaskRecord, localPath: string) {
   const params = parseTaskParams(record.params)
+  const frameType = imageFrameSlot(params.frameType)
+  if (frameType === 'keyframe_preview') return
   if (record.storyboardId) {
-    const frameType = imageFrameSlot(params.frameType)
     // 同一帧位上已有更新的生图任务时，旧任务不得覆盖新结果
     if (!await hasNewerImageTask(record, eq(schema.sysTask.storyboardId, record.storyboardId), frameType)) {
       const sbUpdate: Record<string, any> = { updatedAt: now() }
@@ -654,7 +685,8 @@ async function writeBackImageAssets(record: SysTaskRecord, localPath: string) {
 }
 
 /** 分镜图片回写的帧位：首帧/尾帧/合成图写不同列，只有同帧位才互相覆盖 */
-function imageFrameSlot(frameType: unknown): 'first_frame' | 'last_frame' | 'composed' {
+function imageFrameSlot(frameType: unknown): 'first_frame' | 'last_frame' | 'composed' | 'keyframe_preview' {
+  if (frameType === 'keyframe_preview') return 'keyframe_preview'
   if (frameType === 'first_frame') return 'first_frame'
   if (frameType === 'last_frame') return 'last_frame'
   return 'composed'
@@ -808,7 +840,7 @@ async function concatAndRemuxComfyChunks(
   const concatRaw = path.join(tempDir, 'chunks_concat.mp4')
   const audioPath = fullAudioAbs && fs.existsSync(fullAudioAbs) ? fullAudioAbs : null
   const singleClip = chunkVideos.length === 1 && !audioSegmentDurations
-  const audioOptions = ['-c:a', 'aac', '-ar', '48000', '-b:a', '192k', '-shortest', '-movflags', '+faststart']
+  const audioOptions = ['-c:a', 'aac', '-ar', '48000', '-b:a', '192k', '-movflags', '+faststart']
   await new Promise<void>((resolve, reject) => {
     const command = ffmpeg()
     const filters: string[] = []
@@ -824,12 +856,12 @@ async function concatAndRemuxComfyChunks(
       command.input(chunkVideos[0])
       if (filters.length) command.videoFilters(filters)
       if (audioPath) {
-        command.input(audioPath).outputOptions(['-map', '0:v:0', '-map', '1:a:0', ...audioOptions])
+        command.input(audioPath).outputOptions(['-map', '0:v:0', '-map', '1:a:0', ...audioOptions, '-shortest'])
       }
     } else if (audioSegmentDurations) {
       chunkVideos.forEach(video => command.input(video))
       const trims = audioSegmentDurations.map((duration, i) =>
-        `[${i}:v]trim=duration=${duration},setpts=PTS-STARTPTS[v${i}]`)
+        `[${i}:v]fps=24,tpad=stop_mode=clone:stop=1,trim=duration=${duration},setpts=PTS-STARTPTS[v${i}]`)
       const inputs = audioSegmentDurations.map((_, i) => `[v${i}]`).join('')
       const concat = `${inputs}concat=n=${chunkVideos.length}:v=1:a=0`
       command.complexFilter([...trims, `${[concat, ...filters].join(',')}[video]`], 'video')
@@ -855,7 +887,10 @@ async function concatAndRemuxComfyChunks(
       ffmpeg()
         .input(concatRaw)
         .input(audioPath)
-        .outputOptions(['-map', '0:v:0', '-map', '1:a:0', '-c:v', 'copy', ...audioOptions])
+        // The video is already trimmed at each dialogue boundary. Using -shortest with
+        // stream copy here can drop reordered H.264 frames at the end of the last line.
+        .outputOptions(['-map', '0:v:0', '-map', '1:a:0', '-c:v', 'copy', ...audioOptions,
+          ...(audioSegmentDurations ? [] : ['-shortest'])])
         .output(outVideoAbs)
         .on('end', () => resolve())
         .on('error', reject)
@@ -902,8 +937,8 @@ async function runComfyWorkflowTask(
     const isH3 = preset === 'h3_audio_driven'
     if (fullAudioAbs && preset !== 'lipsync_postpass') {
       chunks = (await splitAudioIntoChunks(fullAudioAbs, chunkWorkDir, {
-        // Normalize and align the full audio track for a single H3 render.
-        maxChunkSec: isH3 ? Infinity : 14,
+        // Preserve audio timing while keeping long dialogue within the H3 render budget.
+        maxChunkSec: 14,
         alignH3Frames: isH3,
         fps: 24,
       })).map(c => ({ ...c, status: 'pending' as const }))
@@ -927,6 +962,7 @@ async function runComfyWorkflowTask(
 
   // Preserve the requested export size even if the render needs less VRAM.
   const outputSize: ReturnType<typeof getComfyVideoSize> | undefined = params.comfyVideoSize
+  const lipSync = params.lipSync as { dialogue: string; timings?: DialogueTiming[]; silentShot: boolean } | undefined
   const adapter = getVideoAdapter(config.provider)
   const references: string[] = Array.isArray(params.referenceImageUrls) ? params.referenceImageUrls : []
   const firstFrame = params.firstFrameUrl || params.imageUrl
@@ -981,7 +1017,7 @@ async function runComfyWorkflowTask(
             throw new Error('Video segmen sebelumnya tidak tersedia untuk mengambil frame batas H3')
           }
           frame = path.join(chunkWorkDir, `chunk_${i - 1}_last.png`)
-          await extractLastFrame(previousVideo, frame)
+          await extractLastFrame(previousVideo, frame, fullAudioAbs ? previousChunk.endSec - previousChunk.startSec : undefined)
           previousChunk.lastFramePath = frame
         }
       }
@@ -1021,10 +1057,10 @@ async function runComfyWorkflowTask(
         width: Math.ceil(requestedRenderSize.width / 32) * 32,
         height: Math.ceil(requestedRenderSize.height / 32) * 32,
       }
+      const prompt = [record.prompt, lipSync && shotLipSyncPrompt(lipSync.dialogue, { ...lipSync, segment: chunk })]
+        .filter(Boolean).join('\n\n')
       const graph = await buildComfyWorkflowGraph(preset, {
-        prompt: preset === 'h3_audio_driven'
-          ? (record.prompt || '').replace(/@图片(\d+)/g, '<Picture $1>')
-          : record.prompt || '',
+        prompt: preset === 'h3_audio_driven' ? prompt.replace(/@图片(\d+)/g, '<Picture $1>') : prompt,
         uploadedImages,
         openingImageIndex,
         uploadedAudio,
@@ -1065,9 +1101,12 @@ async function runComfyWorkflowTask(
         () => pollComfyVideo(adapter, config, promptId, POLL_PROFILES.video, controller.signal))
     } catch (error) {
       controller.signal.throwIfAborted()
-      if (config.provider !== 'vastai' || preset !== 'h3_audio_driven' || chunks.length !== 1 ||
+      if (config.provider !== 'vastai' || preset !== 'h3_audio_driven' ||
         !(error instanceof ComfyRenderError) || !/out of memory/i.test(error.message)) throw error
 
+      if (chunks.length > 1) {
+        throw new ComfyRenderError(`VRAM GPU tidak cukup untuk segmen H3 ${i + 1}/${chunks.length} (${chunk.frameCount} frame). Gunakan resolusi lebih rendah atau GPU dengan VRAM lebih besar.`)
+      }
       if (!outputSize || params.comfyRetryVideoSize || Math.min(outputSize.width, outputSize.height) <= 480) {
         throw new ComfyRenderError('VRAM GPU tidak cukup untuk merender shot H3 secara utuh. Gunakan GPU dengan VRAM lebih besar atau pendekkan durasi shot.')
       }
@@ -1097,7 +1136,9 @@ async function runComfyWorkflowTask(
 
     if (i + 1 < chunks.length) {
       const lastFrameAbs = path.join(chunkWorkDir, `chunk_${i}_last.png`)
-      await extractLastFrame(chunkLocalAbs, lastFrameAbs).catch(() => {})
+      const retainedDuration = fullAudioAbs && (preset === 'h3_audio_driven' || preset === 'wan_s2v')
+        ? chunk.endSec - chunk.startSec : undefined
+      await extractLastFrame(chunkLocalAbs, lastFrameAbs, retainedDuration).catch(() => {})
       chunk.lastFramePath = fs.existsSync(lastFrameAbs) ? lastFrameAbs : undefined
     }
 
@@ -1113,9 +1154,17 @@ async function runComfyWorkflowTask(
   const finalAbs = path.join(videoDir, finalName)
   const chunkVideos = chunks.map(c => c.videoPath!).filter(Boolean)
 
-  const audioSegmentDurations = fullAudioAbs && (params.comfySplitAfterOom || (preset === 'h3_audio_driven' && chunks.length > 1))
+  const audioSegmentDurations = fullAudioAbs && (params.comfySplitAfterOom || preset === 'h3_audio_driven' || preset === 'wan_s2v')
     ? chunks.map(chunk => chunk.endSec - chunk.startSec)
     : undefined
+  if (audioSegmentDurations) {
+    for (const [index, video] of chunkVideos.entries()) {
+      const info = await probeMedia(video)
+      if (!info.hasVideo || (info.videoDuration ?? info.duration) + 1 / 24 + 0.001 < audioSegmentDurations[index]) {
+        throw new ComfyRenderError(`Segmen ${index + 1} lebih pendek dari dialognya. Hasil lama dipertahankan agar lip-sync tidak bergeser.`)
+      }
+    }
+  }
   await concatAndRemuxComfyChunks(chunkVideos, fullAudioAbs, finalAbs, outputSize, audioSegmentDurations)
   const localRel = `static/videos/${finalName}`
   await extractVideoPoster(localRel)

@@ -27,10 +27,11 @@ Write one line per sub-shot. Pace each time range for its action, dialogue, and 
 
 ## 絵コンテの描写とのマッピング
 
-`description` が video_prompt の唯一の内容源である（画面、動作、セリフ、ナレーションはすべてその中にある）。変換ルール：
+画面の動作と人物の配置は `description` に従う。`dialogue` が入力されている場合は合わせて読む。
 
 - Assign one time range to each sub-shot and preserve the order and content of the description.
-- セリフ／ナレーションは対応する `【ショットN】` 内の「キャラクター名は言う：「…」」「ナレーション：…」から抽出し、そのサブカットにマッピングされた区間へ配分する。**description 以外の新しいセリフを創作しない**
+- `dialogue` がある場合は発言の文言、話者、順序をそこから取得し、空欄の場合は `description` 内のセリフを使う。`description` のサブカットを目安にセリフやナレーションを配置する。同じ発言を重ねず、時刻が指定されていれば従う。
+- 発言ごとに画面に映る話者を明示し、発話に合う自然な口の動きを書く。聞き手の口元は静かに保つ。小さな口元のしぐさでは動きの幅と回数を示し、次の発言までに元に戻す。唇を軽くなめる場合は、口をわずかに開けて舌先を下唇に一瞬触れさせる。
 - 画面の動作は `description` を基準とする；`atmosphere` は各区間の光線、色調、雰囲気の描写を補うためだけに使う
 
 ## 区間内の構造

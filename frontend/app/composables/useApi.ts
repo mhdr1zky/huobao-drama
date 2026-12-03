@@ -247,6 +247,9 @@ export interface VastGpuOffer {
   id: number
   gpu_name: string
   dph_total: number
+  inet_down_cost: number | null
+  inet_up_cost: number | null
+  estimated_cost: number | null
 }
 
 export interface VastGpuChoice {
@@ -270,7 +273,7 @@ export const settingsAPI = {
   // POST /vastai/check — Verifikasi API key & saldo akun
   checkVastAi: (apiKey: string) => api.post<{ ok: boolean; email?: string; credit?: number; error?: string }>('/settings/vastai/check', { api_key: apiKey }),
   // POST /vastai/offers — Cari penawaran GPU terbaik sesuai budget
-  searchVastOffers: (apiKey: string, maxBudget?: number) => api.post<{ offers: any[] }>('/settings/vastai/offers', { api_key: apiKey, max_budget: maxBudget }),
+  searchVastOffers: (apiKey: string, maxBudget?: number) => api.post<{ offers: VastGpuOffer[] }>('/settings/vastai/offers', { api_key: apiKey, max_budget: maxBudget }),
   vastPreflight: (configId: number) =>
     api.get<{ pod: VastPodStatus; offer?: VastGpuOffer | null; gpuChoices?: VastGpuChoice[]; credit?: number }>(`/settings/vastai/managed/${configId}/preflight`),
   vastPodStatus: (configId: number) =>

@@ -27,10 +27,11 @@ Write one line per sub-shot. Pace each time range for its action, dialogue, and 
 
 ## Mapping to the Storyboard Description
 
-The `description` is the sole content source of the video_prompt (visuals, actions, dialogue, and narration are all in it). Conversion rules:
+Gunakan `description` untuk aksi visual dan penempatan karakter. Baca juga field `dialogue` jika terisi.
 
 - Assign one time range to each sub-shot and preserve the order and content of the description.
-- Dialogue/narration is extracted from the "CharacterName says: "..."" / "Narration: ..." entries inside the corresponding `【Shot N】` and assigned to that sub-shot's mapped segments; **do not invent new dialogue beyond the description**
+- Gunakan `dialogue` sebagai sumber teks, pembicara, dan urutan dialog jika terisi. Jika kosong, ambil dialog dari `description`. Gunakan penanda sub-shot di `description` untuk menempatkan dialog dan narasi. Tulis setiap baris ucapan sekali dan pertahankan pembicaranya. Ikuti penanda waktu jika tersedia.
+- Di tiap giliran, sebutkan pembicara yang terlihat dan jelaskan artikulasi alami yang mengikuti ucapannya. Bibir pendengar tetap dalam posisi istirahat. Batasi gerak kecil pada mulut, sebutkan jika gerakan hanya terjadi sekali, lalu jelaskan kapan mulut kembali ke posisi awal sebelum dialog berlanjut. Untuk gestur menjilat bibir, ujung lidah menyentuh bibir bawah sesaat saat rahang nyaris tertutup.
 - Visual actions follow the `description`; `atmosphere` is only used to supplement each segment's lighting, color tone, and mood descriptions
 
 ## Within-Segment Structure

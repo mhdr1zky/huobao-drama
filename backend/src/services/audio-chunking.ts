@@ -126,16 +126,22 @@ export async function splitAudioIntoChunks(
 
   const silences = !opts.splitInHalf && info.duration > maxChunkSec ? await detectSilences(audioAbs) : []
   const midpoint = info.duration / 2
-  const ranges = opts.splitInHalf
+  let ranges = opts.splitInHalf
     ? [{ startSec: 0, endSec: midpoint }, { startSec: midpoint, endSec: info.duration }]
     : computeChunkSplitPoints(info.duration, silences, maxChunkSec)
+
+  if (ranges.length > 1) {
+    // Share the same frame boundary between the audio cut and the trimmed video.
+    const boundaries = [0, ...ranges.slice(0, -1).map(range => Math.round(range.endSec * fps) / fps), info.duration]
+    ranges = ranges.map((_, i) => ({ startSec: boundaries[i], endSec: boundaries[i + 1] }))
+  }
 
   fs.mkdirSync(outDir, { recursive: true })
   const chunks: AudioChunkSpec[] = []
 
   for (let i = 0; i < ranges.length; i++) {
     const r = ranges[i]
-    const rawDur = Math.max(0.5, r.endSec - r.startSec)
+    const rawDur = r.endSec - r.startSec
     const frameCount = alignH3 ? alignFrameCount17kPlus5(rawDur, fps) : Math.max(5, Math.ceil(rawDur * fps))
     const alignedDur = Number((frameCount / fps).toFixed(4))
     const chunkPath = path.join(outDir, `chunk_${i}.wav`)
@@ -143,10 +149,11 @@ export async function splitAudioIntoChunks(
     await new Promise<void>((resolve, reject) => {
       ffmpeg(audioAbs)
         .setStartTime(r.startSec)
-        .setDuration(rawDur)
+        .setDuration(alignedDur)
         .audioFilters([
           'aresample=48000',
           'aformat=sample_fmts=s16:channel_layouts=mono',
+          `atrim=duration=${rawDur}`,
           `apad=whole_dur=${alignedDur}`,
           `atrim=0:${alignedDur}`,
         ])
@@ -172,13 +179,16 @@ export async function splitAudioIntoChunks(
 }
 
 /** Extract last frame of a video clip as PNG checkpoint for chained generation. */
-export async function extractLastFrame(videoAbs: string, outPngAbs: string): Promise<string> {
+export async function extractLastFrame(videoAbs: string, outPngAbs: string, retainedDuration?: number): Promise<string> {
   const info = await probeMedia(videoAbs)
-  const seekSec = Math.max(0, info.duration - 0.08)
+  const duration = info.videoDuration ?? info.duration
+  const seekSec = retainedDuration === undefined
+    ? Math.max(0, duration - 0.08)
+    : Math.max(0, (Math.ceil(Math.min(duration, retainedDuration) * 24 - 1e-6) - 1) / 24)
   fs.mkdirSync(path.dirname(outPngAbs), { recursive: true })
   await new Promise<void>((resolve, reject) => {
     ffmpeg(videoAbs)
-      .inputOptions(['-ss', seekSec.toFixed(3)])
+      .inputOptions(['-ss', (retainedDuration === undefined ? seekSec : Math.floor(seekSec * 1_000_000) / 1_000_000).toFixed(6)])
       .outputOptions(['-vframes', '1', '-q:v', '2'])
       .output(outPngAbs)
       .on('end', () => resolve())

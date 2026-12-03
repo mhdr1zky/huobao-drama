@@ -6,7 +6,7 @@ import { createTool } from '@mastra/core/tools'
 import type { ToolExecutionContext } from '@mastra/core/tools'
 import { z } from 'zod'
 import { db, getInsertId, schema } from '../../db/index.js'
-import { and, eq, isNull } from 'drizzle-orm'
+import { and, asc, eq, isNull } from 'drizzle-orm'
 import { now } from '../../utils/response.js'
 import { logTaskProgress, logTaskSuccess } from '../../utils/task-logger.js'
 import { getDramaId, getEpisodeId, getContentLanguageFromRC } from '../context.js'
@@ -127,7 +127,7 @@ function requireIds(context: ToolContext): { episodeId: number; dramaId: number 
 
 const readStoryboardContext = createTool({
   id: 'read_storyboard_context',
-  description: 'Read the screenplay, characters, scenes, and props for storyboard breakdown.',
+  description: 'Read the screenplay, assets, and existing storyboards in shot order, including their opening actions and closing results.',
   inputSchema: z.object({}),
   execute: async (_input, context) => {
     const ids = requireIds(context)
@@ -158,6 +158,7 @@ const readStoryboardContext = createTool({
       .where(eq(schema.props.dramaId, dramaId))
     const existingStoryboards = await db.select().from(schema.storyboards)
       .where(eq(schema.storyboards.episodeId, episodeId))
+      .orderBy(asc(schema.storyboards.storyboardNumber), asc(schema.storyboards.id))
 
     const characters = chars
       .filter(c => !c.deletedAt)
@@ -219,6 +220,8 @@ const readStoryboardContext = createTool({
           shot_type: sb.shotType || '',
           duration: sb.duration || 0,
           description: sb.description || '',
+          dialogue: sb.dialogue || '',
+          result: sb.result || '',
           atmosphere: sb.atmosphere || '',
           video_prompt: sb.videoPrompt || '',
         }

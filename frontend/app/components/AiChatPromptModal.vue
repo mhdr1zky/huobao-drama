@@ -137,6 +137,7 @@ Anda adalah penulis skenario (screenwriter) profesional spesialis drama pendek. 
 5. Pertahankan plot utama dan hubungan antar karakter, tetapi tingkatkan intensitas dramatis, konflik cepat, dan keterikatan emosional khas drama pendek.
 6. Hindari kata-kata vulgar, kekerasan ekstrem, atau istilah sensitif yang memicu sensor.
 7. Seluruh output teks (deskripsi dan dialog) WAJIB menggunakan BAHASA INDONESIA yang natural dan ekspresif.
+8. Jaga kontinuitas keadaan fisik selama cerita berlangsung, termasuk ikatan, posisi tubuh, luka, kostum, dan siapa yang memegang properti penting. Pertahankan keadaan terakhir selama dialog dan jeda. Tulis tindakan penyebab perubahan tepat saat terjadi sesuai urutan cerita sumber.
 
 [OUTPUT]
 Keluarkan LANGSUNG naskah skenario lengkap dari awal sampai akhir tanpa teks pengantar, basa-basi, atau penutup.
@@ -265,11 +266,12 @@ ${scenesList}
 3. Tentukan Sudut Kamera (angle): Eye-level, Low angle, High angle, Dutch angle.
 4. Tentukan Pergerakan Kamera (movement): Static, Slow zoom in, Pan left, Pan right, Tracking shot, Tilt up, Tilt down.
 5. Sebutkan karakter (characters) yang tampak dalam frame untuk setiap shot (cocokkan dengan nama karakter resmi).
-6. Deskripsi (description): Jelaskan dalam Bahasa Indonesia aksi fisik, kontak mata, ekspresi, atau dialog spesifik yang terjadi dalam shot ini.
+6. Deskripsi (description): Jelaskan dalam Bahasa Indonesia keadaan fisik saat shot dibuka, lalu aksi dan dialog sesuai urutan naskah. Nyatakan keadaan yang bertahan jika terlihat dan penting bagi cerita.
 7. Suasana (atmosphere): Deskripsikan mood visual dan pencahayaan (misal: "Tegang, remang dengan sorotan lampu jalan", "Hangat bernuansa emas matahari sore").
-8. Prompt Gambar (image_prompt): Tulis dalam BAHASA INGGRIS untuk AI Image Generator (misal: "Cinematic film still, close-up shot of [Character], intense eyes, dramatic rim lighting, 8k photorealistic, shallow depth of field").
-9. Prompt Video (video_prompt): Tulis dalam BAHASA INGGRIS untuk AI Video Generator (misal: "Cinematic shot of [Character], slow camera zoom in to his face as his expression changes from shock to rage, 4k ultra-realistic cinematic lighting").
+8. Prompt Gambar (image_prompt): Tulis dalam BAHASA INGGRIS dan gambarkan keadaan pada frame pembuka.
+9. Prompt Video (video_prompt): Tulis dalam BAHASA INGGRIS. Nyatakan keadaan awal, perubahan sesuai urutan aksi, dan keadaan akhir jika penting bagi kelanjutan. Contoh untuk shot pelepasan tali: "Open on both wrists still bound by an intact rope. Show the rope being cut, then show the freed wrists."
 10. Durasi (duration): Angka bulat detik (biasanya 4 atau 5).
+11. Hasil visual (result): Catat keadaan fisik yang penting pada frame akhir. Cek setiap sambungan dalam aksi yang berlanjut. Pertahankan keadaan terakhir saat karakter atau properti muncul kembali setelah potongan ke subjek lain. Jika tali baru dipotong di shot berikutnya, simpul tetap utuh sepanjang shot sekarang.
 
 [FORMAT OUTPUT]
 Keluarkan HANYA JSON murni (Strict JSON) tanpa teks pendahuluan, tanpa penjelasan di luar blok json:
@@ -286,6 +288,7 @@ Keluarkan HANYA JSON murni (Strict JSON) tanpa teks pendahuluan, tanpa penjelasa
       "movement": "Slow zoom in",
       "characters": ["Nama Karakter 1"],
       "description": "Deskripsi aksi visual shot dalam Bahasa Indonesia",
+      "result": "Keadaan fisik yang terlihat pada frame akhir",
       "atmosphere": "Suasana dan pencahayaan",
       "image_prompt": "Cinematic film still of ...",
       "video_prompt": "Slow camera zoom in on ...",

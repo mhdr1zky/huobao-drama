@@ -21,7 +21,8 @@
           {{ t('components.vastConfirm.machine') }}
           <select :value="offer?.id" :disabled="loading" @change="selectedOfferId = Number($event.target.value)">
             <option v-for="(machine, index) in offers" :key="machine.id" :value="machine.id">
-              {{ t(index === 0 ? 'components.vastConfirm.recommendedMachine' : 'components.vastConfirm.machineOption', { id: machine.id, price: Number(machine.dph_total).toFixed(4) }) }}
+              {{ t(index === 0 && machine.estimated_cost != null ? 'components.vastConfirm.recommendedMachine' : 'components.vastConfirm.machineOption', { id: machine.id, price: Number(machine.dph_total).toFixed(4) }) }}
+              · ↓ {{ formatTransferRate(machine.inet_down_cost) }} · ↑ {{ formatTransferRate(machine.inet_up_cost) }}
             </option>
           </select>
         </label>
@@ -52,6 +53,18 @@
             <span class="vast-spec-val">
               {{ (Number(offer.reliability || 0.9) * 100).toFixed(1) }}%
             </span>
+          </div>
+
+          <div class="vast-spec-row">
+            <span class="vast-spec-label">{{ t('components.vastConfirm.transferPrice') }}</span>
+            <span class="vast-spec-val">
+              ↓ {{ formatTransferRate(offer.inet_down_cost) }} · ↑ {{ formatTransferRate(offer.inet_up_cost) }}
+            </span>
+          </div>
+
+          <div class="vast-spec-row">
+            <span class="vast-spec-label">{{ t('components.vastConfirm.estimatedCost') }}</span>
+            <span class="vast-spec-val">{{ offer.estimated_cost == null ? t('components.vastConfirm.rateUnavailable') : formatUsd(offer.estimated_cost) }}</span>
           </div>
 
           <div v-if="offer.geolocation" class="vast-spec-row">
@@ -100,7 +113,18 @@
 import { Cpu, ShieldAlert, Clock, Loader2 } from 'lucide-vue-next'
 import { useI18n } from 'vue-i18n'
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
+const usdFormatter = computed(() => new Intl.NumberFormat(locale.value, {
+  style: 'currency', currency: 'USD', minimumFractionDigits: 4, maximumFractionDigits: 8,
+}))
+
+function formatUsd(amount) {
+  return usdFormatter.value.format(amount)
+}
+
+function formatTransferRate(rate) {
+  return rate == null ? t('components.vastConfirm.rateUnavailable') : `${formatUsd(rate)}/GB`
+}
 
 const props = defineProps({
   open: { type: Boolean, default: false },
