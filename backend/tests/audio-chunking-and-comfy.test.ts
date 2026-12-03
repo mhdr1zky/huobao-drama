@@ -1,7 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { alignFrameCount17kPlus5, computeChunkSplitPoints, parseSilenceDetectOutput } from '../src/services/audio-chunking.js'
-import { buildComfyWorkflowGraph } from '../src/services/comfyui-client.js'
+import { buildComfyWorkflowGraph, cancelComfyVideo, ComfyRenderError, ComfyTrackingError, getComfyVideoSize, pollComfyVideo, uploadMediaToComfyUI } from '../src/services/comfyui-client.js'
+import { VastAIVideoAdapter } from '../src/services/adapters/vastai-video.js'
 
 test('alignFrameCount17kPlus5 always returns N = 17*k + 5', () => {
   for (const sec of [1.2, 4.5, 10.0, 14.0]) {
@@ -38,16 +39,23 @@ test('computeChunkSplitPoints splits > 15s audio at silence midpoint before maxC
 test('buildComfyWorkflowGraph injects uploaded assets & parameters into h3_audio_driven and controlnet_sequence', async () => {
   const h3 = await buildComfyWorkflowGraph('h3_audio_driven', {
     prompt: 'r34l1sm test dialogue',
-    uploadedImages: ['shot1.png'],
+    uploadedImages: ['refs/scene.png', 'refs/character.png', 'refs/prop.png'],
     uploadedAudio: 'chunk_0.wav',
     frameCount: 124,
     seed: 999,
   })
-  assert.equal(h3.img_0.inputs.image, 'shot1.png')
-  assert.equal(h3.aud_0.inputs.audio_file, 'chunk_0.wav')
+  assert.equal(h3.img_0.inputs.image, 'refs/scene.png')
+  assert.equal(h3.img_1.inputs.image, 'refs/character.png')
+  assert.equal(h3.img_2.inputs.image, 'refs/prop.png')
+  assert.deepEqual(h3.ref_0.inputs['ref_images.ref_image_2'], ['img_2', 0])
+  assert.equal(h3.aud_0.class_type, 'LoadAudio')
+  assert.equal(h3.aud_0.inputs.audio, 'chunk_0.wav')
   assert.equal(h3.ref_0.inputs.prompt, 'r34l1sm test dialogue')
   assert.equal(h3.ref_0.inputs.length, 124)
-  assert.equal(h3.sampler.inputs.seed, 999)
+  assert.equal(h3.noise.inputs.noise_seed, 999)
+  assert.deepEqual(h3.aud_ctrl.inputs.av_latent, ['ref_0', 1])
+  assert.deepEqual(h3.sampler.inputs.latent_image, ['aud_ctrl', 0])
+  assert.deepEqual(h3.combine.inputs.audio, ['aud_ctrl', 1])
 
   const cn = await buildComfyWorkflowGraph('controlnet_sequence', {
     sequenceDir: '/tmp/blender/seq-sb-1',
@@ -55,4 +63,143 @@ test('buildComfyWorkflowGraph injects uploaded assets & parameters into h3_audio
   })
   assert.equal(cn.seq_0.inputs.directory, '/tmp/blender/seq-sb-1')
   assert.equal(cn.sampler.inputs.seed, 123)
+})
+
+test('ComfyUI output size follows the selected tier and orientation', () => {
+  for (const [tier, short, long] of [
+    ['480p', 480, 854],
+    ['720p', 720, 1280],
+    ['1080p', 1080, 1920],
+  ] as const) {
+    assert.deepEqual(getComfyVideoSize(tier, '16:9'), { width: long, height: short })
+    assert.deepEqual(getComfyVideoSize(tier, '9:16'), { width: short, height: long })
+    assert.deepEqual(getComfyVideoSize(tier, '1:1'), { width: short, height: short })
+  }
+})
+
+test('H3 and Wan workflows use the supplied render dimensions', async () => {
+  const landscape = await buildComfyWorkflowGraph('h3_audio_driven', { width: 864, height: 480 })
+  assert.equal(landscape.ref_0.inputs.width, 864)
+  assert.equal(landscape.ref_0.inputs.height, 480)
+  const portrait = await buildComfyWorkflowGraph('wan_s2v', { width: 480, height: 864 })
+  assert.equal(portrait.s2v.inputs.width, 480)
+  assert.equal(portrait.s2v.inputs.height, 864)
+})
+
+test('H3 without dialogue still saves video and uses the uploaded image', async () => {
+  const graph = await buildComfyWorkflowGraph('h3_audio_driven', { uploadedImages: ['refs/shot.png'] })
+  assert.equal(graph.img_0.inputs.image, 'refs/shot.png')
+  assert.deepEqual(graph.sampler.inputs.latent_image, ['ref_0', 1])
+  assert.equal(graph.aud_0, undefined)
+  assert.equal(graph.aud_ctrl, undefined)
+  assert.equal(graph.combine.inputs.audio, undefined)
+  assert.equal(graph.combine.class_type, 'VHS_VideoCombine')
+  assert.equal(graph.combine.inputs.save_output, true)
+})
+
+test('upload sends image bytes and preserves the ComfyUI input subfolder', async (t) => {
+  t.mock.method(globalThis, 'fetch', async (url: string, request: RequestInit) => {
+    assert.equal(url, 'http://localhost:8188/upload/image')
+    assert.equal(request.method, 'POST')
+    const file = (request.body as FormData).get('image') as File
+    assert.equal(file.type, 'image/png')
+    assert.equal(await file.text(), 'image')
+    return Response.json({ name: 'shot.png', subfolder: 'refs', type: 'input' })
+  })
+  assert.equal(
+    await uploadMediaToComfyUI('http://localhost:8188', undefined, 'data:image/png;base64,aW1hZ2U='),
+    'refs/shot.png',
+  )
+})
+
+const comfyConfig = { provider: 'vastai', baseUrl: 'http://localhost:8188', model: 'H3', apiKey: '' }
+
+test('cancellation addresses only the selected ComfyUI prompt and requires acknowledgement', async (t) => {
+  let cancelled = true
+  const fetchMock = t.mock.method(globalThis, 'fetch', async (url: string, request: RequestInit) => {
+    assert.equal(url, 'http://localhost:8188/api/jobs/prompt-1/cancel')
+    assert.equal(request.method, 'POST')
+    return Response.json({ cancelled })
+  })
+  assert.equal(await cancelComfyVideo(comfyConfig, 'prompt-1'), true)
+  cancelled = false
+  assert.equal(await cancelComfyVideo(comfyConfig, 'prompt-1'), false)
+  fetchMock.mock.mockImplementation(async (url: string, request: RequestInit) => {
+    if (url.endsWith('/cancel')) return new Response(null, { status: 404 })
+    assert.equal(url, 'http://localhost:8188/queue')
+    assert.equal(request.method, undefined)
+    return Response.json({ queue_running: [[0, 'prompt-1']], queue_pending: [] })
+  })
+  await assert.rejects(cancelComfyVideo(comfyConfig, 'prompt-1'), /belum mendukung/)
+})
+
+test('legacy ComfyUI deletes only a queued prompt and checks it did not finish during cancellation', async (t) => {
+  let deleted = false
+  let history = {}
+  t.mock.method(globalThis, 'fetch', async (url: string, request: RequestInit) => {
+    if (url.endsWith('/cancel')) return new Response(null, { status: 404 })
+    if (url.endsWith('/history/prompt-1')) return Response.json(history)
+    assert.equal(url, 'http://localhost:8188/queue')
+    if (request.method === 'POST') {
+      assert.deepEqual(JSON.parse(String(request.body)), { delete: ['prompt-1'] })
+      deleted = true
+      return new Response(null)
+    }
+    return Response.json({
+      queue_running: [[0, 'other-prompt']],
+      queue_pending: deleted ? [] : [[1, 'prompt-1']],
+    })
+  })
+  assert.equal(await cancelComfyVideo(comfyConfig, 'prompt-1'), true)
+  deleted = false
+  history = { 'prompt-1': { outputs: {} } }
+  assert.equal(await cancelComfyVideo(comfyConfig, 'prompt-1'), false)
+})
+
+test('confirmed cancellation stops polling without another upstream request', async (t) => {
+  const fetchMock = t.mock.method(globalThis, 'fetch')
+  const controller = new AbortController()
+  const pending = pollComfyVideo(new VastAIVideoAdapter(), comfyConfig, 'prompt-1',
+    { attempts: 2, intervalMs: 60_000 }, controller.signal)
+  controller.abort()
+  await assert.rejects(pending, { name: 'AbortError' })
+  assert.equal(fetchMock.mock.callCount(), 0)
+})
+
+test('ComfyUI polling survives a disconnect and keeps waiting while its prompt is running', async (t) => {
+  let historyReads = 0
+  let queueReads = 0
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    if (new URL(url).pathname === '/queue') {
+      queueReads++
+      return Response.json({ queue_running: [[0, 'prompt-1']], queue_pending: [] })
+    }
+    assert.equal(new URL(url).pathname, '/history/prompt-1')
+    historyReads++
+    if (historyReads === 1) throw new TypeError('fetch failed')
+    if (historyReads === 2) return Response.json({})
+    return Response.json({ 'prompt-1': { outputs: { combine: { gifs: [{ filename: 'shot.mp4' }] } } } })
+  })
+  const video = await pollComfyVideo(new VastAIVideoAdapter(), comfyConfig, 'prompt-1', { attempts: 2, intervalMs: 0 })
+  assert.equal(new URL(video).searchParams.get('filename'), 'shot.mp4')
+  assert.equal(queueReads, 1)
+})
+
+test('ComfyUI polling distinguishes a confirmed render error from missing status', async (t) => {
+  const fetchMock = t.mock.method(globalThis, 'fetch', async () =>
+    Response.json({ 'prompt-1': { status: { status_str: 'error' } } }))
+  const poll = () => pollComfyVideo(new VastAIVideoAdapter(), comfyConfig, 'prompt-1', { attempts: 1, intervalMs: 0 })
+  await assert.rejects(poll, ComfyRenderError)
+  fetchMock.mock.mockImplementation(async () => new Response(null, { status: 503 }))
+  await assert.rejects(poll, ComfyTrackingError)
+})
+
+test('ComfyUI polling stops early when the prompt is repeatedly absent from history and queue', async (t) => {
+  const fetchMock = t.mock.method(globalThis, 'fetch', async (url: string) =>
+    Response.json(url.endsWith('/queue') ? { queue_running: [], queue_pending: [] } : {}))
+  await assert.rejects(
+    pollComfyVideo(new VastAIVideoAdapter(), comfyConfig, 'prompt-1', { attempts: 300, intervalMs: 0 }),
+    ComfyTrackingError,
+  )
+  assert.equal(fetchMock.mock.callCount(), 4)
 })

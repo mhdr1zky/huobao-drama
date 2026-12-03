@@ -85,7 +85,7 @@ function runBlenderScript(binPath: string, scriptName: string, configPath: strin
     throw new Error(`Blender script tidak ditemukan: ${scriptName}`)
   }
   return new Promise((resolve, reject) => {
-    const child = spawn(binPath, ['-b', '-P', scriptPath, '--', configPath], {
+    const child = spawn(binPath, ['-b', '--python-exit-code', '1', '-P', scriptPath, '--', configPath], {
       stdio: ['ignore', 'pipe', 'pipe'],
       windowsHide: true,
     })

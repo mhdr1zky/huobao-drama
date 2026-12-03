@@ -6,6 +6,10 @@ import { toSnakeCase, toSnakeCaseArray } from '../utils/transform.js'
 
 const app = new Hono()
 
+function validDirectionField(value: unknown): boolean {
+  return value == null || (typeof value === 'string' && value.length <= 120)
+}
+
 // GET /dramas - List dramas
 app.get('/', async (c) => {
   const page = Number(c.req.query('page') || 1)
@@ -51,11 +55,16 @@ app.get('/', async (c) => {
 // POST /dramas - Create drama
 app.post('/', async (c) => {
   const body = await c.req.json()
+  if (![body.production_format, body.genre, body.mood].every(validDirectionField)) {
+    return badRequest(c, 'Production format, genre, and mood must be text of up to 120 characters')
+  }
   const ts = now()
   const res = await db.insert(schema.dramas).values({
     title: body.title,
     description: body.description,
     genre: body.genre,
+    productionFormat: body.production_format,
+    mood: body.mood,
     style: body.style,
     aspectRatio: body.aspect_ratio || '16:9',
     tags: body.tags ? JSON.stringify(body.tags) : null,
@@ -114,7 +123,12 @@ app.get('/:id', async (c) => {
 app.put('/:id', async (c) => {
   const id = Number(c.req.param('id'))
   const body = await c.req.json()
+  if (![body.production_format, body.genre, body.mood].every(validDirectionField)) {
+    return badRequest(c, 'Production format, genre, and mood must be text of up to 120 characters')
+  }
   const updates: Record<string, any> = { updatedAt: now() }
+  if (body.production_format !== undefined) updates.productionFormat = body.production_format
+  if (body.mood !== undefined) updates.mood = body.mood
   if (body.title !== undefined) updates.title = body.title
   if (body.description !== undefined) updates.description = body.description
   if (body.genre !== undefined) updates.genre = body.genre

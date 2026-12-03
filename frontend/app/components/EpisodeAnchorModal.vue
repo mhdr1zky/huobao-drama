@@ -1,25 +1,18 @@
 <template>
   <Teleport to="body">
     <div v-if="open" class="overlay anchor-modal-overlay" @click.self="emit('close')">
-      <div class="dialog anchor-dialog" role="dialog" aria-modal="true" aria-label="Jangkar Adegan Terakhir">
-        <!-- Header Modal -->
+      <div class="dialog anchor-dialog" role="dialog" aria-modal="true" aria-labelledby="scene-anchor-title">
         <div class="anchor-modal-header">
           <div class="header-info">
-            <div class="anchor-icon-badge">
-              <Anchor :size="20" />
-            </div>
+            <div class="anchor-icon-badge"><Anchor :size="20" /></div>
             <div>
-              <h2 class="modal-title">Jangkar Adegan Terakhir (Episode Continuity Bridge)</h2>
-              <p class="modal-subtitle">
-                Mengunci keadaan akhir Episode {{ episodeNumber }} (Shot #{{ anchorData?.shotNumber }}) agar Episode {{ Number(episodeNumber) + 1 }} tersambung secara mulus tanpa diskontinuitas visual.
-              </p>
+              <h2 id="scene-anchor-title" class="modal-title">Frame Penutup Episode</h2>
+              <p class="modal-subtitle">{{ status }}</p>
             </div>
           </div>
           <div class="header-controls">
-            <button type="button" class="btn btn-sm btn-primary" @click="copyContinuityPrompt">
-              <Check v-if="copied" :size="14" class="text-success" />
-              <Copy v-else :size="14" />
-              {{ copied ? 'Prompt Tersalin!' : 'Salin Match-Cut Prompt Ep ' + (Number(episodeNumber) + 1) }}
+            <button v-if="frameUrl" type="button" class="btn btn-sm btn-primary" @click="copyContinuityPrompt">
+              <Copy :size="14" /> Salin catatan kontinuitas
             </button>
             <button type="button" class="btn-icon" @click="emit('close')" aria-label="Tutup">
               <X :size="18" />
@@ -27,63 +20,32 @@
           </div>
         </div>
 
-        <div class="anchor-modal-body" v-if="anchorData">
-          <!-- KARTU FRAME TERAKHIR -->
-          <div class="anchor-card-frame">
-            <div class="card-frame-header">
-              <span class="badge-shot">ENDING SHOT #{{ anchorData.shotNumber }}</span>
-              <strong class="shot-title">{{ anchorData.title }}</strong>
-              <span class="loc-tag">📍 {{ anchorData.location }} · {{ anchorData.time }}</span>
+        <div v-if="ending" class="anchor-modal-body">
+          <figure class="anchor-card-frame">
+            <img v-if="frameUrl && !imageFailed" :key="frameUrl" class="scene-anchor-image" :src="frameUrl" alt="Frame penutup episode" @error="imageFailed = true" />
+            <div v-else class="frame-preview">
+              <video
+                v-if="videoUrl && !videoFailed"
+                :key="videoUrl"
+                :src="videoUrl"
+                :class="{ 'preview-pending': !videoReady }"
+                class="scene-anchor-image"
+                preload="auto"
+                muted
+                playsinline
+                aria-label="Pratinjau frame terakhir video shot penutup"
+                @loadedmetadata="seekToEnding"
+                @loadeddata="showVideoFrame"
+                @seeked="showVideoFrame"
+                @error="videoFailed = true"
+              />
+              <p v-if="!videoReady || videoFailed" class="preview-message" role="status">{{ previewMessage }}</p>
             </div>
-
-            <div class="frame-content-grid">
-              <div class="col-state">
-                <h4 class="subhead">Status Akhir di Detik Terakhir (Final Frame State Lock):</h4>
-                <div class="state-item">
-                  <span class="lbl">Aset / Karakter Hadir:</span>
-                  <div class="val font-semibold text-primary">
-                    {{ anchorData.characters.join(', ') || 'Karakter Utama' }}
-                  </div>
-                </div>
-
-                <div class="state-item">
-                  <span class="lbl">Keadaan Busana & Properti:</span>
-                  <div class="val">{{ anchorData.propState }}</div>
-                </div>
-
-                <div class="state-item">
-                  <span class="lbl">Kondisi Dramatis & Emosional:</span>
-                  <div class="val">{{ anchorData.emotionalState }}</div>
-                </div>
-
-                <div class="state-item">
-                  <span class="lbl">Aksi Visual Ending:</span>
-                  <div class="val text-desc">{{ anchorData.visualAction }}</div>
-                </div>
-              </div>
-
-              <div class="col-bridge">
-                <h4 class="subhead">Jembatan Pembuka Episode {{ Number(episodeNumber) + 1 }} (Opening Hook):</h4>
-                <div class="bridge-instruction-box">
-                  <p class="bridge-desc">{{ anchorData.nextEpOpeningConcept }}</p>
-
-                  <div class="prompt-box">
-                    <div class="p-head">
-                      <span>SEAMLESS MATCH-CUT PROMPT (EPISODE {{ Number(episodeNumber) + 1 }} OPENING):</span>
-                      <button class="btn btn-xs" @click="copyContinuityPrompt">
-                        <Copy :size="11" /> Salin
-                      </button>
-                    </div>
-                    <pre class="p-code font-mono">{{ anchorData.continuityPrompt }}</pre>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div class="anchor-tip">
-            <strong>💡 Tips Sutradara AI:</strong> Saat membuat naskah atau storyboard untuk <strong>Episode {{ Number(episodeNumber) + 1 }}</strong>, masukkan prompt match-cut di atas sebagai adegan pembuka (Shot #1) agar perpindahan antar-episode terasa seperti film layar lebar tanpa jeda canggung.
-          </div>
+            <figcaption class="card-frame-caption">
+              <span class="badge-shot">Shot #{{ shotNumber }}</span>
+              <strong>{{ ending.title }}</strong>
+            </figcaption>
+          </figure>
         </div>
       </div>
     </div>
@@ -91,56 +53,78 @@
 </template>
 
 <script setup>
-import { ref, computed } from 'vue'
-import { Anchor, X, Copy, Check } from 'lucide-vue-next'
+import { computed, ref, watch } from 'vue'
+import { Anchor, X, Copy } from 'lucide-vue-next'
 import { toast } from 'vue-sonner'
 
 const props = defineProps({
   open: { type: Boolean, default: false },
   episodeNumber: { type: [Number, String], default: 1 },
   storyboards: { type: Array, default: () => [] },
-  charactersList: { type: Array, default: () => [] },
+  mediaUrl: { type: Function, required: true },
 })
 
 const emit = defineEmits(['close'])
-const copied = ref(false)
+const ending = computed(() => props.storyboards.at(-1))
+const shotNumber = computed(() => ending.value?.storyboard_number ?? ending.value?.storyboardNumber)
+const frameUrl = computed(() => props.mediaUrl(ending.value?.last_frame_image || ending.value?.lastFrameImage))
+const videoUrl = computed(() => props.mediaUrl(
+  ending.value?.video_url || ending.value?.videoUrl || ending.value?.composed_video_url || ending.value?.composedVideoUrl,
+))
+const imageFailed = ref(false)
+const videoFailed = ref(false)
+const videoReady = ref(false)
 
-const anchorData = computed(() => {
-  if (!props.storyboards.length) return null
-  const last = props.storyboards[props.storyboards.length - 1]
-  const shotNum = last.storyboardNumber || last.shot_number || props.storyboards.length
+watch([() => props.open, frameUrl], () => { imageFailed.value = false })
+watch([() => props.open, videoUrl, frameUrl], () => {
+  videoReady.value = false
+  videoFailed.value = false
+})
 
-  let chars = []
-  if (Array.isArray(last.characters) && last.characters.length) {
-    chars = last.characters.map(c => typeof c === 'string' ? c : (c.name || ''))
-  } else {
-    chars = props.charactersList.map(c => c.name)
+const previewMessage = computed(() => {
+  if (videoUrl.value && !videoFailed.value) return 'Memuat frame terakhir video…'
+  if (imageFailed.value || videoFailed.value) return 'Frame penutup tidak dapat dimuat.'
+  return 'Frame penutup tersedia setelah video shot terakhir dibuat.'
+})
+
+function seekToEnding(event) {
+  const video = event.currentTarget
+  if (!Number.isFinite(video.duration) || video.duration <= 0) {
+    videoFailed.value = true
+    return
   }
+  video.currentTime = Math.max(0, video.duration - 0.05)
+}
 
-  const loc = last.location || 'Kota Wanghai - Jalanan'
-  const tm = last.time || 'Siang Hari'
-
-  return {
-    shotNumber: shotNum,
-    title: last.title || `Shot ${shotNum}`,
-    location: loc,
-    time: tm,
-    characters: chars,
-    visualAction: last.description || 'Kamera menyorot karakter dalam momen penting di akhir adegan.',
-    emotionalState: last.atmosphere || 'Tegang, penuh ketidakpastian, dan rasa ingin tahu mendalam mengenai kelanjutan nasib.',
-    propState: 'Ransel bertahan hidup dipanggul erat, senjata/belati terhunus siaga di tangan, busana sedikit terkoyak namun utuh.',
-    nextEpOpeningConcept: `Membuka Episode ${Number(props.episodeNumber) + 1} tepat di detik setelah ending ini: kamera melakukan slow crane down atau aerial zoom dari langit berdebu ${loc}, menyorot pandangan punggung Jiang Chen dan Sun Jiao yang melangkah maju memasuki jalanan berbahaya.`,
-    continuityPrompt: `Cinematic continuity match-cut from ruined city rooftop edge to street level in ${loc}, midday harsh sunlight, dusty post-apocalyptic atmosphere, seamless continuation from Episode ${props.episodeNumber} final frame, 4k photorealistic cinematic film still.`,
+function showVideoFrame(event) {
+  const video = event.currentTarget
+  if (!video.seeking && Math.abs(video.duration - video.currentTime) <= 0.051) {
+    videoReady.value = true
+  }
+}
+const notes = computed(() => {
+  const shot = ending.value
+  if (!shot) return ''
+  return [[shot.location, shot.time].filter(Boolean).join(' · '), shot.description, shot.atmosphere]
+    .filter(Boolean).join('\n')
+})
+const status = computed(() => {
+  if (!frameUrl.value) return 'Referensi visual untuk shot pembuka episode berikutnya.'
+  const next = Number(props.episodeNumber) + 1
+  switch (ending.value?.continuity_target_status) {
+    case 'applied': return `Otomatis tersedia untuk shot pembuka Episode ${next}.`
+    case 'manual': return `Jangkar tersimpan. Shot pembuka Episode ${next} memakai frame yang dipilih pengguna.`
+    default: return `Jangkar tersimpan dan menunggu storyboard Episode ${next}.`
   }
 })
 
 async function copyContinuityPrompt() {
-  if (!anchorData.value) return
   try {
-    await navigator.clipboard.writeText(anchorData.value.continuityPrompt)
-    copied.value = true
-    toast.success('Prompt Kontinuitas Episode Selanjutnya disalin!')
-    setTimeout(() => { copied.value = false }, 3000)
+    await navigator.clipboard.writeText([
+      `Gunakan frame akhir Episode ${props.episodeNumber}, shot #${shotNumber.value}, sebagai referensi visual pembuka.`,
+      notes.value,
+    ].filter(Boolean).join('\n'))
+    toast.success('Catatan kontinuitas disalin.')
   } catch {
     toast.error('Gagal menyalin ke clipboard.')
   }
@@ -162,7 +146,7 @@ async function copyContinuityPrompt() {
 
 .anchor-dialog {
   background: var(--bg-surface, #1e1e24);
-  color: var(--text-base, #e5e7eb);
+  color: var(--text-0);
   width: 100%;
   max-width: 900px;
   max-height: 85vh;
@@ -178,9 +162,16 @@ async function copyContinuityPrompt() {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
   padding: 14px 20px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-  background: rgba(0, 0, 0, 0.2);
+  border-bottom: 1px solid var(--border);
+}
+
+.header-controls {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
 }
 
 .header-info {
@@ -193,8 +184,9 @@ async function copyContinuityPrompt() {
   width: 36px;
   height: 36px;
   border-radius: 8px;
-  background: rgba(245, 158, 11, 0.2);
-  color: #fbbf24;
+  flex-shrink: 0;
+  background: var(--accent-bg);
+  color: var(--text-0);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -203,13 +195,13 @@ async function copyContinuityPrompt() {
 .modal-title {
   font-size: 16px;
   font-weight: 700;
-  color: #fff;
+  color: var(--text-0);
   margin: 0;
 }
 
 .modal-subtitle {
-  font-size: 11px;
-  color: #9ca3af;
+  font-size: 13px;
+  color: var(--text-2);
   margin: 2px 0 0 0;
 }
 
@@ -218,124 +210,51 @@ async function copyContinuityPrompt() {
   overflow-y: auto;
 }
 
-.anchor-card-frame {
-  background: rgba(255, 255, 255, 0.03);
-  border: 1px solid rgba(245, 158, 11, 0.25);
-  border-radius: 8px;
-  padding: 16px;
-  margin-bottom: 16px;
+.scene-anchor-image {
+  display: block;
+  width: 100%;
+  max-height: 60vh;
+  object-fit: contain;
+  background: #0b1018;
 }
 
-.card-frame-header {
+.anchor-card-frame {
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.card-frame-caption {
   display: flex;
   align-items: center;
   gap: 10px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-  padding-bottom: 10px;
-  margin-bottom: 14px;
+  padding: 10px 14px;
+  border-top: 1px solid var(--border);
 }
 
 .badge-shot {
-  background: #d97706;
-  color: #fff;
-  font-size: 10px;
-  font-weight: 800;
+  flex-shrink: 0;
+  background: var(--accent-bg);
+  color: var(--text-0);
+  font-size: 12px;
+  font-weight: 700;
   padding: 2px 8px;
   border-radius: 4px;
 }
 
-.shot-title {
-  font-size: 15px;
-  color: #fff;
+.frame-preview {
+  position: relative;
 }
 
-.loc-tag {
-  margin-left: auto;
-  font-size: 11px;
-  color: #9ca3af;
+.preview-pending {
+  position: absolute;
+  visibility: hidden;
 }
 
-.frame-content-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 20px;
-}
-
-.subhead {
-  font-size: 12px;
-  font-weight: 700;
-  color: #fbbf24;
-  margin-bottom: 10px;
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
-}
-
-.state-item {
-  margin-bottom: 10px;
-}
-
-.state-item .lbl {
-  font-size: 10px;
-  color: #9ca3af;
-  text-transform: uppercase;
-  font-weight: 700;
-  display: block;
-  margin-bottom: 2px;
-}
-
-.state-item .val {
-  font-size: 12.5px;
-  color: #e5e7eb;
-  line-height: 1.4;
-}
-
-.bridge-instruction-box {
-  background: rgba(0, 0, 0, 0.25);
-  border: 1px solid rgba(255, 255, 255, 0.06);
-  padding: 12px;
-  border-radius: 6px;
-}
-
-.bridge-desc {
-  font-size: 12px;
-  color: #d1d5db;
-  line-height: 1.45;
-  margin-bottom: 12px;
-}
-
-.prompt-box {
-  background: rgba(0, 0, 0, 0.4);
-  border: 1px solid rgba(245, 158, 11, 0.2);
-  padding: 8px 10px;
-  border-radius: 4px;
-}
-
-.p-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  font-size: 9px;
-  font-weight: 800;
-  color: #fbbf24;
-  margin-bottom: 4px;
-}
-
-.p-code {
-  font-size: 11px;
-  color: #fef08a;
-  white-space: pre-wrap;
-  word-break: break-word;
-  line-height: 1.4;
-  margin: 0;
-}
-
-.anchor-tip {
-  font-size: 12px;
-  color: #d1d5db;
-  background: rgba(59, 130, 246, 0.08);
-  border-left: 3px solid #3b82f6;
-  padding: 10px 14px;
-  border-radius: 4px;
-  line-height: 1.45;
+.preview-message {
+  padding: 36px 16px;
+  color: var(--text-2);
+  text-align: center;
 }
 </style>

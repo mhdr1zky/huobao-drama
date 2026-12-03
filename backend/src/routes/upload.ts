@@ -16,7 +16,8 @@ app.post('/image', async (c) => {
   }
 
   const buffer = await file.arrayBuffer()
-  const path = await saveUploadedFile(buffer, 'uploads', file.name)
+  const assetName = typeof body.asset_name === 'string' ? body.asset_name : undefined
+  const path = await saveUploadedFile(buffer, 'uploads', file.name, assetName)
   // 同步生成列表页缩略图，上传图与生图走同一套展示链路（失败不影响上传结果）
   await generateImageThumb(path)
   return success(c, { url: `/${path}`, path })

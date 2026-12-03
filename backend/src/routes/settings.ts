@@ -2,15 +2,36 @@
  * 应用设置路由 — 全局配置的读写入口（当前：AI 内容语言）
  */
 import { Hono } from 'hono'
+import { eq } from 'drizzle-orm'
+import { db, schema } from '../db/index.js'
 import { getContentLanguage, setContentLanguage, getToursSeen, setToursSeen, getBannedWords, setBannedWords, CONTENT_LANGUAGES, type ContentLanguage } from '../services/app-settings.js'
 import { addElevenLabsApiKeys, getElevenLabsSettings, listElevenLabsVoices, MAX_ELEVENLABS_KEYS, removeElevenLabsApiKey, setElevenLabsPrimaryKey, withElevenLabsKeys } from '../services/elevenlabs.js'
 import { checkLocalNetwork } from '../utils/network-check.js'
-import { checkVastAccount, searchBestGPUOffers, listInstances, rentInstance, destroyInstance } from '../services/vastai.js'
+import {
+  checkVastAccount, searchBestGPUOffers, listInstances, rentInstance, destroyInstance,
+  isVastAutoRent, getManagedVastPodStatus, prepareManagedVastPod, startManagedVastPod, stopManagedVastPod, destroyManagedVastPod,
+  hasActiveVastRender, setVastCompletionAction,
+} from '../services/vastai.js'
 import { checkRunPodAccount, listRunPodPods, listRunPodGpuTypes, stopRunPod, terminateRunPod } from '../services/runpod.js'
 import { checkBlenderSuite, setCustomBlenderBin } from '../utils/blender.js'
 import { success, badRequest, serverError } from '../utils/response.js'
 
 const app = new Hono()
+
+function vastConfigKey(id: string) {
+  const configId = Number(id)
+  if (!Number.isSafeInteger(configId) || configId < 1) throw new Error('Konfigurasi Vast.ai tidak valid.')
+  const config = db.select().from(schema.aiServiceConfigs)
+    .where(eq(schema.aiServiceConfigs.id, configId)).get()
+  if (config?.provider !== 'vastai' || config.serviceType !== 'video' || !isVastAutoRent(config.baseUrl) || !config.apiKey.trim()) {
+    throw new Error('Pilih konfigurasi video Vast.ai Auto-Rent yang valid.')
+  }
+  return config.apiKey.trim()
+}
+
+function assertNoVastRender(apiKey: string, operation: 'menghapus' | 'menghentikan' = 'menghapus') {
+  if (hasActiveVastRender(apiKey)) throw new Error(`Tunggu sampai render yang aktif selesai sebelum ${operation} pod.`)
+}
 
 const validElevenLabsKey = (key: unknown): key is string =>
   typeof key === 'string' && key.length <= 512 && !/[\r\n]/.test(key)
@@ -77,6 +98,101 @@ app.get('/elevenlabs/voices', async c => {
 app.get('/network-check', async (c) => {
   const result = await checkLocalNetwork()
   return success(c, result)
+})
+
+app.get('/vastai/managed/:configId', async (c) => {
+  try {
+    return success(c, await getManagedVastPodStatus(vastConfigKey(c.req.param('configId'))))
+  } catch (error) {
+    return badRequest(c, (error as Error).message)
+  }
+})
+
+app.put('/vastai/managed/:configId/completion-action', async (c) => {
+  try {
+    const apiKey = vastConfigKey(c.req.param('configId'))
+    const body = await c.req.json().catch(() => null)
+    const action = body?.action
+    if (action !== 'default' && action !== 'stop' && action !== 'destroy') return badRequest(c, 'Aksi otomatis tidak valid.')
+    return success(c, setVastCompletionAction(apiKey, action))
+  } catch (error) {
+    return badRequest(c, (error as Error).message)
+  }
+})
+
+app.get('/vastai/managed/:configId/balance', async (c) => {
+  c.header('Cache-Control', 'no-store')
+  try {
+    const account = await checkVastAccount(vastConfigKey(c.req.param('configId')))
+    if (!account.ok || account.credit == null) {
+      return badRequest(c, account.error || 'Saldo akun Vast.ai tidak tersedia.')
+    }
+    return success(c, { credit: account.credit })
+  } catch (error) {
+    return badRequest(c, (error as Error).message)
+  }
+})
+
+app.get('/vastai/managed/:configId/preflight', async (c) => {
+  try {
+    const apiKey = vastConfigKey(c.req.param('configId'))
+    const pod = await getManagedVastPodStatus(apiKey)
+    if (pod.phase === 'destroying') throw new Error('Pod Vast.ai sedang dihapus.')
+    if (pod.instanceId || pod.phase === 'renting') return success(c, { pod })
+    const [account, offers] = await Promise.all([checkVastAccount(apiKey), searchBestGPUOffers(apiKey, 1)])
+    if (!account.ok) throw new Error(account.error || 'Gagal memverifikasi akun Vast.ai.')
+    return success(c, { pod, offer: offers[0] ?? null, credit: account.credit })
+  } catch (error) {
+    return badRequest(c, (error as Error).message)
+  }
+})
+
+app.post('/vastai/managed/:configId', async (c) => {
+  try {
+    const apiKey = vastConfigKey(c.req.param('configId'))
+    const body = await c.req.json().catch(() => null)
+    const offerId = body?.offer_id
+    if (!Number.isSafeInteger(offerId) || offerId < 1) return badRequest(c, 'Konfirmasi penawaran GPU sebelum menyewa.')
+    return success(c, prepareManagedVastPod(apiKey, offerId))
+  } catch (error) {
+    return badRequest(c, (error as Error).message)
+  }
+})
+
+app.post('/vastai/managed/:configId/:instanceId/start', async (c) => {
+  try {
+    const apiKey = vastConfigKey(c.req.param('configId'))
+    const instanceId = Number(c.req.param('instanceId'))
+    if (!Number.isSafeInteger(instanceId) || instanceId < 1) return badRequest(c, 'ID pod Vast.ai tidak valid.')
+    return success(c, await startManagedVastPod(apiKey, instanceId))
+  } catch (error) {
+    return badRequest(c, (error as Error).message)
+  }
+})
+
+app.post('/vastai/managed/:configId/:instanceId/stop', async (c) => {
+  try {
+    const apiKey = vastConfigKey(c.req.param('configId'))
+    const instanceId = Number(c.req.param('instanceId'))
+    if (!Number.isSafeInteger(instanceId) || instanceId < 1) return badRequest(c, 'ID pod Vast.ai tidak valid.')
+    assertNoVastRender(apiKey, 'menghentikan')
+    return success(c, await stopManagedVastPod(apiKey, instanceId))
+  } catch (error) {
+    return badRequest(c, (error as Error).message)
+  }
+})
+
+app.delete('/vastai/managed/:configId/:instanceId', async (c) => {
+  try {
+    const apiKey = vastConfigKey(c.req.param('configId'))
+    const instanceId = Number(c.req.param('instanceId'))
+    if (!Number.isSafeInteger(instanceId) || instanceId < 1) return badRequest(c, 'ID pod Vast.ai tidak valid.')
+    assertNoVastRender(apiKey)
+    await destroyManagedVastPod(apiKey, instanceId)
+    return success(c, { destroyed: true, instanceId })
+  } catch (error) {
+    return badRequest(c, (error as Error).message)
+  }
 })
 
 // POST /vastai/check — Periksa saldo akun & koneksi Vast.ai
@@ -169,8 +285,15 @@ app.delete('/vastai/instances/:id', async (c) => {
   const instanceId = Number(c.req.param('id'))
   if (!apiKey) return badRequest(c, 'api_key query param diperlukan')
   if (!instanceId) return badRequest(c, 'Instance ID tidak valid')
-  await destroyInstance(apiKey, instanceId)
-  return success(c, { destroyed: true, instanceId })
+  try {
+    assertNoVastRender(apiKey.trim())
+    const pod = await getManagedVastPodStatus(apiKey)
+    if (pod.instanceId === instanceId) await destroyManagedVastPod(apiKey, instanceId)
+    else if (!(await destroyInstance(apiKey, instanceId))) return badRequest(c, 'Vast.ai belum mengonfirmasi penghapusan pod.')
+    return success(c, { destroyed: true, instanceId })
+  } catch (error) {
+    return badRequest(c, (error as Error).message)
+  }
 })
 
 // POST /runpod/check — Periksa saldo akun & user info RunPod

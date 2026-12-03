@@ -163,11 +163,7 @@
               <span class="field-label">{{ t('index.createDialog.name') }} <span class="required">*</span></span>
               <input v-model="form.title" class="input" :placeholder="t('index.createDialog.namePlaceholder')" required autofocus />
             </label>
-            <label class="field">
-              <span class="field-label">{{ t('index.createDialog.style') }}</span>
-              <BaseSelect v-model="form.style" :options="styleSelectOptions" :placeholder="t('index.createDialog.stylePlaceholder')" searchable />
-              <span v-if="selectedStyleDesc" class="field-hint">{{ selectedStyleDesc }}</span>
-            </label>
+            <ProductionDirectionFields v-model="form" :presets="stylePresets" />
             <label class="field">
               <span class="field-label">{{ t('index.createDialog.aspectRatio') }}</span>
               <BaseSelect v-model="form.aspect_ratio" :options="aspectRatioOptions" :placeholder="t('index.createDialog.aspectRatioPlaceholder')" />
@@ -203,7 +199,7 @@ import { toastError } from '~/composables/useToast'
 import { useI18n } from 'vue-i18n'
 import { Clock, CircleHelp } from 'lucide-vue-next'
 import { dramaAPI, stylePresetAPI } from '~/composables/useApi'
-import { localizedStyleName, localizedStyleDesc } from '~/utils/style-presets'
+import { localizedStyleName } from '~/utils/style-presets'
 import BaseSelect from '~/components/BaseSelect.vue'
 import { startTour, autoTour } from '~/composables/useTour'
 
@@ -222,10 +218,8 @@ const sortOptions = computed(() => ([
 const activeMenuId = ref(null)
 const dramaToDelete = ref(null)
 const deletingDrama = ref(false)
-const form = ref({ title: '', style: '', aspect_ratio: '16:9' })
+const form = ref({ title: '', style: '', aspect_ratio: '16:9', production_format: '', genre: '', mood: '' })
 const stylePresets = ref([])
-const styleSelectOptions = computed(() => stylePresets.value.map(p => ({ label: localizedStyleName(p, t), value: p.value })))
-const selectedStyleDesc = computed(() => localizedStyleDesc(stylePresets.value.find(p => p.value === form.value.style), t))
 // 常量数组 label 渲染时求值（语言切换即时生效），value 为逻辑值
 const aspectRatioOptions = computed(() => ([
   { label: t('index.ratio.landscape'), value: '16:9' },
@@ -615,7 +609,7 @@ onMounted(() => setTimeout(() => autoTour('index', INDEX_TOUR, t), 600))
 .empty-title { font-size: 14px; font-weight: 600; color: var(--text-1); }
 .empty-desc { font-size: 12px; color: var(--text-3); max-width: 240px; line-height: 1.6; }
 
-.create-dialog { width: 460px; max-width: calc(100vw - 32px); }
+.create-dialog { width: 640px; max-width: calc(100vw - 32px); max-height: calc(100dvh - 32px); overflow: auto; }
 .dialog-head-copy { display: flex; flex-direction: column; gap: 2px; }
 .dialog-desc { font-size: 12.5px; color: var(--text-3); }
 .modal-icon {

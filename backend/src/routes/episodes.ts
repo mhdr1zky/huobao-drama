@@ -8,6 +8,10 @@ import { EXTRACT_TARGETS, getExtractionStatus, startExtraction, type ExtractTarg
 import { importAllAssets } from '../services/asset-import.js'
 import { importStoryboardsForEpisode } from '../services/storyboard-import.js'
 import { getVideoPromptBatchStatus, startVideoPromptBatch } from '../services/video-prompts.js'
+import { getComfyRenderProgress } from '../services/comfyui-progress.js'
+import { canCancelVideoTask } from '../services/generation.js'
+import { isRenderedShotAudioPending, isShotSfxPending } from '../services/shot-sfx.js'
+import { incomingSceneAnchor, resolveSceneAnchor, sceneAnchorTarget } from '../services/scene-anchor.js'
 
 const app = new Hono()
 
@@ -213,9 +217,14 @@ app.get('/:id/video-prompts-status', async (c) => {
 // GET /episodes/:episode_id/storyboards
 app.get('/:episode_id/storyboards', async (c) => {
   const episodeId = Number(c.req.param('episode_id'))
+  const anchor = await resolveSceneAnchor(episodeId)
   const rows = await db.select().from(schema.storyboards)
-    .where(eq(schema.storyboards.episodeId, episodeId))
-    .orderBy(schema.storyboards.storyboardNumber)
+    .where(and(eq(schema.storyboards.episodeId, episodeId), isNull(schema.storyboards.deletedAt)))
+    .orderBy(schema.storyboards.storyboardNumber, schema.storyboards.id)
+  const opening = rows[0]
+  const incoming = opening && !opening.firstFrameImage ? await incomingSceneAnchor(episodeId, opening.id) : undefined
+  const episode = db.select().from(schema.episodes).where(eq(schema.episodes.id, episodeId)).get()
+  const target = episode && sceneAnchorTarget(episode)
 
   const links = await db.select().from(schema.storyboardCharacters)
   const charIdsByStoryboard = new Map<number, number[]>()
@@ -245,8 +254,14 @@ app.get('/:episode_id/storyboards', async (c) => {
   const allProps = (await db.select().from(schema.props))
     .filter(p => episodePropIds.includes(p.id) && !p.deletedAt)
 
-  return success(c, rows.map((row) => ({
+  return success(c, rows.map((row, index) => ({
     ...toSnakeCase(row),
+    sfx_pending: episode?.audioMode !== 'native' && isShotSfxPending(row.id, row.videoUrl),
+    continuity_first_frame_image: row.firstFrameImage ? undefined
+      : index === 0 ? incoming : rows[index - 1]?.lastFrameImage || undefined,
+    continuity_target_status: row.id === anchor?.id && row.lastFrameImage
+      ? !target ? 'waiting' : target.firstFrameImage ? 'manual' : 'applied'
+      : undefined,
     character_ids: charIdsByStoryboard.get(row.id) || [],
     prop_ids: propIdsByStoryboard.get(row.id) || [],
     characters: allChars
@@ -297,7 +312,14 @@ app.get('/:id/generation-tasks', async (c) => {
     .slice(0, 20)
 
   return success(c, {
-    tasks: toSnakeCaseArray(tasks),
+    tasks: toSnakeCaseArray(tasks.map(task => ({
+      ...task,
+      sfxPending: task.type === 'video' && isRenderedShotAudioPending(task.storyboardId, task.localPath),
+      canCancel: task.status === 'processing' && canCancelVideoTask(task.id),
+      renderProgress: task.type === 'video' && task.status === 'processing' && task.stage === 'polling'
+        ? getComfyRenderProgress(task.id)
+        : null,
+    }))),
     merges: toSnakeCaseArray(merges),
   })
 })

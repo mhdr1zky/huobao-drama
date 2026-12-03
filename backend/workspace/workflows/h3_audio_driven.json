@@ -1,0 +1,105 @@
+{
+  "unet_0": {
+    "class_type": "UNETLoader",
+    "inputs": { "unet_name": "PRISM_DMAD_PDMD_int8.safetensors", "weight_dtype": "default" }
+  },
+  "lora_0": {
+    "class_type": "LoraLoaderModelOnly",
+    "inputs": {
+      "model": ["unet_0", 0],
+      "lora_name": "h3-realism-people-t2v-i2v-r2v.safetensors",
+      "strength_model": 0.5
+    }
+  },
+  "vae_vid": {
+    "class_type": "VAELoader",
+    "inputs": { "vae_name": "minimax_h3_video_vae_int8_convrot.safetensors" }
+  },
+  "vae_audio": {
+    "class_type": "VAELoader",
+    "inputs": { "vae_name": "minimax_h3_audio_vae_fp32.safetensors" }
+  },
+  "img_0": {
+    "class_type": "LoadImage",
+    "inputs": { "image": "first_frame.png" }
+  },
+  "aud_0": {
+    "class_type": "LoadAudio",
+    "inputs": { "audio": "dialogue.wav" }
+  },
+  "enc_0": {
+    "class_type": "MolmoH3EncoderLoader",
+    "inputs": {}
+  },
+  "ref_0": {
+    "class_type": "MolmoH3ReferenceToVideo",
+    "inputs": {
+      "clip": ["enc_0", 0],
+      "vae": ["vae_vid", 0],
+      "audio_vae": ["vae_audio", 0],
+      "ref_images.ref_image_0": ["img_0", 0],
+      "ref_image_size": "match",
+      "prompt": "",
+      "length": 124,
+      "width": 576,
+      "height": 1024
+    }
+  },
+  "aud_ctrl": {
+    "class_type": "MiniMaxH3AudioLatentControlT8",
+    "inputs": {
+      "av_latent": ["ref_0", 1],
+      "source_audio": ["aud_0", 0],
+      "audio_vae": ["vae_audio", 0],
+      "mode": "lock",
+      "strength": 0.0
+    }
+  },
+  "sigma_shift": {
+    "class_type": "MiniMaxH3SigmaShift",
+    "inputs": { "model": ["lora_0", 0], "shift_video": 12.0, "shift_audio": 3.0 }
+  },
+  "sigmas": {
+    "class_type": "BasicScheduler",
+    "inputs": { "model": ["sigma_shift", 0], "scheduler": "beta", "steps": 8, "denoise": 1.0 }
+  },
+  "guider": {
+    "class_type": "BasicGuider",
+    "inputs": { "model": ["sigma_shift", 0], "conditioning": ["ref_0", 0] }
+  },
+  "noise": {
+    "class_type": "RandomNoise",
+    "inputs": { "noise_seed": 7841 }
+  },
+  "sampler_type": {
+    "class_type": "KSamplerSelect",
+    "inputs": { "sampler_name": "euler" }
+  },
+  "sampler": {
+    "class_type": "SamplerCustomAdvanced",
+    "inputs": {
+      "noise": ["noise", 0],
+      "guider": ["guider", 0],
+      "sampler": ["sampler_type", 0],
+      "sigmas": ["sigmas", 0],
+      "latent_image": ["aud_ctrl", 0]
+    }
+  },
+  "decode_0": {
+    "class_type": "VAEDecode",
+    "inputs": { "samples": ["sampler", 0], "vae": ["vae_vid", 0] }
+  },
+  "combine": {
+    "class_type": "VHS_VideoCombine",
+    "inputs": {
+      "images": ["decode_0", 0],
+      "audio": ["aud_ctrl", 1],
+      "frame_rate": 24,
+      "loop_count": 0,
+      "format": "video/h264-mp4",
+      "filename_prefix": "huobao/h3_audio_driven",
+      "pingpong": false,
+      "save_output": true
+    }
+  }
+}

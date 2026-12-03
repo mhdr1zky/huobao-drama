@@ -1,4 +1,26 @@
 {
+  "productionDirection": {
+    "edit": "스타일 및 분위기 편집",
+    "title": "스타일 및 분위기",
+    "visualStyle": "영상 스타일",
+    "examples": "영상 스타일 예시",
+    "projectScope": "이 설정은 프로젝트의 모든 에피소드와 새 영상 생성에 적용됩니다.",
+    "saved": "스타일과 분위기를 저장했습니다",
+    "fields": {
+      "production_format": {
+        "label": "형식",
+        "example": "예: 숏드라마, 단편 영화, 스탠드업"
+      },
+      "genre": {
+        "label": "장르",
+        "example": "예: 코미디, 로맨스, 공포"
+      },
+      "mood": {
+        "label": "분위기",
+        "example": "예: 가벼운, 따뜻한, 긴장감 있는"
+      }
+    }
+  },
   "app": {
     "title": "화바오 숏드라마",
     "updateAvailable": "새 버전 v{version}을 사용할 수 있습니다. 「설정 → 업데이트 정보」에서 업그레이드하세요"
@@ -94,6 +116,53 @@
     "confirmDialog": {
       "title": "삭제 확인"
     },
+    "vastPod": {
+      "completionLabel": "모든 렌더 완료 후",
+      "completionDefault": "기본값",
+      "completionStop": "자동 중지",
+      "completionDestroy": "자동 삭제",
+      "completionHint": "마지막 렌더가 성공하고 대기열이 비면 30초 후에 실행합니다.",
+      "completionDestroyHint": "머신과 데이터가 영구 삭제됩니다.",
+      "completionStopHint": "데이터는 유지되며 스토리지 요금이 계속 청구됩니다.",
+      "runningCost": "머신 실행 중",
+      "stoppedCost": "머신 중지 (스토리지)",
+      "trackedCost": "패널을 연 뒤 예상 사용액",
+      "balanceUnavailable": "잔액을 불러올 수 없습니다",
+      "stop": "머신 중지",
+      "stopMessage": "Vast.ai 인스턴스 #{id}을(를) 중지할까요? 데이터는 유지되며 스토리지 요금은 계속 부과됩니다.",
+      "start": "머신 시작",
+      "startMessage": "Vast.ai 인스턴스 #{id}을(를) 시작할까요? GPU 사용 요금이 다시 부과됩니다.",
+      "stoppedNotice": "머신을 시작하고 ComfyUI가 준비된 후 렌더링하세요.",
+      "checkingOffer": "GPU 상품을 확인하는 중…",
+      "setupProgress": "GPU 준비 진행 상태",
+      "setupHint": {
+        "renting": "Vast.ai의 대여 확인을 기다리고 있습니다.",
+        "starting": "Vast.ai에서 GPU 컨테이너를 준비하고 있습니다.",
+        "warming": "모델을 다운로드하거나 불러오는 중입니다. 서버가 준비되면 ComfyUI 주소가 표시됩니다."
+      },
+      "refresh": "새로 고침",
+      "prepare": "머신 준비",
+      "destroy": "머신 삭제",
+      "inUse": "진행 중인 렌더링이 끝날 때까지 기다려 주세요.",
+      "destroyMessage": "Vast.ai 팟 #{id}을 삭제하시겠어요? 대여가 종료되고 팟 안의 파일이 삭제됩니다.",
+      "rentSubtitle": "렌더링 전에 GPU와 모델을 준비합니다.",
+      "keepNotice": "이 팟은 삭제할 때까지 대여 상태를 유지합니다.",
+      "refreshFailed": "Vast.ai 상태를 불러오지 못했습니다.",
+      "noOffer": "사용할 수 있는 GPU 상품이 없습니다.",
+      "comfyAddress": "ComfyUI 주소",
+      "status": {
+        "idle": "대여 없음",
+        "stopping": "머신 중지 중",
+        "stopped": "머신 중지됨",
+        "renting": "대여 중",
+        "starting": "팟 시작 중",
+        "warming": "모델 / ComfyUI 준비 중",
+        "ready": "준비 완료",
+        "rendering": "렌더링 중",
+        "failed": "실패",
+        "destroying": "삭제 중"
+      }
+    },
     "vastConfirm": {
       "title": "Vast.ai GPU 대여 확인",
       "subtitle": "GPU를 실행하기 전 머신 사양 및 예상 비용을 확인하세요:",
@@ -105,8 +174,8 @@
       "location": "호스트 위치",
       "balance": "현재 잔액",
       "warmup": "초기 웜업 시간",
-      "warmupVal": "약 3 - 5분 (최초 대여 시)",
-      "warmupNotice": "웜업 안내: 최초 실행 시 컨테이너 다운로드 및 비디오 모델 가중치(약 20GB) 로딩으로 약 3~5분이 소요됩니다. 인스턴스가 켜져 있는 동안 다음 샷은 즉시 실행(0초)됩니다.",
+      "warmupVal": "호스트 및 모델 다운로드에 따라 달라집니다",
+      "warmupNotice": "머신에 컨테이너와 모델이 없으면 초기 준비에 시간이 걸릴 수 있습니다. Vast.ai GPU 패널에서 진행 상태를 확인하세요.",
       "autoDestroyNotice": "잔액 보호: 새 작업이 없을 경우 15분 유휴 후 GPU 인스턴스가 자동으로 종료(파기)됩니다.",
       "confirmBtn": "계속 및 GPU 대여",
       "reusingActive": "실행 중인 Vast.ai 인스턴스 #{id} ({gpu}) 재사용 중"
@@ -599,6 +668,15 @@
       "goBack": "처리로 돌아가기"
     },
     "asset": {
+      "characterDetails": "캐릭터 상세",
+      "characterSheetExample": "캐릭터 참조 시트 예시",
+      "characterSheetBody": "서 있는 전신",
+      "characterSheetNeutral": "중립 표정 클로즈업",
+      "characterSheetSmile": "미소",
+      "characterSheetAngry": "화남",
+      "characterSheetSad": "슬픔",
+      "characterSheetApply": "프롬프트에 이 배치 적용",
+      "characterSheetHint": "프롬프트를 저장한 뒤 캐릭터 이미지를 생성하세요. 참조로 사용하기 전에 모든 패널의 얼굴이 일관적인지 확인하세요.",
       "fallbackType": "에셋",
       "typeChar": "캐릭터 에셋",
       "typeScene": "장면 에셋",
@@ -769,6 +847,7 @@
       "promptGenerated": "스토리보드 #{n}의 영상 프롬프트가 생성되었습니다"
     },
     "ref": {
+      "automatic": "자동 선택",
       "title": "참조 소재",
       "copy": "캐릭터 / 장면 / 소품을 영상 참조로 연결",
       "boundCount": "{bound}/{total} 연결됨",
@@ -784,9 +863,21 @@
       "empty": "이 화에는 장면, 캐릭터, 소품이 아직 없습니다. 먼저 「에셋」에서 소재를 추출하면 연결할 수 있습니다."
     },
     "vid": {
+      "batchChooseShots": "시작하려면 샷을 하나 이상 선택하세요. 영상이 있는 샷을 선택하면 다시 생성할 수 있습니다.",
+      "cancelRender": "렌더링 취소",
+      "renderCancelled": "렌더링이 취소됨",
+      "renderTimingLast": "최근 렌더링 {duration}",
+      "renderTimingEstimate": "예상 {duration} ({count}건)",
+      "renderTimingEmpty": "렌더링 시간 예상 정보 없음",
+      "processingSfx": "렌더링 완료 · 효과음 처리 중",
+      "waitingForRenderOutput": "렌더링 결과 대기 중",
       "shotCount": "샷 {n}개",
       "doneCount": "{done}/{total} 생성됨",
-      "batchVideos": "영상 일괄 생성",
+      "batchVideos": "에피소드 영상 생성",
+      "batchPartial": "영상 작업 {total}개 중 {done}개를 시작했습니다. 작업 패널에서 상태를 확인하세요.",
+      "batchPodUnavailable": "나머지 영상 작업을 실행할 Vast.ai Pod를 사용할 수 없습니다.",
+      "batchWaitForActive": "진행 중인 Vast.ai 렌더링이 끝난 후 일괄 작업을 시작하세요.",
+      "batchStatusUnavailable": "렌더링 상태를 확인할 수 없어 다음 샷을 제출하기 전에 대기열을 중지했습니다.",
       "emptyTitle": "먼저 스토리보드 생성",
       "emptyDesc": "영상 작업은 스토리보드 분해 결과에서 만들어집니다. 먼저 스토리보드 설명과 영상 프롬프트를 생성한 후 영상을 일괄 생성하세요.",
       "lockedModel": "이 화의 영상 모델: ",
@@ -806,6 +897,9 @@
       "emptyGenerating": "영상 생성 중…",
       "emptyNoVideo": "영상이 아직 생성되지 않았습니다",
       "emptyGeneratingDesc": "생성이 완료되면 여기서 미리 볼 수 있습니다",
+      "renderProgress": "ComfyUI 노드 진행률 {percent}%",
+      "submitting": "동영상 요청 전송 중",
+      "saving": "동영상 저장 중",
       "emptyNoVideoDesc": "아래 버튼으로 이 스토리보드의 영상을 생성합니다",
       "generateVideo": "영상 생성",
       "history": "영상 기록",
@@ -852,14 +946,17 @@
       "uploadRefAudio": "참조 오디오 업로드 ({used}/{limit})",
       "refAudioHint": "참조 오디오에는 참조 이미지 또는 영상이 1개 이상 필요합니다",
       "params": "생성 파라미터",
-      "duration": "분镜 길이",
-      "durationUnit": "초(2-30)",
-      "durationHint": "수정 시 스토리보드에 즉시 저장되어 목록 및 배치 생성에도 적용됩니다",
-      "effective": "{model} · {res} · {dur}초",
+      "effective": "{model} · {res}",
+      "storyboardTiming": "길이는 스토리보드의 전개와 대사를 따릅니다",
+      "audioTiming": "길이는 대사 오디오 트랙을 따릅니다",
       "boundRefs": "바인딩 참조 이미지",
       "noBoundRefs": "바인딩된 에셋 없음（중앙 \"참조 에셋\"에서 바인딩）"
     },
     "tasks": {
+      "reset": "작업 초기화",
+      "confirmReset": "이 에피소드에서 완료, 실패 또는 취소된 동영상 작업 기록 {n}개를 영구 삭제할까요? 저장된 동영상 파일은 계속 사용할 수 있습니다.",
+      "resetDone": "동영상 작업 기록 {n}개를 초기화했습니다.",
+      "resetIncomplete": "일부 기록을 초기화하지 못했습니다. 최신 상태를 확인하고 다시 시도하세요.",
       "title": "생성 작업 목록",
       "meta": "생성 시간 역순 · 작업 {n}개",
       "emptyTitle": "생성 작업이 없습니다",
@@ -932,6 +1029,7 @@
     },
     "resolution": {
       "smooth": "표준",
+      "fastPreview": "빠른 미리보기",
       "hd": "고화질",
       "uhd": "초고화질"
     },
@@ -943,6 +1041,7 @@
       "restore": "영상 복구",
       "newGeneration": "다시 생성",
       "downloadFailed": "영상은 생성되었지만 전달 또는 저장에 실패했습니다. 복구해 주세요.",
+      "renderStatusUnknown": "ComfyUI 렌더링 상태를 확인할 수 없습니다. 복구를 눌러 같은 작업을 확인하세요.",
       "unknownSubmission": "제출 결과가 불확실합니다. 다시 생성하기 전에 원본 작업을 확인하세요.",
       "downloading": "영상 생성 완료, 다운로드 중",
       "diagnostics": "진단 정보 복사",

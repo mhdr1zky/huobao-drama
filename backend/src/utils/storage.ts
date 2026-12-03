@@ -31,11 +31,28 @@ export async function downloadFile(url: string, subDir: string): Promise<string>
 /**
  * 保存上传的文件
  */
-export async function saveUploadedFile(data: ArrayBuffer, subDir: string, originalName: string): Promise<string> {
+export async function saveUploadedFile(data: ArrayBuffer, subDir: string, originalName: string, assetName?: string): Promise<string> {
   const dir = path.join(STORAGE_ROOT, subDir)
   fs.mkdirSync(dir, { recursive: true })
 
   const ext = path.extname(originalName) || '.bin'
+  const stem = assetName?.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '').slice(0, 48)
+  if (stem) {
+    const safeStem = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/i.test(stem) ? `asset-${stem}` : stem
+    const safeExt = /^\.[a-z0-9]{1,8}$/i.test(ext) ? ext.toLowerCase() : '.bin'
+    // Isolate each upload so names and thumbnails can repeat without overwriting files.
+    const uploadDir = fs.mkdtempSync(path.join(dir, 'asset-'))
+    const filename = `${safeStem}${safeExt}`
+    const filePath = path.join(uploadDir, filename)
+    try {
+      fs.writeFileSync(filePath, Buffer.from(data))
+    } catch (error) {
+      await fs.promises.unlink(filePath).catch(() => {})
+      await fs.promises.rmdir(uploadDir).catch(() => {})
+      throw error
+    }
+    return `static/${subDir}/${path.basename(uploadDir)}/${filename}`
+  }
   const filename = `${uuid()}${ext}`
   const filePath = path.join(dir, filename)
 

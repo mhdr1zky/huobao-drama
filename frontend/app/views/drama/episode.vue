@@ -163,6 +163,7 @@
     <main class="main">
       <!-- ===== SCRIPT PANEL ===== -->
       <div v-if="panel === 'script'" class="content-panel">
+        <ProjectProductionDirection v-if="drama" :drama="drama" @saved="drama = { ...drama, ...$event }" />
         <!-- Step 0: Raw Content -->
         <div v-if="scriptStep === 0" class="step-editor">
           <div class="step-toolbar">
@@ -345,11 +346,7 @@
                 v-for="c in visualChars"
                 :key="c.id"
                 class="card character-asset-card"
-                tabindex="0"
-                role="button"
                 @click="openAssetDetail('character', c)"
-                @keydown.enter.self.prevent="openAssetDetail('character', c)"
-                @keydown.space.self.prevent="openAssetDetail('character', c)"
               >
                 <button class="asset-del-btn" :title="t('episode.asset.delChar')" @click.stop="askDeleteAsset('character', c)"><X :size="11" /></button>
                 <div class="character-asset-main">
@@ -381,11 +378,16 @@
                           <span>{{ t('episode.asset.styling') }}{{ characterStylingValue(c) }}</span>
                         </div>
                       </div>
-                      <button class="btn btn-sm character-gen-btn" :disabled="isPendingCharImage(c.id)" @click.stop="genCharImg(c.id)">
+                    </div>
+                    <div class="character-asset-actions">
+                      <button type="button" class="btn btn-sm" @click.stop="openAssetDetail('character', c)">
+                        {{ t('episode.asset.characterDetails') }}
+                      </button>
+                      <button class="btn btn-sm" :disabled="isPendingCharImage(c.id)" @click.stop="genCharImg(c.id)">
                         <Loader2 v-if="isPendingCharImage(c.id)" :size="11" class="animate-spin" />
                         {{ (c.image_url || c.imageUrl) ? t('episode.asset.regen') : (isPendingCharImage(c.id) ? t('episode.asset.generating') : t('episode.asset.generate')) }}
                       </button>
-                      <button class="btn btn-sm" :title="t('episode.asset.uploadCharImage')" :disabled="isUploadingAsset('character', c.id)" @click.stop="uploadAssetImage('character', c.id)">
+                      <button class="btn btn-sm" :title="t('episode.asset.uploadCharImage')" :disabled="isUploadingAsset('character', c.id)" @click.stop="uploadAssetImage('character', c)">
                         <Loader2 v-if="isUploadingAsset('character', c.id)" :size="11" class="animate-spin" />
                         <svg v-else width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
                         {{ t('episode.asset.upload') }}
@@ -444,7 +446,7 @@
                 </div>
                 <div class="asset-foot">
                   <span :class="['dot', (s.image_url || s.imageUrl) && 'ok', isPendingSceneImage(s.id) && 'pending']" />
-                  <button class="btn btn-sm ml-auto" :title="t('episode.asset.uploadSceneImage')" :disabled="isUploadingAsset('scene', s.id)" @click.stop="uploadAssetImage('scene', s.id)">
+                  <button class="btn btn-sm ml-auto" :title="t('episode.asset.uploadSceneImage')" :disabled="isUploadingAsset('scene', s.id)" @click.stop="uploadAssetImage('scene', s)">
                     <Loader2 v-if="isUploadingAsset('scene', s.id)" :size="11" class="animate-spin" />
                     <svg v-else width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
                     {{ t('episode.asset.upload') }}
@@ -501,7 +503,7 @@
                 </div>
                 <div class="asset-foot">
                   <span :class="['dot', (p.image_url || p.imageUrl) && 'ok', isPendingPropImage(p.id) && 'pending']" />
-                  <button class="btn btn-sm ml-auto" :title="t('episode.asset.uploadPropImage')" :disabled="isUploadingAsset('prop', p.id)" @click.stop="uploadAssetImage('prop', p.id)">
+                  <button class="btn btn-sm ml-auto" :title="t('episode.asset.uploadPropImage')" :disabled="isUploadingAsset('prop', p.id)" @click.stop="uploadAssetImage('prop', p)">
                     <Loader2 v-if="isUploadingAsset('prop', p.id)" :size="11" class="animate-spin" />
                     <svg v-else width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
                     {{ t('episode.asset.upload') }}
@@ -540,9 +542,9 @@
               <span class="tag mono">{{ t('episode.sb.segmentStat', { n: sbs.length, dur: totalDuration }) }}</span>
               <span class="tag mono" :title="t('episode.vid.aspectRatio')">{{ dramaAspectRatio }}</span>
               <div class="ml-auto flex gap-1">
-                <button class="btn btn-sm btn-ghost" :disabled="!sbs.length" @click="showAnchorModal = true" title="Jangkar Adegan Terakhir & Jembatan Kontinuitas Episode">
+                <button class="btn btn-sm btn-ghost" :disabled="!sbs.length" @click="showAnchorModal = true" title="Lihat frame penutup untuk referensi shot pembuka episode berikutnya">
                   <Anchor :size="12" />
-                  Jangkar Adegan
+                  Frame Penutup Episode
                 </button>
                 <button class="btn btn-sm btn-ghost" :disabled="!sbs.length" @click="showAudioModal = true" title="Studio Produksi Audio (ElevenLabs TTS & BGM)">
                   <Volume2 :size="12" />
@@ -569,24 +571,22 @@
                   <svg v-else width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
                   {{ sbs.length ? t('episode.sb.rebreak') : t('episode.sb.startBreak') }}
                 </button>
-                <button class="btn btn-sm" :disabled="videoPromptBatch.running || !sbs.length" @click="batchVideoPrompts">
+                <button class="btn btn-sm" :disabled="videoPromptBatch.running || !sbs.length" @click="openVideoPromptSelection">
                   <Loader2 v-if="videoPromptBatch.running" :size="11" class="animate-spin" />
                   <svg v-else width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
-                  {{ videoPromptBatch.running ? t('episode.sb.promptProgress', { done: videoPromptBatch.completed, total: videoPromptBatch.total }) : (videoSelectMode && selectedVideoSbIds.length ? t('episode.sb.promptSelected', { n: selectedVideoSbIds.length }) : t('episode.sb.batchPrompts')) }}
+                  {{ videoPromptBatch.running ? t('episode.sb.promptProgress', { done: videoPromptBatch.completed, total: videoPromptBatch.total }) : t('episode.sb.batchPrompts') }}
                 </button>
                 <button v-if="recoverableVideoCount" class="btn btn-sm video-retry-failed" @click="retryFailedVideos">
                   <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
                   {{ t('episode.recovery.restoreFailed', { n: recoverableVideoCount }) }}
                 </button>
-                <button class="btn btn-sm" :class="{ 'is-on': videoSelectMode }" @click="toggleVideoSelectMode">
-                  {{ videoSelectMode ? t('episode.vid.selectDone', { n: selectedVideoSbIds.length }) : t('episode.vid.select') }}
-                </button>
-                <button class="btn btn-sm" :disabled="!sbs.length" @click="batchVideos">
+                <button class="btn btn-sm" :disabled="!sbs.length || batchVideoSubmitting || vastConfirmLoading || vastConfirmOpen" @click="batchVideos">
                   <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>
-                  {{ videoSelectMode && selectedVideoSbIds.length ? t('episode.vid.batchSelected', { n: selectedVideoSbIds.length }) : t('episode.vid.batchVideos') }}
+                  {{ t('episode.vid.batchVideos') }}
                 </button>
               </div>
             </div>
+            <VastPodPanel v-if="vastAutoConfigId" :key="vastAutoConfigId" :config-id="vastAutoConfigId" />
             <div v-if="!sbs.length" class="step-empty video-task-empty-state">
               <div class="empty-visual">
                 <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><rect x="2" y="2" width="20" height="20" rx="2.5"/><line x1="7" y1="8" x2="7" y2="16"/><line x1="10" y1="8" x2="10" y2="16"/><line x1="13" y1="8" x2="13" y2="16"/></svg>
@@ -627,30 +627,18 @@
                   <button type="button" class="video-task-metric is-failed" :class="{ on: videoListFilter === 'failed' }" @click="toggleVideoFilter('failed')">{{ t('episode.vid.metricFailed', { n: videoTaskFailedCount }) }}</button>
                 </div>
                 </div>
-                <div v-if="videoSelectMode" class="shot-quick-actions video-quick-actions">
-                  <button class="shot-quick-btn" @click="toggleSelectAllVideos">{{ t('episode.sb.selectAll') }}</button>
-                  <button class="shot-quick-btn" @click="selectMissingVideos">{{ t('episode.vid.selectMissing') }}</button>
-                  <button class="shot-quick-btn" @click="selectedVideoSbIds = []">{{ t('episode.sb.clear') }}</button>
-                </div>
                 <div class="video-task-table">
                 <div
                   v-for="task in videoTaskRows"
                   :key="task.id"
-                  :class="['video-task-row', 'is-' + videoTaskState(task.storyboard), { active: !videoSelectMode && selectedSb?.id === task.storyboard.id, 'is-selected': videoSelectMode && isVideoSbSelected(task.id) }]"
+                  :class="['video-task-row', 'is-' + videoTaskState(task.storyboard), { active: selectedSb?.id === task.storyboard.id }]"
                   role="button"
                   tabindex="0"
                   @click="onVideoTaskRowClick(task.storyboard)"
-                  @keydown.enter.prevent="onVideoTaskRowClick(task.storyboard)"
-                  @keydown.space.prevent="onVideoTaskRowClick(task.storyboard)"
+                  @keydown.enter.self.prevent="onVideoTaskRowClick(task.storyboard)"
+                  @keydown.space.self.prevent="onVideoTaskRowClick(task.storyboard)"
                 >
                   <div class="video-task-preview">
-                    <span
-                      v-if="videoSelectMode"
-                      class="shot-check video-task-check"
-                      :class="{ on: isVideoSbSelected(task.id) }"
-                    >
-                      <svg v-if="isVideoSbSelected(task.id)" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
-                    </span>
                     <video
                       v-if="hasVid(task.storyboard)"
                       :src="'/' + getVideoUrl(task.storyboard)"
@@ -684,6 +672,11 @@
                         <span class="video-task-audio-tag" title="Trek audio dialog ready untuk Lip-Sync">🎙️ Audio</span>
                       </template>
                     </div>
+                    <div class="video-task-meta-line video-task-timing">
+                      <span v-if="task.renderTiming.last">{{ task.renderTiming.last }}</span>
+                      <span v-if="task.renderTiming.estimate">{{ task.renderTiming.estimate }}</span>
+                      <span v-if="!task.renderTiming.last && !task.renderTiming.estimate">{{ t('episode.vid.renderTimingEmpty') }}</span>
+                    </div>
                     <div v-if="task.error" class="video-task-error" :title="task.error">
                       {{ videoErrorLabel(task.id, task.error) }}
                       <div class="flex gap-2">
@@ -694,6 +687,13 @@
                     </div>
                   </div>
                   <button
+                    v-if="latestVideoTask(task.id)?.can_cancel"
+                    class="btn btn-sm"
+                    :disabled="cancellingVideoIds.includes(task.id)"
+                    @click.stop="cancelVideo(task.storyboard)"
+                  >{{ t('episode.vid.cancelRender') }}</button>
+                  <button
+                    v-else
                     class="btn btn-icon btn-sm video-task-action"
                     :title="videoTaskActionLabel(task.storyboard)"
                     :disabled="videoTaskState(task.storyboard) === 'pending'"
@@ -703,15 +703,6 @@
                   </button>
                 </div>
 
-                <!-- KARTU JANGKAR KONTINUITAS DI BAWAH SHOT TERAKHIR -->
-                <div v-if="sbs.length" class="continuity-anchor-strip" @click="showAnchorModal = true" role="button" tabindex="0">
-                  <div class="cas-icon">⚓</div>
-                  <div class="cas-info">
-                    <div class="cas-title">Jangkar Adegan Terakhir (Shot #{{ sbs.length }})</div>
-                    <div class="cas-desc">Tersambung ke Episode {{ Number(episodeNumber) + 1 }} · Klik untuk lihat Match-Cut Prompt & State Lock</div>
-                  </div>
-                  <button class="btn btn-xs ml-auto" @click.stop="showAnchorModal = true">Buka Jangkar</button>
-                </div>
                 </div>
               </section>
 
@@ -744,7 +735,7 @@
                             v-for="asset in refBindableAssets.filter(a => a.kind === g.kind)"
                             :key="asset.key"
                             :class="['storyboard-ref-item', { bound: asset.bound }]"
-                            :title="asset.bound ? t('episode.ref.clickRemove') : t('episode.ref.clickAdd')"
+                            :title="asset.automatic ? t('episode.ref.automatic') : asset.bound ? t('episode.ref.clickRemove') : t('episode.ref.clickAdd')"
                             @click="toggleShotBind(selectedSb, asset)"
                           >
                             <button
@@ -762,6 +753,7 @@
                               <span :class="['storyboard-ref-state', asset.bound && asset.ready ? 'is-ready' : '']">
                                 {{ asset.bound ? (asset.ready ? t('episode.ref.usable') : t('episode.ref.notReady')) : t('episode.ref.unbound') }}
                               </span>
+                              <span v-if="asset.automatic" class="storyboard-ref-state">{{ t('episode.ref.automatic') }}</span>
                               <button v-if="asset.bound && !asset.ready" type="button" class="storyboard-ref-goto" @click.stop="prodTab = 'assets'">{{ t('episode.ref.gotoGenerate') }}</button>
                             </div>
                           </div>
@@ -799,6 +791,7 @@
               </div>
 
               <aside class="video-task-inspector">
+              <div class="video-inspector-scroll">
             <aside class="video-task-player">
               <div class="video-player-head">
                 <div class="video-player-head-info">
@@ -807,7 +800,6 @@
                     <span :class="['dot', videoTaskState(selectedSb) === 'done' && 'ok', videoTaskState(selectedSb) === 'pending' && 'pending']" />
                     {{ videoTaskStatusLabel(selectedSb) }}
                   </span>
-                  <span v-if="selectedSb.duration" class="video-player-sub">{{ selectedSb.duration }}s</span>
                 </div>
                 <button
                   v-if="previewVideoUrl && !playerIsRemote"
@@ -828,6 +820,14 @@
                   {{ t('common.download') }}
                 </a>
               </div>
+              <div v-if="videoTaskState(selectedSb) === 'pending'" class="video-generation-progress">
+                <span role="status">{{ selectedVideoProgressLabel }}</span>
+                <progress
+                  :aria-label="selectedVideoProgressLabel"
+                  :value="selectedVideoRenderProgress"
+                  max="100"
+                />
+              </div>
               <div class="video-player-stage">
                 <video
                   v-if="playerVideoUrl"
@@ -840,11 +840,11 @@
                   playsinline
                   class="video-player-video"
                 />
-                <div v-else class="video-player-empty">
+                <div v-else-if="videoTaskState(selectedSb) !== 'pending'" class="video-player-empty">
                   <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>
                   <div class="video-player-empty-copy">
-                    <div class="video-player-empty-title">{{ videoAwaitingDelivery(selectedSb) ? t('episode.recovery.awaitingDelivery') : videoTaskState(selectedSb) === 'pending' ? t('episode.vid.emptyGenerating') : t('episode.vid.emptyNoVideo') }}</div>
-                    <div class="video-player-empty-desc">{{ videoAwaitingDelivery(selectedSb) || canRecoverVideo(selectedSb?.id) ? t('episode.recovery.restoreHint') : videoTaskState(selectedSb) === 'pending' ? t('episode.vid.emptyGeneratingDesc') : t('episode.vid.emptyNoVideoDesc') }}</div>
+                    <div class="video-player-empty-title">{{ videoAwaitingDelivery(selectedSb) ? t('episode.recovery.awaitingDelivery') : t('episode.vid.emptyNoVideo') }}</div>
+                    <div class="video-player-empty-desc">{{ videoAwaitingDelivery(selectedSb) || canRecoverVideo(selectedSb?.id) ? t('episode.recovery.restoreHint') : t('episode.vid.emptyNoVideoDesc') }}</div>
                   </div>
                   <button
                     v-if="videoTaskState(selectedSb) !== 'pending'"
@@ -897,12 +897,11 @@
                         :key="asset.key"
                         type="button"
                         class="video-bound-ref"
-                        :disabled="!asset.ready"
-                        :title="`${asset.name} · ${asset.typeLabel}`"
-                        @click="asset.ready && openImageViewer(assetImageSrc({ imageUrl: asset.imageUrl }), `${asset.name} ${asset.typeLabel}`)"
+                        :title="`${asset.name} · ${asset.ready ? asset.typeLabel : t('episode.ref.notReady')}`"
+                        @click="asset.ready ? openImageViewer(assetImageSrc({ imageUrl: asset.imageUrl }), `${asset.name} ${asset.typeLabel}`) : prodTab = 'assets'"
                       >
                         <img v-if="asset.ready" :src="thumbOf(assetImageSrc({ imageUrl: asset.imageUrl }))" :alt="asset.name" loading="lazy" @error="thumbFallback($event, assetImageSrc({ imageUrl: asset.imageUrl }))" />
-                        <span v-else class="video-bound-ref-empty">{{ asset.kind === 'scene' ? t('episode.ref.shortScene') : asset.kind === 'prop' ? t('episode.ref.shortProp') : t('episode.ref.shortChar') }}</span>
+                        <span v-else class="video-bound-ref-empty">{{ t('episode.ref.notReady') }}</span>
                         <small>{{ asset.name }}</small>
                       </button>
                     </div>
@@ -981,11 +980,15 @@
                         <input type="file" accept="video/*" class="sr-only" @change="uploadShotVideo(selectedSb, $event)" />
                       </label>
                     </div>
+                    <div v-if="selectedSb?.continuity_first_frame_image" class="last-frame-preview-box">
+                      <div class="video-inspector-label">Referensi pembuka otomatis</div>
+                      <img :src="videoSourceUrl(selectedSb.continuity_first_frame_image)" alt="Frame akhir dari shot sebelumnya" class="last-frame-thumb" />
+                    </div>
                     <div v-if="selectedSb?.last_frame_image || selectedSb?.lastFrameImage" class="last-frame-preview-box">
                       <div class="flex items-center justify-between mb-1">
                         <span class="text-warning font-bold" style="font-size: 11px;">⚓ Frame Jangkar Terakhir:</span>
                       </div>
-                      <img :src="'/' + (selectedSb.last_frame_image || selectedSb.lastFrameImage)" alt="Anchor Frame" class="last-frame-thumb" />
+                      <img :src="videoSourceUrl(selectedSb.last_frame_image || selectedSb.lastFrameImage)" alt="Frame akhir shot" class="last-frame-thumb" />
                     </div>
                     <div v-else-if="selectedSb && sbs.indexOf(selectedSb) === sbs.length - 1 && hasVid(selectedSb)" class="capture-anchor-action">
                       <button class="btn btn-xs btn-warning w-full" @click="captureAndSaveLastFrame(selectedSb)">
@@ -995,28 +998,12 @@
                   </section>
                 </div>
 
-                <!-- 分镜时长 + 生成操作常驻底部：不随检查器内容滚动 -->
+              </div>
                 <div class="video-inspector-footer">
-                  <section class="video-inspector-section video-params-card">
-                    <div class="video-param-row">
-                      <span class="video-param-name">{{ t('episode.inspector.duration') }}</span>
-                      <span class="video-param-control">
-                        <input
-                          :value="selectedSb.duration || 10"
-                          type="number"
-                          min="2"
-                          max="30"
-                          class="input video-duration-input"
-                          @change="onVideoDurationChange"
-                        />
-                        <span class="video-param-unit">{{ t('episode.inspector.durationUnit') }}</span>
-                      </span>
-                    </div>
-                    <div class="video-param-hint">{{ t('episode.inspector.durationHint') }}</div>
-                  </section>
                   <div class="video-inspector-effective">
-                    {{ t('episode.inspector.effective', { model: effectiveVideoModelLabel || t('episode.vid.defaultModel'), res: episodeResolutionShort, dur: effectiveVideoDuration }) }}
+                    {{ t('episode.inspector.effective', { model: effectiveVideoModelLabel || t('episode.vid.defaultModel'), res: episodeResolutionShort }) }}
                   </div>
+                  <p class="video-inspector-timing">{{ t(usesDrivenAudio(selectedSb) ? 'episode.inspector.audioTiming' : 'episode.inspector.storyboardTiming') }}</p>
                   <button
                     class="btn btn-primary video-inspector-action"
                     :disabled="videoTaskState(selectedSb) === 'pending'"
@@ -1098,7 +1085,37 @@
               <div class="fast-callout-text">
                 {{ t(audioMode === 'native' ? 'audioIntegration.nativeHelp' : 'audioIntegration.separateHelp') }}
               </div>
+              <button
+                v-if="audioMode !== 'native'"
+                type="button"
+                class="btn btn-sm"
+                :disabled="generatingSfx"
+                @click="requestEpisodeSfx"
+              >
+                {{ generatingSfx ? 'Memproses SFX…' : `Buat SFX otomatis (${shotsNeedingSfx.length})` }}
+              </button>
             </div>
+            <ConfirmDialog
+              :open="showSfxConfirm"
+              neutral
+              title="Buat SFX otomatis"
+              message="SFX dibuat dari video yang tersedia atau dari storyboard jika video belum selesai. Pembuatan SFX menggunakan kredit layanan AI."
+              confirm-text="Mulai"
+              @cancel="showSfxConfirm = false"
+              @confirm="generateEpisodeSfx"
+            />
+            <p v-if="audioMode !== 'native'" class="dim" role="status">
+              <template v-if="!sbs.length">Buat storyboard untuk mulai membuat SFX.</template>
+              <template v-else-if="totalSfxReady === sbs.length">SFX siap untuk semua {{ sbs.length }} shot.</template>
+              <template v-else>
+                {{ totalSfxReady }}/{{ sbs.length }} shot siap pada tahap saat ini.
+                <template v-if="!generatingSfx && !shotsNeedingSfx.length">SFX masih diproses.</template>
+              </template>
+              <template v-if="sfxBatch">
+                Batch {{ sfxBatch.done }}/{{ sfxBatch.total }} diperiksa,
+                {{ sfxBatch.failed }} gagal, {{ sfxBatch.skipped }} belum dicoba.
+              </template>
+            </p>
 
             <!-- Layout 2 Kolom Meja Kerja Audio -->
             <div class="audio-clean-grid">
@@ -1175,6 +1192,12 @@
                       <a v-if="sb.audio_url || sb.audioUrl" class="btn btn-xs" :href="'/' + (sb.audio_url || sb.audioUrl)" :download="sb.audio_name || sb.audioName">{{ t('common.download') }}</a>
                     </div>
                     <p v-if="audioMode === 'native'" class="dim">{{ t('audioIntegration.native') }}</p>
+                    <div v-else class="as-audio-upload-action">
+                      <span class="as-status-chip" :class="shotSfxStatus(sb).ready ? 'ready' : 'pending'">
+                        {{ shotSfxStatus(sb).label }}
+                      </span>
+                      <span v-if="sfxErrors[sb.id]" class="text-danger">{{ sfxErrors[sb.id] }}</span>
+                    </div>
                     <!-- Jika Audio Sudah Diunggah -->
                     <div v-if="sb.audio_url || sb.audioUrl" class="as-audio-playback">
                       <div class="as-audio-filename font-mono truncate">
@@ -1555,6 +1578,9 @@
                 <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
                 {{ t('common.refresh') }}
               </button>
+              <button class="btn btn-sm" :disabled="resettingVideoTasks || !videoHistoryToReset.length" @click="resetVideoTaskHistory">
+                {{ t('episode.tasks.reset') }}
+              </button>
               <button class="btn btn-ghost btn-icon" @click="closeTaskDrawer"><X :size="14" /></button>
             </div>
           </header>
@@ -1779,6 +1805,20 @@
                   </button>
                 </div>
               </div>
+              <details v-if="assetDetail.type === 'character'" class="character-sheet-example">
+                <summary>{{ t('episode.asset.characterSheetExample') }}</summary>
+                <div class="character-sheet-panels">
+                  <span>{{ t('episode.asset.characterSheetBody') }}</span>
+                  <span>{{ t('episode.asset.characterSheetNeutral') }}</span>
+                  <span>{{ t('episode.asset.characterSheetSmile') }}</span>
+                  <span>{{ t('episode.asset.characterSheetAngry') }}</span>
+                  <span>{{ t('episode.asset.characterSheetSad') }}</span>
+                </div>
+                <p class="asset-detail-prompt-hint">{{ t('episode.asset.characterSheetHint') }}</p>
+                <button class="btn btn-sm" :disabled="!characterSheetDesign" @click="applyCharacterSheetPrompt">
+                  {{ t('episode.asset.characterSheetApply') }}
+                </button>
+              </details>
               <textarea
                 :value="assetPromptDraft"
                 @input="onAssetPromptInput"
@@ -1809,7 +1849,7 @@
               <button
                 class="btn"
                 :disabled="isUploadingAsset(assetDetail.type, assetDetail.item.id)"
-                @click="uploadAssetImage(assetDetail.type, assetDetail.item.id)"
+                @click="uploadAssetImage(assetDetail.type, assetDetail.item)"
               >
                 <Loader2 v-if="isUploadingAsset(assetDetail.type, assetDetail.item.id)" :size="11" class="animate-spin" />
                 <svg v-else width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
@@ -1867,7 +1907,7 @@
           <div class="image-viewer-head">
             <div class="image-viewer-title">{{ t('episode.export.shotPreview', { n: shotNumberOf(previewShot) }) }}</div>
             <span v-if="previewShot.duration" class="dim" style="font-size:11px">{{ previewShot.duration }}s</span>
-            <a :href="'/' + getVideoUrl(previewShot)" download class="btn btn-sm" style="margin-left:auto">
+            <a :href="videoSourceUrl(getPlaybackVideoUrl(previewShot))" download class="btn btn-sm" style="margin-left:auto">
               <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
               {{ t('common.download') }}
             </a>
@@ -1878,7 +1918,7 @@
           <div class="merge-viewer-body">
             <video
               :key="previewShot.id"
-              :src="'/' + getVideoUrl(previewShot)"
+              :src="videoSourceUrl(getPlaybackVideoUrl(previewShot))"
               controls
               autoplay
               playsinline
@@ -1954,21 +1994,38 @@
       <div v-if="batchVideoConfirm.open" class="overlay" @click.self="batchVideoConfirm.open = false">
         <div class="dialog batch-video-dialog">
           <header class="dialog-head">
-            <h2 class="dialog-title">{{ t('episode.vid.confirmTitle') }}</h2>
+            <h2 class="dialog-title">{{ t(batchVideoConfirm.prompts ? 'episode.sb.batchPrompts' : 'episode.vid.batchVideos') }}</h2>
             <button class="btn btn-ghost btn-icon" @click="batchVideoConfirm.open = false">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
             </button>
           </header>
           <div class="dialog-body batch-video-body">
-            <div class="batch-video-row"><span>{{ t('episode.vid.confirmShots') }}</span><strong>{{ t('episode.vid.confirmShotsValue', { n: batchVideoConfirm.targets.length }) }}</strong></div>
-            <div class="batch-video-row"><span>{{ t('episode.vid.confirmTotal') }}</span><strong>{{ t('episode.vid.confirmApprox', { n: batchVideoTotalDuration }) }}</strong></div>
-            <div class="batch-video-row"><span>{{ t('episode.vid.confirmModel') }}</span><strong>{{ effectiveVideoModelLabel || t('episode.vid.defaultModel') }}</strong></div>
-            <div class="batch-video-row"><span>{{ t('episode.vid.confirmResolution') }}</span><strong>{{ episodeResolutionLabel }}</strong></div>
-            <p class="batch-video-note">{{ t('episode.vid.confirmNote') }}</p>
+            <div class="flex gap-1">
+              <button class="btn btn-xs" @click="selectBatchVideoShots()">{{ t('episode.sb.selectAll') }}</button>
+              <button v-if="!batchVideoConfirm.prompts" class="btn btn-xs" @click="selectBatchVideoShots(true)">{{ t('episode.vid.selectMissing') }}</button>
+              <button class="btn btn-xs" @click="selectedVideoSbIds = []">{{ t('episode.sb.clear') }}</button>
+            </div>
+            <div class="batch-video-shots">
+              <label v-for="shot in batchVideoConfirm.shots" :key="shot.id" class="batch-video-shot">
+                <input v-model="selectedVideoSbIds" type="checkbox" :value="shot.id" :disabled="!batchVideoEligibleIds.has(shot.id)" />
+                <span>{{ t('episode.tasks.sbN', { n: shot.storyboard_number ?? shot.storyboardNumber ?? shot.id }) }}<template v-if="shot.title"> · {{ shot.title }}</template></span>
+                <span v-if="!batchVideoConfirm.prompts && isPendingVideo(shot.id)" class="dim">{{ videoTaskStatusLabel(shot) }}</span>
+                <span v-else-if="!batchVideoEligibleIds.has(shot.id)" class="dim">{{ t('episode.vid.needRefOrPrompt') }}</span>
+                <span v-else-if="!batchVideoConfirm.prompts && hasVid(shot)" class="dim">{{ t('episode.status.done') }}</span>
+              </label>
+            </div>
+            <template v-if="!batchVideoConfirm.prompts">
+              <p v-if="!batchVideoTargets.length" class="batch-video-note" role="status">{{ t('episode.vid.batchChooseShots') }}</p>
+              <div class="batch-video-row"><span>{{ t('episode.vid.confirmShots') }}</span><strong>{{ t('episode.vid.confirmShotsValue', { n: batchVideoTargets.length }) }}</strong></div>
+              <div class="batch-video-row"><span>{{ t('episode.vid.confirmTotal') }}</span><strong>{{ t('episode.vid.confirmApprox', { n: batchVideoTotalDuration }) }}</strong></div>
+              <div class="batch-video-row"><span>{{ t('episode.vid.confirmModel') }}</span><strong>{{ effectiveVideoModelLabel || t('episode.vid.defaultModel') }}</strong></div>
+              <div class="batch-video-row"><span>{{ t('episode.vid.confirmResolution') }}</span><strong>{{ episodeResolutionLabel }}</strong></div>
+              <p class="batch-video-note">{{ t('episode.vid.confirmNote') }}</p>
+            </template>
           </div>
           <footer class="dialog-foot">
             <button class="btn" @click="batchVideoConfirm.open = false">{{ t('common.cancel') }}</button>
-            <button class="btn btn-primary" @click="confirmBatchVideos">{{ t('episode.vid.confirmStart', { n: batchVideoConfirm.targets.length }) }}</button>
+            <button class="btn btn-primary" :disabled="!batchVideoTargets.length" @click="confirmBatchVideos">{{ t('episode.vid.confirmStart', { n: batchVideoTargets.length }) }}</button>
           </footer>
         </div>
       </div>
@@ -1987,8 +2044,6 @@
         :loading="vastConfirmLoading"
         :offer="vastConfirmOffer"
         :credit="vastConfirmCredit"
-        :already-running="vastConfirmAlreadyRunning"
-        :instance="vastConfirmInstance"
         @confirm="onVastConfirm"
         @cancel="onVastCancel"
       />
@@ -2030,7 +2085,6 @@
         :audio-mode="audioMode"
         :content-language="locale"
         :storyboards="sbs"
-        :characters-list="chars"
         :scenes-list="scenes"
         :props-list="propItems"
         @close="showPdfExportModal = false"
@@ -2056,7 +2110,7 @@
         :open="showAnchorModal"
         :episode-number="episodeNumber"
         :storyboards="sbs"
-        :characters-list="chars"
+        :media-url="videoSourceUrl"
         @close="showAnchorModal = false"
       />
 
@@ -2090,13 +2144,15 @@ import {
   Copy, Mic, Music, Upload, Trash2, Check, UploadCloud, FolderUp, Layers,
   FileInput, RotateCcw,
 } from 'lucide-vue-next'
-import { api, dramaAPI, episodeAPI, storyboardAPI, characterAPI, sceneAPI, propAPI, taskAPI, mergeAPI, aiConfigAPI, uploadAPI, settingsAPI } from '~/composables/useApi'
+import { ApiError, api, dramaAPI, episodeAPI, storyboardAPI, characterAPI, sceneAPI, propAPI, taskAPI, mergeAPI, aiConfigAPI, uploadAPI, settingsAPI } from '~/composables/useApi'
 import { startTour, autoTour } from '~/composables/useTour'
 import { useAgent } from '~/composables/useAgent'
 import { resolveTextModelSelection } from '~/utils/text-model-selection'
 import { toastError, mapError, MODERATION_RE } from '~/composables/useToast'
 import LocaleSwitcher from '~/components/LocaleSwitcher.vue'
+import ConfirmDialog from '~/components/ConfirmDialog.vue'
 import VastGpuConfirmDialog from '~/components/VastGpuConfirmDialog.vue'
+import VastPodPanel from '~/components/VastPodPanel.vue'
 import AiChatPromptModal from '~/components/AiChatPromptModal.vue'
 import AssetImportModal from '~/components/AssetImportModal.vue'
 import StoryboardImportModal from '~/components/StoryboardImportModal.vue'
@@ -2120,6 +2176,12 @@ const episodeNumber = Number(route.params.episodeNumber)
 const drama = ref(null), episode = ref(null), chars = ref([]), scenes = ref([]), propItems = ref([]), sbs = ref([]), mergeData = ref(null)
 const audioMode = computed(() => episode.value?.audio_mode || episode.value?.audioMode || 'separate')
 const audioModeSaving = ref(false)
+const generatingSfx = ref(false)
+const showSfxConfirm = ref(false)
+const sfxBatch = ref(null)
+const sfxBatchQueue = ref([])
+const activeSfxShotId = ref(null)
+const sfxErrors = ref({})
 const elevenLabsConfigured = ref(false)
 const audioBusy = ref(false)
 const generatingAudioId = ref(null)
@@ -2294,8 +2356,8 @@ watch([panel, scriptStep, prodTab], ([p, s, pt]) => {
 })
 // ===== 视频制作三栏宽度：拖拽调节 + 全局持久化（双击分隔条恢复默认） =====
 const VIDEO_COL_STORE_KEY = 'huobao:workbench:video-cols'
-const VIDEO_COL_DEFAULTS = { left: 236, right: 340 }
-const VIDEO_COL_LIMITS = { left: [180, 420], right: [260, 560] }
+const VIDEO_COL_DEFAULTS = { left: 236, right: 380 }
+const VIDEO_COL_LIMITS = { left: [180, 420], right: [300, 560] }
 const storedVideoCols = (() => {
   try {
     const c = JSON.parse(localStorage.getItem(VIDEO_COL_STORE_KEY) || 'null')
@@ -2539,6 +2601,34 @@ const assetFinalPrompt = computed(() => {
   return item?.final_prompt || item?.finalPrompt || ''
 })
 
+const characterSheetOpening = 'Create one character reference sheet in a 16:9 landscape canvas.'
+const characterSheetBriefHeading = 'Use the following brief for the character design and visual style. Follow the panel layout above.'
+const characterSheetLayout = [
+  characterSheetOpening + ' On the left, show one standing front view from head to toe. On the right, arrange four large head-and-shoulders views in a 2-by-2 grid: neutral top left, smiling top right, angry bottom left, and sad bottom right.',
+  'All five views show the exact same character. Keep facial structure, eye color, hairstyle, outfit, and art style consistent. Change only the facial expression across the four close-ups.',
+  'Use a single solid neutral gray background across all five panels. Choose light or medium gray to keep the hair and outfit clearly visible, then use that same shade in every panel. Keep the background uniform and free of gradients, textures, scenery, and props. Use the same soft, even studio lighting in every panel. Apply these background and lighting instructions even if the brief describes a setting.',
+  characterSheetBriefHeading,
+  '',
+].join('\n\n')
+const characterSheetDesign = computed(() => {
+  const existing = assetPromptDraft.value.trim()
+  if (existing) {
+    const briefMarker = '\n\n' + characterSheetBriefHeading + '\n\n'
+    const briefIndex = existing.indexOf(briefMarker)
+    return existing.startsWith(characterSheetOpening) && briefIndex >= 0
+      ? existing.slice(briefIndex + briefMarker.length)
+      : existing
+  }
+  return [assetDetail.value.item?.name, assetDetailDraft.value.appearance, assetDetailDraft.value.styling]
+    .map(value => value?.trim()).filter(Boolean).join('. ')
+})
+
+function applyCharacterSheetPrompt() {
+  if (!characterSheetDesign.value) return
+  assetPromptDraft.value = characterSheetLayout + characterSheetDesign.value
+  assetPromptDirty.value = true
+}
+
 /** 把生成好的最终提示词同步到列表项与弹窗项 */
 function applyFinalPrompt(type, id, fp) {
   const patch = { final_prompt: fp, finalPrompt: fp }
@@ -2713,7 +2803,9 @@ onMounted(() => {
   window.addEventListener('keydown', handleImageViewerKeydown)
 })
 
+let episodeViewClosed = false
 onBeforeUnmount(() => {
+  episodeViewClosed = true
   window.removeEventListener('keydown', handleImageViewerKeydown)
   stopGenTasksPolling()
 })
@@ -2737,8 +2829,8 @@ function videoModerationHint(msg) {
 }
 
 function videoTaskState(sb) {
-  if (hasVid(sb)) return 'done'
   if (isPendingVideo(sb?.id)) return 'pending'
+  if (hasVid(sb)) return 'done'
   if (videoFailMessage(sb?.id)) return 'failed'
   return 'ready'
 }
@@ -2746,6 +2838,23 @@ function videoTaskState(sb) {
 function latestVideoTask(id) {
   return genTasks.value.filter(task => task.type === 'video' && task.storyboard_id === id)
     .sort((a, b) => b.id - a.id)[0]
+}
+const cancellingVideoIds = ref([])
+async function cancelVideo(shot) {
+  const task = latestVideoTask(shot.id)
+  if (!task?.can_cancel || cancellingVideoIds.value.includes(shot.id)) return
+  cancellingVideoIds.value.push(shot.id)
+  try {
+    await taskAPI.cancel(task.id)
+    await loadGenTasks()
+    toast.success(t('episode.vid.renderCancelled'))
+  } catch (error) {
+    await loadGenTasks()
+    if (error instanceof ApiError && error.status === 409) toast.error(error.message)
+    else toastError(error)
+  } finally {
+    cancellingVideoIds.value = cancellingVideoIds.value.filter(id => id !== shot.id)
+  }
 }
 const recoverableVideoCount = computed(() => sbs.value.filter(sb => canRecoverVideo(sb.id)).length)
 function canRecoverVideo(id) {
@@ -2761,6 +2870,7 @@ function videoErrorLabel(id, error) {
   const task = latestVideoTask(id)
   if (task?.error_code === 'delivery_failed' || (task?.result_url && task?.status === 'failed')) return t('episode.recovery.downloadFailed')
   if (task?.error_code === 'submission_unknown') return t('episode.recovery.unknownSubmission')
+  if (task?.error_code === 'comfy_tracking_unknown') return t('episode.recovery.renderStatusUnknown')
   return mapError(error)
 }
 async function copyVideoDiagnostics(id) {
@@ -2774,19 +2884,24 @@ async function copyTaskDiagnostics(taskId) {
     toast.success(t('episode.recovery.copied'))
   } catch (error) { toastError(error) }
 }
-async function recoverVideo(sb) {
+async function recoverVideo(sb, opts = {}) {
   const task = latestVideoTask(sb.id)
   if (!task) return
-  return recoverTask(task.id, sb.id)
+  return recoverTask(task.id, sb.id, opts)
 }
-async function recoverTask(taskId, storyboardId) {
+async function recoverTask(taskId, storyboardId, opts = {}) {
+  if (!opts.batchConfirmed && batchVideoSubmitting.value) return
   if (isPendingVideo(storyboardId)) return
   if (storyboardId) pendingVideoIds.value.push(storyboardId)
   try {
-    await taskAPI.recover(taskId)
+    const recover = () => taskAPI.recover(taskId)
+    await (opts.batchConfirmed ? waitForBatchBackend(recover) : recover())
     delete failedVideoMessages.value[storyboardId]
-    await refresh()
-    pollVideoGeneration(taskId, storyboardId)
+    if (!opts.batchConfirmed) {
+      await refresh()
+      pollVideoGeneration(taskId, storyboardId)
+    }
+    return taskId
   } catch (error) {
     pendingVideoIds.value = pendingVideoIds.value.filter(id => id !== storyboardId)
     toastError(error)
@@ -2797,21 +2912,34 @@ function videoTaskStatusLabel(sb) {
   const state = videoTaskState(sb)
   if (state === 'done') return t('episode.status.done')
   if (state === 'pending') {
-    const stage = latestVideoTask(sb.id)?.stage
-    return stage === 'downloading' ? t('episode.recovery.downloading')
-      : stage === 'transferring' ? t('episode.recovery.transferring') : t('episode.status.generating')
+    const task = latestVideoTask(sb.id)
+    if (task?.sfx_pending) return t('episode.vid.processingSfx')
+    const stage = task?.stage
+    return stage === 'saving' ? t('episode.vid.saving')
+      : stage === 'submitting' || !stage ? t('episode.vid.submitting')
+      : stage === 'downloading' ? t('episode.recovery.downloading')
+      : stage === 'transferring' ? t('episode.recovery.transferring')
+      : stage === 'polling' && task.render_progress != null ? t('episode.vid.renderProgress', { percent: task.render_progress })
+      : stage === 'polling' ? t('episode.vid.waitingForRenderOutput') : t('episode.status.generating')
   }
   if (state === 'failed' && latestVideoTask(sb?.id)?.result_url) return t('episode.recovery.localDownloadFailed')
   if (state === 'failed') return t('episode.status.failed')
   return t('episode.status.todo')
 }
 
+const selectedVideoRenderProgress = computed(() => {
+  const task = latestVideoTask(selectedSb.value?.id)
+  return task?.status === 'processing' && !task.sfx_pending && task.stage === 'polling'
+    ? (task.render_progress ?? null) : null
+})
+const selectedVideoProgressLabel = computed(() => videoTaskStatusLabel(selectedSb.value))
+
 function videoTaskActionLabel(sb) {
   if (canRecoverVideo(sb?.id)) return t('episode.recovery.restore')
   if (latestVideoTask(sb?.id)?.status === 'failed') return t('episode.recovery.newGeneration')
   const state = videoTaskState(sb)
   if (state === 'done') return t('episode.asset.regen')
-  if (state === 'pending') return t('episode.asset.generating')
+  if (state === 'pending') return videoTaskStatusLabel(sb)
   return t('episode.asset.generate')
 }
 
@@ -2835,6 +2963,7 @@ const allVideoTaskRows = computed(() => sbs.value.map((sb, index) => {
     title: normalizeShotText(sb.description) || t('episode.vid.shotN', { n: String(index + 1).padStart(2, '0') }),
     meta: sceneName,
     duration: Number.isFinite(duration) ? duration : 5,
+    renderTiming: shotRenderTiming(sb),
     referenceCount,
     state: videoTaskState(sb),
     // 只有当前处于失败状态才显示错误,避免重试成功的分镜残留历史错误信息
@@ -2853,23 +2982,17 @@ function toggleVideoFilter(state) {
 }
 
 // ===== 批量视频：选择模式 + 生成前确认（视频生成成本高，避免误触全量触发） =====
-const videoSelectMode = ref(false)
 const selectedVideoSbIds = ref([])
-const batchVideoConfirm = ref({ open: false, targets: [] })
+const batchVideoConfirm = ref({ open: false, shots: [], prompts: false })
+const batchVideoSubmitting = ref(false)
+const batchVideoEligibleIds = computed(() => new Set(batchVideoConfirm.value.shots
+  .filter(shot => batchVideoConfirm.value.prompts || canSubmitBatchVideo(shot))
+  .map(shot => shot.id)))
+const batchVideoTargets = computed(() =>
+  batchVideoConfirm.value.shots.filter(shot => batchVideoEligibleIds.value.has(shot.id) && selectedVideoSbIds.value.includes(shot.id)))
 
-function isVideoSbSelected(id) { return selectedVideoSbIds.value.includes(id) }
-function toggleVideoSbSelect(id) {
-  selectedVideoSbIds.value = isVideoSbSelected(id)
-    ? selectedVideoSbIds.value.filter(item => item !== id)
-    : [...selectedVideoSbIds.value, id]
-}
-function toggleVideoSelectMode() {
-  videoSelectMode.value = !videoSelectMode.value
-  if (!videoSelectMode.value) selectedVideoSbIds.value = []
-}
 function onVideoTaskRowClick(sb) {
-  if (videoSelectMode.value) toggleVideoSbSelect(sb.id)
-  else selectedSb.value = sb
+  selectedSb.value = sb
 }
 
 // 旁白角色识别：按内容语言的关键词匹配（提取产物中的旁白角色不参与画面生成）
@@ -2894,10 +3017,14 @@ const RESOLUTION_DISPLAY = {
   aliyun: { '480p': '480P', '720p': '720P', '1080p': '1080P' },
 }
 const resolutionProvider = computed(() => RESOLUTION_TIERS[selectedVideoConfig.value?.provider] ? selectedVideoConfig.value.provider : 'volcengine')
-const resolutionOptions = computed(() => RESOLUTION_TIERS[resolutionProvider.value].map(key => ({
-  key,
-  model: `${RESOLUTION_DISPLAY[resolutionProvider.value][key]} · ${t(`episode.resolution.${key === '480p' ? 'smooth' : key === '720p' ? 'hd' : 'uhd'}`)}`,
-})))
+const resolutionOptions = computed(() => RESOLUTION_TIERS[resolutionProvider.value].map(key => {
+  const lowResolutionLabel = selectedVideoConfig.value?.provider === 'vastai' ? 'fastPreview' : 'smooth'
+  const tierLabel = key === '480p' ? lowResolutionLabel : key === '720p' ? 'hd' : 'uhd'
+  return {
+    key,
+    model: `${RESOLUTION_DISPLAY[resolutionProvider.value][key]} · ${t(`episode.resolution.${tierLabel}`)}`,
+  }
+}))
 const episodeResolution = computed({
   get: () => {
     const v = episode.value?.resolution
@@ -2971,7 +3098,11 @@ const selectedVideoConfig = computed(() => {
 const isWan3Video = computed(() => selectedVideoConfig.value?.provider === 'aliyun'
   || bareModelName(videoModel.value).startsWith('wan3.0-video'))
 
-// 参考图上限（Wan 3.0 官方 10 张，其他模型 9 张），绑定素材收集与 @名字 映射统一读取
+const isComfyPodVideo = computed(() => {
+  const config = selectedVideoConfig.value
+  return ['vastai', 'comfyui'].includes(config?.provider || '')
+    || (config?.provider === 'runpod' && !(config.base_url || config.baseUrl || '').includes('api.runpod.ai/v2'))
+})
 const refImageLimit = computed(() => isWan3Video.value ? 10 : 9)
 
 // 本次生成的生效配置（模型/分辨率/时长），用于右侧小结与批量确认弹窗
@@ -2985,43 +3116,99 @@ const episodeResolutionLabel = computed(() =>
 // 短档位标签（480p / 768P / 2K 等厂商原生档位），用于底部生效配置小结
 const episodeResolutionShort = computed(() =>
   RESOLUTION_DISPLAY[resolutionProvider.value][episodeResolution.value] || episodeResolution.value)
-const effectiveVideoDuration = computed(() => Number(selectedSb.value?.duration || 10))
+function usesDrivenAudio(sb, isComfyProvider = isComfyPodVideo.value) {
+  return isComfyProvider && audioMode.value !== 'native' && Boolean(sb?.audio_url || sb?.audioUrl)
+}
 const batchVideoTotalDuration = computed(() =>
-  batchVideoConfirm.value.targets.reduce((sum, sb) => sum + (Number(sb.duration) || 5), 0))
+  batchVideoTargets.value.reduce((sum, sb) => sum + (Number(sb.duration) || 5), 0))
 
-function openBatchVideoConfirm(pool) {
-  const targets = pool.filter(s => !isPendingVideo(s.id))
-  if (!targets.length) { toast.info(t('episode.vid.noneToGenerate')); return }
-  batchVideoConfirm.value = { open: true, targets }
+function canSubmitBatchVideo(s) {
+  return !isPendingVideo(s.id) && (
+    canRecoverVideo(s.id) || (s.video_prompt || s.videoPrompt || '').trim() || getShotReferenceImages(s).length
+    || s.first_frame_image || s.firstFrameImage || s.continuity_first_frame_image
+  )
+}
+function selectBatchVideoShots(onlyMissing = false) {
+  selectedVideoSbIds.value = batchVideoConfirm.value.shots
+    .filter(shot => batchVideoEligibleIds.value.has(shot.id) && (!onlyMissing || !hasVid(shot)))
+    .map(shot => shot.id)
 }
 function batchVideos() {
-  // 选择模式且有勾选 → 仅所选（允许重出已完成镜头）；否则全部未完成（待生成+失败）
-  const useSelection = videoSelectMode.value && selectedVideoSbIds.value.length
-  const pool = useSelection
-    ? sbs.value.filter(s => selectedVideoSbIds.value.includes(s.id))
-    : sbs.value.filter(s => !hasVid(s))
-  openBatchVideoConfirm(pool)
+  const shots = [...sbs.value]
+  batchVideoConfirm.value = { open: true, shots, prompts: false }
+  selectBatchVideoShots(true)
+}
+function openVideoPromptSelection() {
+  const shots = [...sbs.value]
+  selectedVideoSbIds.value = shots.map(shot => shot.id)
+  batchVideoConfirm.value = { open: true, shots, prompts: true }
 }
 async function retryFailedVideos() {
-  await Promise.allSettled(sbs.value.filter(sb => canRecoverVideo(sb.id)).map(recoverVideo))
+  await Promise.allSettled(sbs.value.filter(sb => canRecoverVideo(sb.id)).map(sb => recoverVideo(sb)))
 }
-function confirmBatchVideos() {
-  const targets = [...batchVideoConfirm.value.targets]
-  batchVideoConfirm.value = { open: false, targets: [] }
-  if (!targets.length) return
-  const ids = targets.map(s => s.id)
-  targets.forEach(sb => genVid(sb, { silent: true }))
-  toast.success(t('episode.vid.batchStarted', { n: ids.length }))
-  watchAsyncResult(() => ids.every(id => {
-    const target = sbs.value.find(s => s.id === id)
-    const done = !!getVideoUrl(target)
-    if (done) pendingVideoIds.value = pendingVideoIds.value.filter(item => item !== id)
-    return done
-  }), 80, 4000, () => {
-    // 轮询 320s 仍未全部完成：清掉本批所有 pending（#136）
-    pendingVideoIds.value = pendingVideoIds.value.filter(item => !ids.includes(item))
-  })
-  if (videoSelectMode.value) toggleVideoSelectMode()
+async function confirmBatchVideos() {
+  const targets = batchVideoTargets.value
+  const { prompts } = batchVideoConfirm.value
+  batchVideoConfirm.value = { open: false, shots: [], prompts: false }
+  if (prompts && targets.length) return batchVideoPrompts(targets.map(shot => shot.id))
+  if (!targets.length || batchVideoSubmitting.value) return
+  const configId = selectedVideoConfig.value?.id
+  const model = bareModelName(videoModel.value) || undefined
+  const vastConfigId = vastAutoConfigId.value
+  const sequential = selectedVideoConfig.value?.provider === 'vastai'
+  const isComfyProvider = isComfyPodVideo.value
+  const submit = async (vastOptions = {}) => {
+    batchVideoSubmitting.value = true
+    let started = 0
+    let { vastInstanceId, vastOfferId } = vastOptions
+    try {
+      if (sequential) {
+        await waitForBatchBackend(() => loadGenTasks({ strict: true }))
+        if (genTasks.value.some(task => task.type === 'video' && task.provider === 'vastai' &&
+          ['pending', 'queued', 'processing'].includes(task.status))) {
+          toast.info(t('episode.vid.batchWaitForActive'))
+          return
+        }
+      }
+      for (const [index, sb] of targets.entries()) {
+        if (episodeViewClosed) break
+        if (isPendingVideo(sb.id)) continue
+        const recovering = canRecoverVideo(sb.id)
+        const options = {
+          silent: true, batchConfirmed: true, vastConfirmed: true,
+          configId, model, isComfyProvider, vastInstanceId, vastOfferId,
+        }
+        const accepted = await genVid(sb, options)
+        if (accepted) started++
+        const outcome = sequential && accepted ? await pollVideoGeneration(accepted, sb.id, true) : undefined
+        if (sequential && outcome !== true && outcome !== 'retry') break
+        if (vastOfferId && !recovering) {
+          if (!accepted) break
+          vastOfferId = undefined
+          if (outcome === 'retry' || targets.slice(index + 1).some(shot => !isPendingVideo(shot.id) && !canRecoverVideo(shot.id))) {
+            vastInstanceId = await waitForBatchVastInstance(vastConfigId)
+          }
+        }
+        if (outcome === 'retry') {
+          if (episodeViewClosed) break
+          const retry = await genVid(sb, { ...options, vastInstanceId, vastOfferId, forceNew: true })
+          if (!retry || (await pollVideoGeneration(retry, sb.id, true)) !== true) break
+        }
+      }
+    } catch (error) {
+      toastError(error, { fallback: 'episode.vid.batchPodUnavailable' })
+    } finally {
+      await refresh()
+      batchVideoSubmitting.value = false
+      if (!sequential && started === targets.length) toast.success(t('episode.vid.batchStarted', { n: started }))
+      else if (started < targets.length) toast.info(t('episode.vid.batchPartial', { done: started, total: targets.length }))
+    }
+  }
+  if (vastConfigId && targets.some(sb => !canRecoverVideo(sb.id))) {
+    await withVastVideoPod(vastConfigId, submit, { batch: true })
+  } else {
+    await submit()
+  }
 }
 
 // 配置变化后校验持久化的模型是否仍存在（配置被删/模型被移除时回退默认，避免把失效模型传给后端）
@@ -3043,7 +3230,7 @@ const videoModelMultiCfg = computed(() => hasMultiConfigs(videoModelOptions.valu
 
 // Production step helpers
 // ========== 任务列表面板 ==========
-async function loadGenTasks() {
+async function loadGenTasks({ strict = false } = {}) {
   if (!epId.value) return
   try {
     const data = await taskAPI.listByEpisode(epId.value)
@@ -3068,10 +3255,9 @@ async function loadGenTasks() {
     const pending = new Set()
     const failed = {}
     for (const [sbId, t] of latestBySb) {
+      if (t.status === 'processing' || t.sfx_pending) pending.add(sbId)
       // 分镜已有视频(失败后重试成功)时不再报历史错误
-      if (hasVid(sbs.value.find(s => s.id === sbId))) continue
-      if (t.status === 'processing') pending.add(sbId)
-      else if (t.status === 'failed') failed[sbId] = t.error_msg || 'Task failed'
+      else if (t.status === 'failed' && !hasVid(sbs.value.find(s => s.id === sbId))) failed[sbId] = t.error_msg || 'Task failed'
     }
     // 刚点击提交、任务记录尚未加载出来的本地状态保留,避免状态闪退
     for (const id of pendingVideoIds.value) if (!latestBySb.has(id)) pending.add(id)
@@ -3080,19 +3266,48 @@ async function loadGenTasks() {
     }
     pendingVideoIds.value = [...pending]
     failedVideoMessages.value = failed
-  } catch { /* 静默失败,不打断其他刷新 */ }
+  } catch (error) {
+    if (strict) throw error
+  }
 }
 
 function stopGenTasksPolling() {
   if (genTasksTimer) { clearInterval(genTasksTimer); genTasksTimer = null }
 }
 
+const resettingVideoTasks = ref(false)
+const videoHistoryToReset = computed(() =>
+  genTasks.value.filter(task => task.type === 'video' && !task.sfx_pending
+    && ['completed', 'failed', 'cancelled'].includes(task.status))
+)
+
+async function resetVideoTaskHistory() {
+  const tasks = videoHistoryToReset.value
+  if (resettingVideoTasks.value || !tasks.length) return
+  if (!window.confirm(t('episode.tasks.confirmReset', { n: tasks.length }))) return
+
+  resettingVideoTasks.value = true
+  try {
+    const results = await Promise.allSettled(tasks.map(task => taskAPI.clearVideoHistory(task.id)))
+    const removed = tasks.filter((_, index) => results[index].status === 'fulfilled')
+    const removedIds = new Set(removed.map(task => task.id))
+    genTasks.value = genTasks.value.filter(task => !removedIds.has(task.id))
+    for (const task of removed) delete failedVideoMessages.value[task.storyboard_id]
+    await loadGenTasks()
+
+    if (removed.length) toast.success(t('episode.tasks.resetDone', { n: removed.length }))
+    if (removed.length < tasks.length) toast.error(t('episode.tasks.resetIncomplete'))
+  } finally {
+    resettingVideoTasks.value = false
+  }
+}
+
 const genTaskActiveCount = computed(() =>
-  genTasks.value.filter(t => t.status === 'processing').length +
+  genTasks.value.filter(t => t.status === 'processing' || t.sfx_pending).length +
   genMerges.value.filter(m => m.status === 'processing' || m.status === 'pending').length
 )
 const genTaskDoneCount = computed(() =>
-  genTasks.value.filter(t => t.status === 'completed').length +
+  genTasks.value.filter(t => t.status === 'completed' && !t.sfx_pending).length +
   genMerges.value.filter(m => m.status === 'completed').length
 )
 const genTaskFailedCount = computed(() =>
@@ -3161,12 +3376,14 @@ function genTaskKindLabel(kind) {
 
 function genTaskStatusLabel(status) {
   if (status === 'completed') return t('episode.status.done')
+  if (status === 'cancelled') return t('episode.vid.renderCancelled')
   if (status === 'failed') return t('episode.status.failed')
   return t('episode.status.generating')
 }
 
 // 映射到现有 video-task-status 的样式类:is-done / is-pending / is-failed
 function genTaskStateClass(status) {
+  if (status === 'cancelled') return 'ready'
   if (status === 'completed') return 'done'
   if (status === 'failed') return 'failed'
   return 'pending'
@@ -3178,11 +3395,81 @@ function genTaskPreviewSrc(url) {
   return /^https?:\/\//.test(url) ? url : '/' + url
 }
 
+function elapsedTaskTime(createdAt, completedAt) {
+  const ms = Date.parse(completedAt) - Date.parse(createdAt)
+  return Number.isFinite(ms) && ms >= 0 ? ms : null
+}
+
+function formatTaskTime(ms) {
+  const seconds = Math.round(ms / 1000)
+  const units = [
+    [Math.floor(seconds / 3600), 'hour'],
+    [Math.floor(seconds / 60) % 60, 'minute'],
+    [seconds % 60, 'second'],
+  ]
+  return units.filter(([value, unit]) => value || (seconds === 0 && unit === 'second'))
+    .map(([value, unit]) => new Intl.NumberFormat(locale.value, { style: 'unit', unit, unitDisplay: 'short' }).format(value))
+    .join(' ')
+}
+
 function genTaskDuration(row) {
-  if (!row.createdAt || !row.completedAt) return ''
-  const ms = new Date(row.completedAt).getTime() - new Date(row.createdAt).getTime()
-  if (!Number.isFinite(ms) || ms < 0) return ''
-  return ms >= 60000 ? `${Math.floor(ms / 60000)}m${Math.round((ms % 60000) / 1000)}s` : `${Math.round(ms / 1000)}s`
+  const ms = elapsedTaskTime(row.createdAt, row.completedAt)
+  return ms === null ? '' : formatTaskTime(ms)
+}
+
+const shotRenderHistory = computed(() => {
+  const latest = new Map()
+  const samples = new Map()
+  for (const task of genTasks.value) {
+    if (task.type !== 'video' || task.status !== 'completed' || !task.storyboard_id) continue
+    const elapsed = elapsedTaskTime(task.created_at, task.completed_at)
+    if (elapsed === null) continue
+
+    let params
+    try {
+      params = JSON.parse(task.params || '{}') || {}
+    } catch {
+      params = {}
+    }
+    if (params.workflowPreset === 'lipsync_postpass' || params.audioDrivenMode === 'lipsync_postpass') continue
+
+    const completed = Date.parse(task.completed_at)
+    const previous = latest.get(task.storyboard_id)
+    if (!previous || completed > previous.completed || (completed === previous.completed && task.id > previous.id)) {
+      latest.set(task.storyboard_id, { id: task.id, completed, elapsed })
+    }
+
+    const duration = Number(params.duration)
+    if (!Number.isFinite(duration) || duration <= 0 || !task.config_id || !task.model) continue
+    const key = JSON.stringify([task.config_id, task.model, duration, params.workflowPreset || ''])
+    if (!samples.has(key)) samples.set(key, [])
+    samples.get(key).push(elapsed)
+  }
+
+  const estimates = new Map()
+  for (const [key, durations] of samples) {
+    durations.sort((a, b) => a - b)
+    const middle = Math.floor(durations.length / 2)
+    const median = durations.length % 2 ? durations[middle] : (durations[middle - 1] + durations[middle]) / 2
+    estimates.set(key, { median, count: durations.length })
+  }
+  return { latest, estimates }
+})
+
+function shotRenderTiming(sb) {
+  const { latest, estimates } = shotRenderHistory.value
+  const last = latest.get(sb.id)
+  const config = selectedVideoConfig.value
+  const model = bareModelName(videoModel.value) || config?.model
+  const preset = usesDrivenAudio(sb) ? 'h3_audio_driven' : ''
+  const key = JSON.stringify([config?.id, model, Number(sb.duration || 10), preset])
+  const estimate = config && model ? estimates.get(key) : null
+  return {
+    last: last ? t('episode.vid.renderTimingLast', { duration: formatTaskTime(last.elapsed) }) : '',
+    estimate: estimate
+      ? t('episode.vid.renderTimingEstimate', { duration: formatTaskTime(estimate.median), count: estimate.count })
+      : '',
+  }
 }
 
 // 后端任务在刷新/重启后仍可能运行，工作台持续同步，不依赖抽屉是否打开。
@@ -3620,19 +3907,9 @@ async function syncExtractStatus() {
 const videoPromptBatch = ref({ running: false, total: 0, completed: 0 })
 // 单个视频提示词生成：按分镜 ID 跟踪，允许不同分镜并行生成（不走全局 rn 锁）
 const videoPromptGeneratingIds = ref([])
-// 视频制作页多选快捷操作：全选 / 仅选未生成视频（勾选集与批量视频共用 selectedVideoSbIds）
-function toggleSelectAllVideos() {
-  selectedVideoSbIds.value = selectedVideoSbIds.value.length === sbs.value.length ? [] : sbs.value.map(sb => sb.id)
-}
-function selectMissingVideos() {
-  selectedVideoSbIds.value = sbs.value.filter(sb => !hasVid(sb)).map(sb => sb.id)
-}
-
-async function batchVideoPrompts() {
+async function batchVideoPrompts(ids) {
   if (videoPromptBatch.value.running || !epId.value) return
   if (!sbs.value.length) { toast.warning(t('episode.sb.breakFirst')); return }
-  // 选择模式下有勾选 → 仅补齐所选；否则全量补齐缺失
-  const ids = (videoSelectMode.value && selectedVideoSbIds.value.length) ? [...selectedVideoSbIds.value] : undefined
   try {
     const res = await episodeAPI.generateVideoPrompts(epId.value, chatModelOverride(), chatConfigId(), ids)
     if (!res?.total) {
@@ -3692,7 +3969,7 @@ function doBreakdown() {
   let promptMsg = ''
   if (locale.value === 'id') {
     promptMsg = `Silakan baca naskah episode saat ini dan pecah menjadi segmen storyboard, serta buatkan video_prompt sekaligus untuk setiap segmen.
-Model video saat ini: ${effectiveVideoModelLabel.value}. Sesuaikan video_prompt dengan batas durasi dan karakteristik model tersebut.
+Model video saat ini: ${effectiveVideoModelLabel.value}. Sesuaikan video_prompt dengan karakteristik visual model tersebut.
 
 Karakter yang ada di episode: ${charList}
 Adegan yang ada di episode: ${sceneList}
@@ -3707,7 +3984,7 @@ Aturan format dan pengikatan (SANGAT PENTING):
 - Hanya shot lingkungan kosong murni yang boleh tanpa karakter.`
   } else if (locale.value === 'en') {
     promptMsg = `Please break down the script of this episode into storyboard segments, and generate video_prompt for each segment simultaneously.
-Video model: ${effectiveVideoModelLabel.value}. Adjust video_prompt to this model's duration limits and characteristics.
+Video model: ${effectiveVideoModelLabel.value}. Adjust video_prompt to this model's visual characteristics.
 
 Existing characters: ${charList}
 Existing scenes: ${sceneList}
@@ -3722,7 +3999,7 @@ Binding & formatting requirements (MANDATORY):
 - Only pure empty environmental shots may omit characters.`
   } else {
     promptMsg = `请基于当前集剧本拆分分镜，并为每个分镜段落同时生成 video_prompt（视频生成提示词）。
-本次视频模型：${effectiveVideoModelLabel.value}，请按该模型的特性与时长限制生成 video_prompt。
+本次视频模型：${effectiveVideoModelLabel.value}，请按该模型的画面特性生成 video_prompt。
 
 当前集已有角色：${charList}
 当前集已有场景：${sceneList}
@@ -3759,18 +4036,18 @@ async function genVideoPrompt(sb) {
     genMsg = `Silakan buatkan video_prompt untuk storyboard #${idx}(ID:${sb.id}). Model video: ${label}.
 Info storyboard: durasi ${sb.duration || 10}s; adegan: ${getSceneName(sb) || 'Belum diikat'}; karakter: ${charNames}; properti: ${propNames}.
 
-Panggil read_storyboard_context untuk membaca deskripsi visual (memuat sub-shot 【Shot N】 dan dialog/narasi), suasana, serta durasi. Hasilkan video_prompt dengan segmen waktu 3 detik berurutan, gunakan @NamaKarakter / @NamaAdegan / @NamaProperti, lalu simpan dengan update_storyboard. DILARANG menggunakan karakter Cina seperti 【镜头}.`
+Panggil read_storyboard_context untuk membaca deskripsi visual (memuat sub-shot 【Shot N】 dan dialog/narasi), suasana, serta durasi. Hasilkan video_prompt dengan rentang waktu berurutan yang mengikuti aksi dan panjang dialog, mulai dari 0 hingga durasi storyboard, gunakan @NamaKarakter / @NamaAdegan / @NamaProperti, lalu simpan dengan update_storyboard. DILARANG menggunakan karakter Cina seperti 【镜头}.`
   } else if (locale.value === 'en') {
     genMsg = `Please generate video_prompt for storyboard #${idx}(ID:${sb.id}). Video model: ${label}.
 Storyboard info: duration ${sb.duration || 10}s; scene: ${getSceneName(sb) || 'None'}; characters: ${charNames}; props: ${propNames}.
 
-Call read_storyboard_context to read the visual description (containing sub-shots 【Shot N】 and dialogue/narration), atmosphere, and duration. Produce video_prompt in 3-second segments, use @CharacterName / @SceneName / @PropName, then save with update_storyboard. DO NOT use Chinese characters like 【镜头}.`
+Call read_storyboard_context to read the visual description (containing sub-shots 【Shot N】 and dialogue/narration), atmosphere, and duration. Produce video_prompt with consecutive time ranges paced for the action and dialogue, from 0 to the storyboard duration, use @CharacterName / @SceneName / @PropName, then save with update_storyboard. DO NOT use Chinese characters like 【镜头}.`
   } else {
-    genMsg = `请为分镜 #${idx}(ID:${sb.id})生成视频提示词(video_prompt)。视频模型:${label},请根据该模型的特性和时长限制生成。
+    genMsg = `请为分镜 #${idx}(ID:${sb.id})生成视频提示词(video_prompt)。视频模型:${label},请根据该模型的画面特性生成。
 
 该分镜信息:时长 ${sb.duration || 10}s;场景:${getSceneName(sb) || '未绑定'};角色:${charNames};道具:${propNames}。
 
-请先调用 read_storyboard_context 获取该分镜的画面描述(含【Shot N】或【镜头N】子镜头与台词/旁白)、氛围及时长,据此生成 video_prompt(按 3 秒分段换行、用 @角色名/@场景名/@道具名 引用参考素材；段落内允许多镜头切镜,但不跨场景,切镜点对齐 description 的子镜头结构),然后调用 update_storyboard 保存到分镜 ID:${sb.id}。只更新 video_prompt 字段,不要改动其他字段,不要重新拆分整集。`
+请先调用 read_storyboard_context 获取该分镜的画面描述(含【Shot N】或【镜头N】子镜头与台词/旁白)、氛围及时长,据此生成 video_prompt(按动作和台词长短划分连续时间段并逐行书写，从0秒到分镜总时长、用 @角色名/@场景名/@道具名 引用参考素材；段落内允许多镜头切镜,但不跨场景,切镜点对齐 description 的子镜头结构),然后调用 update_storyboard 保存到分镜 ID:${sb.id}。只更新 video_prompt 字段,不要改动其他字段,不要重新拆分整集。`
   }
 
   try {
@@ -3944,6 +4221,7 @@ function batchPropImages() {
   })
 }
 function getVideoUrl(s) { return s?.video_url || s?.videoUrl || s?.composed_video_url || s?.composedVideoUrl || null }
+function getPlaybackVideoUrl(s) { return s?.composed_video_url || s?.composedVideoUrl || getVideoUrl(s) }
 function hasVid(s) { return !!getVideoUrl(s) }
 
 // ===== 分镜视频历史（一个分镜可能生成多个视频,sys_task 留存全部记录）=====
@@ -3960,7 +4238,7 @@ const playerVideoUrl = computed(() => {
   if (previewVideoUrl.value) return videoSourceUrl(previewVideoUrl.value)
   const task = latestVideoTask(selectedSb.value?.id)
   const pendingResult = task && task.status !== 'completed' ? taskVideoPath(task) : ''
-  return videoSourceUrl(pendingResult || getVideoUrl(selectedSb.value))
+  return videoSourceUrl(pendingResult || getPlaybackVideoUrl(selectedSb.value))
 })
 const playerIsRemote = computed(() => /^https?:\/\//i.test(playerVideoUrl.value))
 watch(playerVideoUrl, () => { playerLoadFailed.value = false })
@@ -4015,18 +4293,50 @@ function formatHistoryTime(iso) {
   return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
 }
 
+function matchShotAssetMentions(prompt, names, replace) {
+  const candidates = [...new Set(names.filter(Boolean))].sort((a, b) => b.length - a.length)
+  if (!candidates.length) return prompt
+  const escaped = candidates.map(name => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+  const mentions = new RegExp(`(?<![\\p{L}\\p{N}_])@(${escaped.join('|')})(?![\\p{L}\\p{N}_])`, 'gu')
+  return prompt.replace(mentions, (_, name) => replace(name))
+}
+
+function getEpisodeReferenceNames() {
+  return [...visualChars.value.map(c => c.name), ...propItems.value.map(p => p.name), ...scenes.value.map(s => s.location)]
+}
+
+function getShotReferenceSelection(sb) {
+  const mentioned = new Set()
+  matchShotAssetMentions(sb?.video_prompt || sb?.videoPrompt || '', getEpisodeReferenceNames(), name => {
+    mentioned.add(name)
+    return '@'
+  })
+  const scene = getStoryboardScene(sb)
+  const candidates = scenes.value.filter(s => mentioned.has(s.location) || (sb?.location && s.location === sb.location))
+  const shotTime = sb?.time?.trim().toLowerCase()
+  const timeMatches = candidates.filter(s => shotTime && s.time?.trim().toLowerCase() === shotTime)
+  const inferredScene = candidates.length === 1 ? candidates[0] : timeMatches.length === 1 ? timeMatches[0] : null
+  const characterIds = getStoryboardCharacterIds(sb)
+  const propIds = getStoryboardPropIds(sb)
+  return {
+    scene: scene || inferredScene,
+    characters: visualChars.value.filter(c => characterIds.includes(c.id) || mentioned.has(c.name)),
+    props: propItems.value.filter(p => propIds.includes(p.id) || mentioned.has(p.name)),
+  }
+}
+
 function getShotReferenceImages(sb) {
   const refs = []
   const pushRef = (value) => {
     if (!value || refs.includes(value) || refs.length >= refImageLimit.value) return
     refs.push(value)
   }
-  const scene = getStoryboardScene(sb)
+  const { scene, characters, props } = getShotReferenceSelection(sb)
   pushRef(scene?.image_url || scene?.imageUrl)
-  for (const char of getStoryboardCharacters(sb)) {
+  for (const char of characters) {
     pushRef(char?.image_url || char?.imageUrl)
   }
-  for (const prop of getStoryboardProps(sb)) {
+  for (const prop of props) {
     pushRef(prop?.image_url || prop?.imageUrl)
   }
   return refs
@@ -4036,6 +4346,7 @@ function getShotReferenceImages(sb) {
 // kind 为英文 code（逻辑值）；typeLabel 为显示名（渲染时求值）
 function shotBindableAssets(sb) {
   const out = []
+  const selection = getShotReferenceSelection(sb)
   for (const char of visualChars.value) {
     const imageUrl = char.image_url || char.imageUrl || ''
     out.push({
@@ -4047,7 +4358,8 @@ function shotBindableAssets(sb) {
       meta: char.role || t('episode.asset.charPortrait'),
       imageUrl,
       ready: !!imageUrl,
-      bound: getStoryboardCharacterIds(sb).includes(char.id),
+      bound: selection.characters.includes(char),
+      automatic: selection.characters.includes(char) && !getStoryboardCharacterIds(sb).includes(char.id),
     })
   }
   for (const scene of scenes.value) {
@@ -4061,7 +4373,8 @@ function shotBindableAssets(sb) {
       meta: scene.time || t('episode.asset.sceneImage'),
       imageUrl,
       ready: !!imageUrl,
-      bound: (sb?.scene_id || sb?.sceneId) === scene.id,
+      bound: selection.scene?.id === scene.id,
+      automatic: selection.scene?.id === scene.id && !getStoryboardScene(sb),
     })
   }
   for (const prop of propItems.value) {
@@ -4075,7 +4388,8 @@ function shotBindableAssets(sb) {
       meta: prop.type || t('episode.asset.propSingleImage'),
       imageUrl,
       ready: !!imageUrl,
-      bound: getStoryboardPropIds(sb).includes(prop.id),
+      bound: selection.props.includes(prop),
+      automatic: selection.props.includes(prop) && !getStoryboardPropIds(sb).includes(prop.id),
     })
   }
   // 固定顺序（角色→场景→道具，按资产原顺序）：点击绑定/解绑不重排，避免跳动
@@ -4100,6 +4414,7 @@ const REF_KINDS = computed(() => ([
 
 // 右侧面板切换绑定：场景单选（切换/解绑），角色/道具多选（kind code 判断，不依赖显示文案）
 function toggleShotBind(sb, asset) {
+  if (asset.automatic) return
   if (asset.kind === 'scene') {
     const current = sb?.scene_id || sb?.sceneId
     updateField(sb, 'scene_id', current === asset.id ? null : asset.id)
@@ -4117,16 +4432,16 @@ function toggleShotBind(sb, asset) {
 const mentionOptions = computed(() => {
   const sb = selectedSb.value
   if (!sb) return []
-  const scene = getStoryboardScene(sb)
+  const { scene, characters, props } = getShotReferenceSelection(sb)
   return [
-    ...getStoryboardCharacters(sb).map(c => ({
+    ...characters.map(c => ({
       label: c.name,
       value: c.name,
       kind: 'character',
       group: t('common.role'),
       image: thumbOf(assetImageSrc(c)),
     })),
-    ...getStoryboardCharacters(sb).filter(c => c.voice_audio_url || c.voiceAudioUrl).map(c => ({
+    ...characters.filter(c => c.voice_audio_url || c.voiceAudioUrl).map(c => ({
       label: c.name,
       value: c.name,
       aliases: [`${c.name}音色`],
@@ -4141,7 +4456,7 @@ const mentionOptions = computed(() => {
       group: t('common.scene'),
       image: thumbOf(assetImageSrc(scene)),
     }] : []),
-    ...getStoryboardProps(sb).map(p => ({
+    ...props.map(p => ({
       label: p.name,
       value: p.name,
       kind: 'prop',
@@ -4152,55 +4467,47 @@ const mentionOptions = computed(() => {
 })
 
 // 按参考图顺序（场景图在前、角色图居中、道具图在后）为 @名字 建立索引映射，供视频提示词引用替换
-function getShotReferenceIndexMap(sb) {
-  const ordered = []
-  const seen = new Set()
+function getShotReferenceIndexMap(sb, referenceImages) {
+  const nameToIndex = new Map()
   const push = (name, url) => {
-    if (!url || seen.has(url) || ordered.length >= refImageLimit.value) return
-    seen.add(url)
-    ordered.push({ name, imageUrl: url })
+    const index = referenceImages.indexOf(url)
+    if (name && index >= 0 && !nameToIndex.has(name)) nameToIndex.set(name, index + 1)
   }
-  const scene = getStoryboardScene(sb)
+  const { scene, characters, props } = getShotReferenceSelection(sb)
   push(scene?.location || '', scene?.image_url || scene?.imageUrl)
-  for (const char of getStoryboardCharacters(sb)) {
+  for (const char of characters) {
     push(char.name || '', char?.image_url || char?.imageUrl)
   }
-  for (const prop of getStoryboardProps(sb)) {
+  for (const prop of props) {
     push(prop.name || '', prop?.image_url || prop?.imageUrl)
   }
-  const nameToIndex = {}
-  ordered.forEach((a, i) => { if (a.name && !(a.name in nameToIndex)) nameToIndex[a.name] = i + 1 })
   return nameToIndex
 }
 
 // 将视频提示词里的 @名字 替换为 @图片N名字（N 为参考图序号，1 起），生成时使用
-function resolveVideoPromptRefs(sb) {
+function resolveVideoPromptRefs(sb, referenceImages = getShotReferenceImages(sb)) {
   const prompt = sb.video_prompt || sb.videoPrompt || ''
-  const map = getShotReferenceIndexMap(sb)
-  const names = Object.keys(map).sort((a, b) => b.length - a.length)
-  if (!names.length) return prompt
-  return prompt.replace(/@([^\s@#]+)/g, (m, raw) => {
-    for (const name of names) {
-      if (raw.startsWith(name)) {
-        return `@图片${map[name]}${name}${raw.slice(name.length)}`
-      }
+  const map = getShotReferenceIndexMap(sb, referenceImages)
+  const resolvedPrompt = matchShotAssetMentions(prompt, getEpisodeReferenceNames(), name =>
+    map.has(name) ? `@图片${map.get(name)} ${name}` : `@${name}`)
+  const { scene, characters } = getShotReferenceSelection(sb)
+  const sceneIndex = referenceImages.indexOf(scene?.image_url || scene?.imageUrl)
+  const sceneGuide = sceneIndex >= 0
+    ? `Scene location: ${[scene.location, scene.time].filter(Boolean).join(' — ')}. Keep the shot in the setting shown in @图片${sceneIndex + 1} throughout. Preserve its architecture, layout and indoor or outdoor setting. Apply production styling within that environment.`
+    : ''
+  const identities = []
+  for (const character of characters) {
+    const name = character.name?.trim()
+    const index = referenceImages.indexOf(character.image_url || character.imageUrl)
+    if (name && index >= 0) {
+      identities.push(`${name}: match the facial identity in @图片${index + 1} throughout the shot.`)
     }
-    return m
-  })
-}
-
-// 分镜时长（视频生成参数区直接编辑并保存到分镜）：
-// 统一限制 2-30s，列表/批量/单次生成统一读取该值；超出厂商支持范围由后端适配器收敛
-function onVideoDurationChange(e) {
-  const sb = selectedSb.value
-  if (!sb) return
-  const min = 2
-  const max = 30
-  let v = Math.round(Number(e.target.value))
-  if (!Number.isFinite(v)) v = Number(sb.duration || 10)
-  v = Math.min(max, Math.max(min, v))
-  e.target.value = v
-  updateField(sb, 'duration', v)
+  }
+  const identityGuide = identities.length ? `Character identity references:\n${identities.join('\n')}` : ''
+  const sheetGuide = identities.length && isComfyPodVideo.value
+    ? 'If a character reference contains a sheet of the same character, use its neutral close-up for facial identity, its standing view for costume and proportions, and the expression that matches the shot. Render one person per character.'
+    : ''
+  return [sceneGuide, identityGuide, sheetGuide, resolvedPrompt].filter(Boolean).join('\n\n')
 }
 
 function pickFile(accept, cb) {
@@ -4220,12 +4527,14 @@ const assetUploadLabelMap = computed(() => ({
 }))
 const uploadingAssetKeys = ref([])
 function isUploadingAsset(kind, id) { return uploadingAssetKeys.value.includes(`${kind}:${id}`) }
-function uploadAssetImage(kind, id) {
+function uploadAssetImage(kind, item) {
+  const { id } = item
+  const assetName = kind === 'scene' ? item.location : item.name
   pickFile('image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp', async (file) => {
     const key = `${kind}:${id}`
     if (!uploadingAssetKeys.value.includes(key)) uploadingAssetKeys.value.push(key)
     try {
-      const res = await uploadAPI.image(file)
+      const res = await uploadAPI.image(file, assetName)
       // 与生图回写保持一致：存相对路径（static/...），前端展示时补前导斜杠
       const payload = { image_url: res.path, local_path: res.path }
       if (kind === 'character') await characterAPI.update(id, payload)
@@ -4246,9 +4555,13 @@ const vastConfirmOpen = ref(false)
 const vastConfirmLoading = ref(false)
 const vastConfirmOffer = ref(null)
 const vastConfirmCredit = ref(null)
-const vastConfirmAlreadyRunning = ref(false)
-const vastConfirmInstance = ref(null)
 let pendingVastAction = null
+const vastAutoConfigId = computed(() => {
+  const cfg = selectedVideoConfig.value
+  if (cfg?.provider !== 'vastai') return null
+  if (!cfg.base_url) return cfg.id
+  try { return new URL(cfg.base_url).hostname === 'console.vast.ai' ? cfg.id : null } catch { return null }
+})
 
 async function onVastConfirm() {
   vastConfirmOpen.value = false
@@ -4263,75 +4576,129 @@ function onVastCancel() {
   pendingVastAction = null
 }
 
-async function genVid(sb, opts = {}) {
-  if (!opts.forceNew && canRecoverVideo(sb.id)) return recoverVideo(sb)
-  const latest = latestVideoTask(sb.id)
-  const forceNew = opts.forceNew || latest?.status === 'failed'
-  if (forceNew && !window.confirm(t('episode.recovery.confirmNew'))) return
-
-  // Proteksi Saldo & Konfirmasi Rincian Mesin GPU Vast.ai
-  if (selectedVideoConfig.value?.provider === 'vastai' && !opts.vastConfirmed) {
-    const cfg = selectedVideoConfig.value
-    if (cfg?.base_url?.includes('console.vast.ai') || !cfg?.base_url) {
-      try {
-        vastConfirmLoading.value = true
-        const preflight = await settingsAPI.vastPreflight(cfg.api_key)
-        if (preflight?.alreadyRunning) {
-          // Pod sudah aktif, gunakan tanpa sewa ulang
-          toast.info(t('components.vastConfirm.reusingActive', { id: preflight.instance?.id, gpu: preflight.instance?.gpu_name }))
-        } else if (preflight?.offer) {
-          // Tampilkan rincian mesin & estimasi biaya ke pengguna
-          vastConfirmOffer.value = preflight.offer
-          vastConfirmCredit.value = preflight.credit
-          vastConfirmAlreadyRunning.value = false
-          vastConfirmInstance.value = null
-          vastConfirmOpen.value = true
-          pendingVastAction = () => genVid(sb, { ...opts, vastConfirmed: true })
-          return
-        }
-      } catch (err) {
-        toastError(err, { fallback: 'Gagal memeriksa status Vast.ai' })
-        return
-      } finally {
-        vastConfirmLoading.value = false
-      }
+async function withVastVideoPod(configId, action, { batch = false } = {}) {
+  if (vastConfirmLoading.value || vastConfirmOpen.value) return
+  let preflight
+  try {
+    vastConfirmLoading.value = true
+    const readPreflight = () => settingsAPI.vastPreflight(configId)
+    preflight = await (batch ? waitForBatchBackend(readPreflight) : readPreflight())
+  } catch (error) {
+    toastError(error, { fallback: 'episode.vid.batchPodUnavailable' })
+    return
+  } finally {
+    vastConfirmLoading.value = false
+  }
+  if (preflight.pod.phase === 'stopping' || preflight.pod.phase === 'stopped') {
+    toast.info(t(preflight.pod.phase === 'stopped' ? 'components.vastPod.stoppedNotice' : 'components.vastPod.status.stopping'))
+    return
+  }
+  if (preflight.pod.instanceId) {
+    if (preflight.pod.phase === 'ready') {
+      toast.info(t('components.vastConfirm.reusingActive', { id: preflight.pod.instanceId, gpu: preflight.pod.gpuName }))
     }
+    return action({ vastInstanceId: preflight.pod.instanceId })
+  }
+  if (preflight.offer) {
+    vastConfirmOffer.value = preflight.offer
+    vastConfirmCredit.value = preflight.credit
+    pendingVastAction = () => action({ vastOfferId: preflight.offer.id })
+    vastConfirmOpen.value = true
+    return
+  }
+  toast.info(t(preflight.pod.phase === 'renting' ? 'components.vastPod.status.renting' : 'components.vastPod.noOffer'))
+}
+
+async function waitForBatchVastInstance(configId) {
+  const deadline = Date.now() + 60_000
+  while (Date.now() < deadline) {
+    const pod = await waitForBatchBackend(() => settingsAPI.vastPodStatus(configId))
+    if (['failed', 'destroying', 'stopping', 'stopped'].includes(pod.phase)) break
+    if (pod.instanceId) return pod.instanceId
+    await sleep(2000)
+  }
+  throw new Error(t('episode.vid.batchPodUnavailable'))
+}
+
+function isBatchConnectionError(error) {
+  return error instanceof TypeError || [500, 502, 503, 504].includes(error?.status)
+}
+
+async function waitForBatchBackend(read) {
+  const deadline = Date.now() + 180_000
+  while (!episodeViewClosed) {
+    try {
+      return await read()
+    } catch (error) {
+      if (!isBatchConnectionError(error) || Date.now() >= deadline) throw error
+      await sleep(4000)
+    }
+  }
+  throw new Error(t('episode.vid.batchStatusUnavailable'))
+}
+
+async function genVid(sb, opts = {}) {
+  if (isPendingVideo(sb.id)) return
+  if (!opts.batchConfirmed && batchVideoSubmitting.value) return
+  if (!opts.forceNew && canRecoverVideo(sb.id)) return recoverVideo(sb, opts)
+  const latest = latestVideoTask(sb.id)
+  if (opts.batchConfirmed && latest?.error_code === 'submission_unknown') {
+    toast.error(t('episode.recovery.unknownSubmission'))
+    return
+  }
+  const forceNew = opts.forceNew || latest?.status === 'failed'
+  if (forceNew && !opts.batchConfirmed && !opts.vastConfirmed && !window.confirm(t('episode.recovery.confirmNew'))) return
+  const vastConfigId = vastAutoConfigId.value
+  if (vastConfigId && !opts.vastConfirmed) {
+    return withVastVideoPod(vastConfigId, vastOptions =>
+      genVid(sb, { ...opts, ...vastOptions, vastConfirmed: true, configId: vastConfigId }))
   }
 
   const referenceImages = getShotReferenceImages(sb)
   const audioUrls = []
   const sbAudio = sb.audio_url || sb.audioUrl
-  const isComfyProvider = ['runpod', 'vastai'].includes(selectedVideoConfig.value?.provider || '')
+  const isComfyProvider = opts.isComfyProvider ?? isComfyPodVideo.value
+  const drivenAudio = usesDrivenAudio(sb, isComfyProvider) ? sbAudio : undefined
   if (sbAudio && audioMode.value !== 'native' && !isComfyProvider) {
     audioUrls.push(sbAudio)
   }
-  // 参考素材完全来自分镜绑定的角色/场景/道具图片
   const params = {
     storyboard_id: sb.id,
     drama_id: dramaId,
-    prompt: resolveVideoPromptRefs(sb),
+    prompt: resolveVideoPromptRefs(sb, referenceImages),
     duration: Number(sb.duration || 10),
     aspect_ratio: dramaAspectRatio.value,
     generate_audio: true,
-    model: bareModelName(videoModel.value) || undefined,
-    config_id: ownerConfigId(videoModelOptions.value, videoModel.value),
+    model: opts.batchConfirmed ? opts.model : (bareModelName(videoModel.value) || undefined),
+    config_id: opts.configId || vastConfigId || ownerConfigId(videoModelOptions.value, videoModel.value),
+    vast_instance_id: opts.vastInstanceId,
+    vast_offer_id: opts.vastOfferId,
     first_frame_url: sb.first_frame_image || sb.firstFrameImage || undefined,
     reference_image_urls: referenceImages,
     reference_audio_urls: audioUrls.length ? audioUrls : undefined,
-    driven_audio_url: isComfyProvider && sbAudio && audioMode.value !== 'native' ? sbAudio : undefined,
-    workflow_preset: isComfyProvider && sbAudio && audioMode.value !== 'native' ? 'h3_audio_driven' : undefined,
+    driven_audio_url: drivenAudio,
+    workflow_preset: drivenAudio ? 'h3_audio_driven' : undefined,
   }
-  if (!params.prompt && !referenceImages.length) {
+  if (!params.prompt.trim() && !referenceImages.length && !params.first_frame_url && !sb.continuity_first_frame_image) {
     toast.error(t('episode.vid.needRefOrPrompt'))
     return
   }
   try {
     delete failedVideoMessages.value[sb.id]
     if (!isPendingVideo(sb.id)) pendingVideoIds.value.push(sb.id)
-    const generation = await taskAPI.generate({ type: 'video', ...params, force_new: !!forceNew })
+    const body = { type: 'video', ...params, force_new: !!forceNew }
+    if (opts.batchConfirmed) {
+      body.request_id = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte =>
+        byte.toString(16).padStart(2, '0')).join('')
+    }
+    const submit = () => taskAPI.generate(body)
+    const generation = await (opts.batchConfirmed ? waitForBatchBackend(submit) : submit())
     if (!opts.silent) toast.success(t('episode.vid.generating'))
-    await refresh()
-    pollVideoGeneration(generation?.id, sb.id)
+    if (!opts.batchConfirmed) {
+      await refresh()
+      pollVideoGeneration(generation?.id, sb.id)
+    }
+    return generation?.id
   } catch (e) {
     pendingVideoIds.value = pendingVideoIds.value.filter(item => item !== sb.id)
     failedVideoMessages.value = {
@@ -4341,7 +4708,7 @@ async function genVid(sb, opts = {}) {
     toastError(e, { fallback: 'episode.vid.genFailed' })
   }
 }
-async function pollVideoGeneration(generationId, storyboardId) {
+async function pollVideoGeneration(generationId, storyboardId, sequential = false) {
   if (!generationId) {
     watchAsyncResult(() => {
       const target = sbs.value.find(s => s.id === storyboardId)
@@ -4354,17 +4721,20 @@ async function pollVideoGeneration(generationId, storyboardId) {
     })
     return
   }
-  for (let i = 0; i < 120; i++) {
+  for (let i = 0; !episodeViewClosed && (sequential || i < 120); i++) {
     await sleep(4000)
+    if (episodeViewClosed) return false
     try {
-      const res = await taskAPI.get(generationId)
-      await refresh()
-      if (res?.status === 'completed') {
+      const readTask = () => taskAPI.get(generationId)
+      const res = await (sequential ? waitForBatchBackend(readTask) : readTask())
+      if (!sequential || ['completed', 'cancelled', 'failed'].includes(res?.status)) await refresh()
+      if (res?.status === 'completed' && (sequential || !res.sfxPending)) {
         pendingVideoIds.value = pendingVideoIds.value.filter(item => item !== storyboardId)
         delete failedVideoMessages.value[storyboardId]
         toast.success(t('episode.vid.genDone'))
-        return
+        return true
       }
+      if (res?.status === 'cancelled') return false
       if (res?.status === 'failed') {
         pendingVideoIds.value = pendingVideoIds.value.filter(item => item !== storyboardId)
         const errMsg = res?.error_msg || res?.errorMsg || t('episode.vid.genFailed')
@@ -4372,10 +4742,19 @@ async function pollVideoGeneration(generationId, storyboardId) {
           ...failedVideoMessages.value,
           [storyboardId]: errMsg,
         }
-        toastError(errMsg, { fallback: 'episode.vid.genFailed' })
-        return
+        if ((res.error_code || res.errorCode) === 'comfy_tracking_unknown') {
+          toast.error(t('episode.recovery.renderStatusUnknown'))
+        } else {
+          toastError(errMsg, { fallback: 'episode.vid.genFailed' })
+        }
+        return sequential && (res.error_code || res.errorCode) === 'generation_failed' ? 'retry' : false
       }
-    } catch {}
+    } catch {
+      if (sequential) {
+        toast.error(t('episode.vid.batchStatusUnavailable'))
+        return false
+      }
+    }
   }
   // 页面等待结束不代表上游失败；后续由任务列表轮询继续跟踪。
   await loadGenTasks()
@@ -4600,7 +4979,85 @@ const activeBgmList = computed(() => {
 })
 
 const totalDialogReady = computed(() => dialogueShots.value.filter(s => s.audio_url || s.audioUrl).length)
-const totalSfxReady = computed(() => dynamicSfxList.value.filter(s => s.sfxUrl).length)
+function shotSfxStatus(shot) {
+  if (shot.id === activeSfxShotId.value || shot.sfx_pending) return { label: 'SFX sedang diproses' }
+  if (sfxBatchQueue.value.includes(shot.id)) return { label: 'SFX dalam antrean' }
+  if (sfxErrors.value[shot.id]) return { label: 'SFX perlu dicoba lagi' }
+  if (!(shot.sfx_audio_url || shot.sfxAudioUrl)) return { label: 'SFX belum dibuat' }
+  if (!(shot.video_url || shot.videoUrl)) return { label: 'SFX siap · menunggu video', ready: true }
+  if (!(shot.composed_video_url || shot.composedVideoUrl)) return { label: 'SFX siap · belum digabung ke video' }
+  return { label: 'SFX siap · video gabungan tersedia', ready: true }
+}
+const totalSfxReady = computed(() => sbs.value.filter(shot => shotSfxStatus(shot).ready).length)
+const shotsNeedingSfx = computed(() => sbs.value.filter(shot =>
+  !shot.sfx_pending && !shotSfxStatus(shot).ready))
+
+function requestEpisodeSfx() {
+  if (!sbs.value.length) {
+    toast.info('Buat storyboard untuk mulai membuat SFX.')
+  } else if (totalSfxReady.value === sbs.value.length) {
+    toast.info('SFX siap untuk semua shot.')
+  } else if (!shotsNeedingSfx.value.length) {
+    toast.info('SFX masih diproses.')
+  } else {
+    showSfxConfirm.value = true
+  }
+}
+
+watch(() => !generatingSfx.value && audioMode.value !== 'native' && sbs.value.some(shot => shot.sfx_pending),
+  (pending, _, onCleanup) => {
+    if (!pending) return
+    let checking = false
+    const timer = setInterval(async () => {
+      if (checking) return
+      checking = true
+      try { await refresh() } finally { checking = false }
+    }, 4000)
+    onCleanup(() => clearInterval(timer))
+  })
+
+async function generateEpisodeSfx() {
+  showSfxConfirm.value = false
+  const shots = shotsNeedingSfx.value
+  if (audioMode.value === 'native' || generatingSfx.value || !shots.length) return
+  generatingSfx.value = true
+  sfxBatch.value = { total: shots.length, done: 0, failed: 0, skipped: 0 }
+  sfxBatchQueue.value = shots.map(shot => shot.id)
+  try {
+    for (const shot of shots) {
+      if (episodeViewClosed || audioMode.value === 'native') break
+      activeSfxShotId.value = shot.id
+      sfxBatchQueue.value.shift()
+      delete sfxErrors.value[shot.id]
+      try {
+        const result = await storyboardAPI.generateSfx(shot.id)
+        if (!result.generated && !(shot.sfx_audio_url || shot.sfxAudioUrl)) {
+          throw new Error('SFX tidak tersimpan. Periksa kondisi shot lalu coba lagi.')
+        }
+      } catch (error) {
+        sfxBatch.value.failed++
+        sfxErrors.value[shot.id] = error.message
+        if (error instanceof TypeError || error instanceof SyntaxError || [502, 503, 504].includes(error.status)) {
+          toast.error('Respons backend tidak tersedia. Periksa status SFX sebelum mencoba lagi.')
+          break
+        }
+      } finally {
+        sfxBatch.value.done++
+      }
+      if (!episodeViewClosed) await refresh()
+      activeSfxShotId.value = null
+    }
+  } finally {
+    sfxBatch.value.skipped = sfxBatchQueue.value.length
+    sfxBatchQueue.value = []
+    try {
+      if (!episodeViewClosed && activeSfxShotId.value !== null) await refresh()
+    } finally {
+      activeSfxShotId.value = null
+      generatingSfx.value = false
+    }
+  }
+}
 const totalBgmReady = computed(() => activeBgmList.value.filter(b => b.audioUrl).length)
 
 async function copyText(text, label = 'Teks') {
@@ -6134,38 +6591,6 @@ function dataURLtoFile(dataurl, filename) {
 .text-purple {
   color: #c084fc;
 }
-.continuity-anchor-strip {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  background: rgba(245, 158, 11, 0.08);
-  border: 1px dashed rgba(245, 158, 11, 0.4);
-  border-radius: 8px;
-  padding: 10px 14px;
-  margin: 12px 0 6px 0;
-  cursor: pointer;
-  transition: all 0.2s ease;
-}
-.continuity-anchor-strip:hover {
-  background: rgba(245, 158, 11, 0.15);
-  border-color: #f59e0b;
-}
-.cas-icon {
-  font-size: 18px;
-}
-.cas-info {
-  display: flex;
-  flex-direction: column;
-}
-.cas-title {
-  font-size: 12.5px;
-  font-weight: 700;
-  color: #fbbf24;
-}
-.cas-desc {
-  font-size: 11px;
-  color: #9ca3af;
-}
 .voice-reference-hint {
   margin: 8px 0 0;
   font-size: 11px;
@@ -6761,7 +7186,6 @@ function dataURLtoFile(dataurl, filename) {
 .storyboard-ref-list.is-embedded { overflow: visible; padding: 0; }
 .video-main-grid .storyboard-ref-list.is-embedded { max-height: 300px; overflow-y: auto; }
 /* 视频列表选择模式快捷操作：复用分段芯片样式，去掉顶部虚线分隔 */
-.video-quick-actions { margin: 0 12px 10px; padding-top: 0; border-top: none; }
 .storyboard-ref-group {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -7190,7 +7614,7 @@ function dataURLtoFile(dataurl, filename) {
   line-height: 1.25;
   color: var(--text-0);
 }
-.character-gen-btn { flex-shrink: 0; align-self: center; }
+.character-asset-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .studio-model-picks {
   display: flex;
   align-items: center;
@@ -7387,7 +7811,7 @@ function dataURLtoFile(dataurl, filename) {
   min-width: 0;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) var(--vright, 340px);
+  grid-template-columns: minmax(0, 1fr) var(--vright, 380px);
   border-left: 1px solid var(--border);
   background: var(--surface-muted);
 }
@@ -7402,7 +7826,7 @@ function dataURLtoFile(dataurl, filename) {
   touch-action: none;
 }
 .video-col-divider.is-left { left: calc(var(--vleft, 236px) - 4px); }
-.video-col-divider.is-right { right: calc(var(--vright, 340px) - 4px); }
+.video-col-divider.is-right { right: calc(var(--vright, 380px) - 4px); }
 .video-col-divider::after {
   content: '';
   position: absolute;
@@ -7455,7 +7879,7 @@ function dataURLtoFile(dataurl, filename) {
 
 .video-player-history {
   min-height: 0;
-  padding: 8px 12px 10px;
+  padding: 12px 16px 14px;
   border-bottom: 1px solid var(--border);
   background: var(--surface-raised);
 }
@@ -7573,11 +7997,10 @@ function dataURLtoFile(dataurl, filename) {
   gap: 8px;
 }
 .video-player-title { color: var(--text-0); font-size: 13px; font-weight: 700; white-space: nowrap; }
-.video-player-sub { color: var(--text-3); font-size: 11px; white-space: nowrap; }
 .video-player-stage {
   flex: none;
   aspect-ratio: 16 / 9;
-  max-height: 220px;
+  max-height: 280px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -7602,6 +8025,19 @@ function dataURLtoFile(dataurl, filename) {
   gap: 6px;
   padding: 14px 16px;
   color: var(--text-3);
+}
+.video-generation-progress {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 12px;
+  font-size: 12px;
+}
+.video-generation-progress progress {
+  flex: 1;
+  min-width: 80px;
+  accent-color: var(--accent);
 }
 .video-player-empty-copy { display: flex; flex-direction: column; align-items: center; }
 .video-player-empty-title { color: var(--text-1); font-size: 12.5px; font-weight: 700; }
@@ -7694,39 +8130,19 @@ button.video-task-metric.on { box-shadow: 0 0 0 2px var(--accent); }
 /* 批量视频：选择模式 */
 .btn.is-on { border-color: var(--accent); color: var(--accent-text); background: var(--accent-bg); }
 .video-retry-failed { color: var(--warning); border-color: var(--warning-bg); }
-.video-task-row.is-selected { background: var(--sel-bg); box-shadow: inset 0 0 0 1.5px var(--sel); }
-.video-task-check {
-  position: absolute;
-  top: 5px;
-  right: 5px;
-  z-index: 2;
-  background: rgba(0,0,0,0.45);
-  border-color: rgba(255,255,255,0.55);
-}
-.video-task-check.on { background: var(--accent); border-color: var(--accent); }
 /* 生成前生效配置小结 */
 .video-inspector-effective {
   margin: 0;
-  padding: 4px 8px;
-  border: 1px solid var(--accent-glow);
-  border-radius: var(--radius);
-  background: var(--accent-bg);
-  color: var(--accent-text);
-  font-family: var(--font-mono);
-  font-size: 10.5px;
+  color: var(--text-1);
+  font-size: 12px;
   font-weight: 600;
-  line-height: 1.4;
-  text-align: center;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
-/* 生成参数：强调卡片，时长是当前分镜生成的核心参数 */
-.video-params-card {
-  padding: 7px 10px;
-  border: 1px solid var(--accent-glow);
-  border-radius: var(--radius-lg);
-  background: var(--accent-bg);
+.video-inspector-timing {
+  margin: 0;
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 1.4;
 }
 /* 审核失败引导 */
 .video-task-error-hint {
@@ -7737,6 +8153,9 @@ button.video-task-metric.on { box-shadow: 0 0 0 2px var(--accent); }
 /* 批量生成确认弹窗 */
 .batch-video-dialog { width: 420px; max-width: calc(100vw - 48px); }
 .batch-video-body { display: flex; flex-direction: column; gap: 10px; }
+.batch-video-shots { max-height: min(30vh, 240px); overflow-y: auto; }
+.batch-video-shot { display: flex; align-items: center; gap: 8px; padding: 6px 4px; cursor: pointer; }
+.batch-video-shot .dim { margin-inline-start: auto; max-width: 48%; text-align: end; }
 .batch-video-row {
   display: flex;
   justify-content: space-between;
@@ -7846,6 +8265,11 @@ button.video-task-metric.on { box-shadow: 0 0 0 2px var(--accent); }
 .video-task-loc {
   color: var(--text-2);
 }
+.video-task-timing {
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  white-space: normal;
+}
 .video-task-sep { color: var(--text-3); opacity: 0.5; }
 .video-task-error {
   margin-top: 5px;
@@ -7893,9 +8317,10 @@ button.video-task-metric.on { box-shadow: 0 0 0 2px var(--accent); }
   border-left: 1px solid var(--border);
   background: var(--surface-muted);
 }
-.video-task-inspector .video-task-player,
-.video-task-inspector .video-player-history {
-  flex: none;
+.video-inspector-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
 }
 .video-inspector-head {
   min-height: 56px;
@@ -7908,14 +8333,13 @@ button.video-task-metric.on { box-shadow: 0 0 0 2px var(--accent); }
 }
 .video-inspector-title { color: var(--text-0); font-size: 14px; font-weight: 700; }
 .video-inspector-sub { margin-top: 2px; color: var(--text-3); font-size: 11px; }
-.video-inspector-body { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 16px; padding: 16px 18px 18px; }
-/* 时长参数 + 生成操作常驻底部：不随检查器滚动 */
+.video-inspector-body { display: flex; flex-direction: column; gap: 20px; padding: 16px 18px 20px; }
 .video-inspector-footer {
   flex: none;
   display: flex;
   flex-direction: column;
   gap: 7px;
-  padding: 9px 14px 11px;
+  padding: 12px 16px 14px;
   border-top: 1px solid var(--border);
   background: var(--surface-muted);
 }
@@ -7951,7 +8375,7 @@ button.video-task-metric.on { box-shadow: 0 0 0 2px var(--accent); }
 .video-inspector-params div { display: flex; justify-content: space-between; gap: 12px; font-size: 12px; }
 .video-inspector-params dt { color: var(--text-3); }
 .video-inspector-params dd { margin: 0; color: var(--text-1); text-align: right; }
-.video-inspector-action { width: 100%; min-height: 32px; height: 32px; padding: 0 12px; font-size: 12.5px; }
+.video-inspector-action { width: 100%; min-height: 38px; padding: 0 12px; font-size: 12.5px; }
 /* 绑定参考图：当前分镜已绑定素材的图片平铺（生成时作为参考图提交） */
 .video-bound-refs { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 8px; }
 .video-bound-ref {
@@ -7986,12 +8410,6 @@ button.video-task-metric.on { box-shadow: 0 0 0 2px var(--accent); }
 }
 .video-bound-ref-empty { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; font-size: 11px; }
 .video-bound-refs-empty { padding: 10px; border: 1px dashed var(--surface-outline); border-radius: var(--radius); color: var(--text-3); font-size: 11px; line-height: 1.5; }
-.video-param-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 12px; white-space: nowrap; }
-.video-param-name { color: var(--text-1); font-weight: 600; flex-shrink: 0; }
-.video-param-value { color: var(--text-1); text-align: right; font-size: 11px; }
-.video-param-control { display: inline-flex; align-items: center; gap: 6px; }
-.video-param-unit { font-size: 11px; color: var(--text-2); }
-.video-duration-input { width: 56px; height: 24px; padding: 2px 6px; font-size: 12px; font-weight: 700; font-family: var(--font-mono); text-align: center; }
 
 /* Prod grid */
 .prod-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; }
@@ -8351,6 +8769,23 @@ button.video-task-metric.on { box-shadow: 0 0 0 2px var(--accent); }
   resize: vertical;
   width: 100%;
 }
+.character-sheet-example summary { cursor: pointer; font-weight: 600; }
+.character-sheet-panels {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 10px;
+}
+.character-sheet-panels span {
+  display: grid;
+  place-items: center;
+  min-height: 44px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  text-align: center;
+}
+.character-sheet-panels span:first-child { grid-row: span 2; }
 .asset-detail-prompt-hint {
   margin: 0;
   color: var(--text-3);
@@ -8617,7 +9052,7 @@ button.video-task-metric.on { box-shadow: 0 0 0 2px var(--accent); }
   }
 
   .video-task-side {
-    grid-template-columns: minmax(0, 1fr) var(--vright, 260px);
+    grid-template-columns: minmax(0, 1fr) var(--vright, 380px);
   }
 
   .video-main-grid {
@@ -8876,7 +9311,8 @@ button.video-task-metric.on { box-shadow: 0 0 0 2px var(--accent); }
     overflow: visible;
   }
 
-  .video-inspector-body {
+  .video-inspector-scroll {
+    flex: none;
     overflow: visible;
   }
 

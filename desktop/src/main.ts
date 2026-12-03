@@ -211,6 +211,7 @@ function startBackend(): void {
   }
   if (app.isPackaged) {
     const exe = process.platform === 'win32' ? '.exe' : ''
+    env.HUOBAO_COMFY_WORKFLOWS_DIR = path.join(resources, 'workspace-template', 'workflows')
     env.FFMPEG_BIN = path.join(resources, 'bin', `ffmpeg${exe}`)
     env.FFPROBE_BIN = path.join(resources, 'bin', `ffprobe${exe}`)
   }

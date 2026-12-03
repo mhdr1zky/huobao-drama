@@ -1,4 +1,26 @@
 {
+  "productionDirection": {
+    "edit": "Ubah gaya & suasana",
+    "title": "Gaya & Suasana",
+    "visualStyle": "Gaya visual",
+    "examples": "Contoh gaya visual",
+    "projectScope": "Pengaturan ini berlaku untuk semua episode dalam proyek dan digunakan saat membuat video baru.",
+    "saved": "Gaya dan suasana disimpan",
+    "fields": {
+      "production_format": {
+        "label": "Format",
+        "example": "Mis. drama pendek, film pendek, stand-up"
+      },
+      "genre": {
+        "label": "Genre",
+        "example": "Mis. komedi, romansa, horor"
+      },
+      "mood": {
+        "label": "Suasana",
+        "example": "Mis. ringan, hangat, tegang"
+      }
+    }
+  },
   "app": {
     "title": "Huobao Shorts",
     "updateAvailable": "Versi baru v{version} telah tersedia. Perbarui di Pengaturan → Tentang."
@@ -94,6 +116,53 @@
     "confirmDialog": {
       "title": "Konfirmasi Hapus"
     },
+    "vastPod": {
+      "completionLabel": "Setelah semua render selesai",
+      "completionDefault": "Bawaan",
+      "completionStop": "Stop otomatis",
+      "completionDestroy": "Destroy otomatis",
+      "completionHint": "Dijalankan 30 detik setelah render terakhir berhasil dan antrean kosong.",
+      "completionDestroyHint": "Mesin dan datanya akan dihapus permanen.",
+      "completionStopHint": "Data tetap tersimpan dan biaya penyimpanan tetap berjalan.",
+      "runningCost": "Mesin menyala",
+      "stoppedCost": "Mesin berhenti (penyimpanan)",
+      "trackedCost": "Estimasi terpakai sejak panel dibuka",
+      "balanceUnavailable": "Gagal memuat saldo",
+      "stop": "Stop Mesin",
+      "stopMessage": "Hentikan pod Vast.ai #{id}? Data tetap tersimpan dan biaya penyimpanan tetap berjalan.",
+      "start": "Nyalakan Mesin",
+      "startMessage": "Nyalakan kembali pod Vast.ai #{id}? Biaya penggunaan GPU akan berjalan kembali.",
+      "stoppedNotice": "Nyalakan mesin dan tunggu hingga ComfyUI siap sebelum merender.",
+      "checkingOffer": "Mencari penawaran GPU…",
+      "setupProgress": "Proses penyiapan GPU",
+      "setupHint": {
+        "renting": "Menunggu konfirmasi sewa dari Vast.ai.",
+        "starting": "Vast.ai sedang menyiapkan kontainer GPU.",
+        "warming": "Model sedang diunduh atau dimuat. Alamat ComfyUI akan muncul setelah server siap."
+      },
+      "refresh": "Segarkan",
+      "prepare": "Siapkan Mesin",
+      "destroy": "Hapus Mesin",
+      "inUse": "Tunggu sampai render yang aktif selesai.",
+      "destroyMessage": "Hapus pod Vast.ai #{id}? Penyewaan berakhir dan file di dalam pod terhapus.",
+      "rentSubtitle": "Siapkan GPU dan model sebelum mulai render.",
+      "keepNotice": "Pod ini tetap disewa sampai Anda menghapusnya.",
+      "refreshFailed": "Gagal memuat status Vast.ai.",
+      "noOffer": "Tidak ada penawaran GPU yang tersedia.",
+      "comfyAddress": "Alamat ComfyUI",
+      "status": {
+        "idle": "Belum disewa",
+        "stopping": "Menghentikan mesin",
+        "stopped": "Mesin berhenti",
+        "renting": "Memproses sewa",
+        "starting": "Menyalakan pod",
+        "warming": "Menyiapkan model / ComfyUI",
+        "ready": "Siap",
+        "rendering": "Sedang merender",
+        "failed": "Gagal",
+        "destroying": "Sedang dihapus"
+      }
+    },
     "vastConfirm": {
       "title": "Konfirmasi Sewa GPU Vast.ai",
       "subtitle": "Tinjau spesifikasi mesin dan perkiraan harga sebelum menyalakan GPU:",
@@ -105,8 +174,8 @@
       "location": "Lokasi Host",
       "balance": "Saldo Anda",
       "warmup": "Pemanasan Awal",
-      "warmupVal": "~3 - 5 mnt (pertama kali saja)",
-      "warmupNotice": "Catatan Pemanasan: Startup awal butuh ~3-5 menit untuk menarik kontainer & memuat model video (~20GB). Shot berikutnya instan (0 detik) selama pod tetap aktif.",
+      "warmupVal": "Bergantung pada host dan unduhan model",
+      "warmupNotice": "Penyiapan awal bisa memakan waktu, terutama saat kontainer dan model belum tersedia di mesin. Pantau statusnya di panel Vast.ai GPU.",
       "autoDestroyNotice": "Perlindungan Saldo: Pod GPU akan otomatis dimatikan setelah 15 menit idle jika tidak ada tugas render baru.",
       "confirmBtn": "Lanjutkan & Sewa GPU",
       "reusingActive": "Menggunakan kembali pod Vast.ai #{id} yang aktif ({gpu})"
@@ -346,6 +415,38 @@
       "count": "{active} aktif · {total} total",
       "empty": "Tidak ada preset gaya",
       "items": {
+        "dracin-modern": {
+          "name": "Dracin Modern",
+          "description": "Cahaya lembut, interior modern, dan close-up ekspresi."
+        },
+        "sitcom": {
+          "name": "Komedi Sitkom",
+          "description": "Cahaya cerah, framing kelompok, dan potongan cepat ke reaksi lucu."
+        },
+        "stand-up": {
+          "name": "Panggung Stand-up",
+          "description": "Sorot lampu hangat, kamera stabil, dan jeda untuk punchline."
+        },
+        "dracin-period": {
+          "name": "Dracin Sejarah",
+          "description": "Cahaya lentera, komposisi berlapis, dan gerak kamera halus."
+        },
+        "horror": {
+          "name": "Horor Atmosferik",
+          "description": "Cahaya redup, ruang kosong, dan gerak kamera perlahan."
+        },
+        "documentary": {
+          "name": "Dokumenter Observasional",
+          "description": "Cahaya yang tersedia, framing spontan, dan gerak handheld halus."
+        },
+        "cyberpunk": {
+          "name": "Fiksi Ilmiah Cyberpunk",
+          "description": "Pantulan neon, kota berlapis, dan kontras tinggi."
+        },
+        "romance": {
+          "name": "Romansa Intim",
+          "description": "Cahaya alami, rona kulit hangat, dan close-up emosional."
+        },
         "3d": {
           "name": "3D Animasi / Manhua",
           "description": "Render 3D sekelas game engine, karakter semi-realistis, visual modern drama 3D"
@@ -634,6 +735,15 @@
       "goBack": "Kembali"
     },
     "asset": {
+      "characterDetails": "Detail Karakter",
+      "characterSheetExample": "Contoh lembar referensi karakter",
+      "characterSheetBody": "Berdiri seluruh badan",
+      "characterSheetNeutral": "Wajah netral",
+      "characterSheetSmile": "Senyum",
+      "characterSheetAngry": "Marah",
+      "characterSheetSad": "Sedih",
+      "characterSheetApply": "Gunakan format ini di prompt",
+      "characterSheetHint": "Simpan prompt, lalu buat gambar karakter. Gunakan lembar baru sebagai referensi hanya setelah wajah di semua panel terlihat konsisten.",
       "fallbackType": "Aset",
       "typeChar": "Aset karakter",
       "typeScene": "Aset adegan",
@@ -804,6 +914,7 @@
       "promptGenerated": "Prompt video untuk shot #{n} berhasil dihasilkan"
     },
     "ref": {
+      "automatic": "Dipilih otomatis",
       "title": "Aset Referensi",
       "copy": "Ikatkan karakter / adegan / properti sebagai referensi video",
       "boundCount": "{bound}/{total} terikat",
@@ -819,9 +930,21 @@
       "empty": "Belum ada adegan, karakter, atau properti di episode ini. Ekstrak aset di “Aset” terlebih dahulu, lalu ikatkan di sini."
     },
     "vid": {
+      "batchChooseShots": "Centang setidaknya satu shot untuk mengaktifkan tombol Mulai. Shot yang sudah punya video bisa dipilih untuk dirender ulang.",
+      "cancelRender": "Batalkan render",
+      "renderCancelled": "Render dibatalkan",
+      "renderTimingLast": "Render terakhir {duration}",
+      "renderTimingEstimate": "Perkiraan {duration} ({count} render)",
+      "renderTimingEmpty": "Perkiraan durasi belum tersedia",
+      "processingSfx": "Render selesai · SFX sedang diproses",
+      "waitingForRenderOutput": "Menunggu hasil render",
       "shotCount": "{n} shot",
       "doneCount": "{done}/{total} dihasilkan",
-      "batchVideos": "Video Massal",
+      "batchVideos": "Generate Satu Episode",
+      "batchPartial": "{done} dari {total} tugas video berhasil dimulai. Periksa panel Tugas untuk statusnya.",
+      "batchPodUnavailable": "Pod Vast.ai belum tersedia untuk melanjutkan tugas video.",
+      "batchWaitForActive": "Tunggu render Vast.ai yang masih berjalan sebelum memulai batch ini.",
+      "batchStatusUnavailable": "Status render belum bisa diperiksa. Antrean dihentikan agar shot berikutnya tidak dikirim terlalu cepat.",
       "emptyTitle": "Pecah storyboard terlebih dahulu",
       "emptyDesc": "Tugas video berasal dari pemecahan storyboard. Hasilkan deskripsi shot dan prompt video terlebih dahulu, lalu buat video secara massal.",
       "lockedModel": "Model video untuk episode ini: ",
@@ -841,6 +964,9 @@
       "emptyGenerating": "Video sedang dibuat…",
       "emptyNoVideo": "Belum ada video yang dibuat",
       "emptyGeneratingDesc": "Setelah dibuat, pratinjau dapat dilihat di sini",
+      "renderProgress": "Progres node ComfyUI {percent}%",
+      "submitting": "Mengirim permintaan video",
+      "saving": "Menyimpan video",
       "emptyNoVideoDesc": "Klik tombol di bawah untuk membuat video untuk shot ini",
       "generateVideo": "Hasilkan Video",
       "history": "Riwayat Video",
@@ -887,14 +1013,17 @@
       "uploadRefAudio": "Unggah audio referensi ({used}/{limit})",
       "refAudioHint": "Audio referensi membutuhkan minimal 1 gambar atau video referensi",
       "params": "Parameter Generasi",
-      "duration": "Durasi shot",
-      "durationUnit": "dtk (2-30)",
-      "durationHint": "Perubahan disimpan ke storyboard seketika dan berlaku untuk daftar dan pembuatan massal",
-      "effective": "{model} · {res} · {dur} dtk",
+      "effective": "{model} · {res}",
+      "storyboardTiming": "Durasi mengikuti alur dan dialog di storyboard",
+      "audioTiming": "Durasi mengikuti trek audio dialog",
       "boundRefs": "Referensi Terikat",
       "noBoundRefs": "Tidak ada aset terikat (ikatkan di panel tengah \"Referensi\")"
     },
     "tasks": {
+      "reset": "Reset Tugas",
+      "confirmReset": "Hapus permanen {n} catatan video selesai, gagal, atau dibatalkan dari riwayat episode ini? File video tetap tersedia.",
+      "resetDone": "{n} catatan tugas video direset.",
+      "resetIncomplete": "Sebagian catatan gagal direset. Periksa status terbaru lalu coba lagi.",
       "title": "Tugas Generasi",
       "meta": "Terbaru lebih dulu · {n} tugas",
       "emptyTitle": "Tidak ada tugas generasi",
@@ -967,6 +1096,7 @@
     },
     "resolution": {
       "smooth": "Lancar",
+      "fastPreview": "Pratinjau cepat",
       "hd": "HD",
       "uhd": "UHD"
     },
@@ -978,6 +1108,7 @@
       "restore": "Pulihkan video",
       "newGeneration": "Buat baru lagi",
       "downloadFailed": "Video berhasil dibuat; pengiriman atau penyimpanan gagal. Pulihkan video.",
+      "renderStatusUnknown": "Status render ComfyUI belum terkonfirmasi. Gunakan Pulihkan untuk memeriksa tugas yang sama.",
       "unknownSubmission": "Pengiriman tidak pasti. Periksa tugas hulu sebelum membuat ulang.",
       "downloading": "Video berhasil dibuat; sedang mengunduh",
       "diagnostics": "Salin diagnostik",

@@ -2,14 +2,15 @@
   <Teleport to="body">
     <div v-if="open" class="overlay" @click.self="emit('cancel')">
       <div class="dialog confirm-dialog" role="alertdialog" aria-modal="true" :aria-label="effectiveTitle">
-        <div class="confirm-icon">
-          <Trash2 :size="20" :stroke-width="1.8" />
+        <div class="confirm-icon" :class="{ 'is-neutral': neutral }">
+          <Square v-if="neutral" :size="20" :stroke-width="1.8" />
+          <Trash2 v-else :size="20" :stroke-width="1.8" />
         </div>
         <h2 class="confirm-title">{{ effectiveTitle }}</h2>
         <p class="confirm-message">{{ message }}</p>
         <div class="confirm-actions">
           <button type="button" class="btn" :disabled="loading" @click="emit('cancel')">{{ t('common.cancel') }}</button>
-          <button type="button" class="btn confirm-danger-btn" :disabled="loading" @click="emit('confirm')">
+          <button type="button" class="btn" :class="neutral ? 'btn-primary' : 'confirm-danger-btn'" :disabled="loading" @click="emit('confirm')">
             <Loader2 v-if="loading" :size="13" class="animate-spin" />
             {{ loading ? effectiveLoadingText : effectiveConfirmText }}
           </button>
@@ -20,7 +21,7 @@
 </template>
 
 <script setup>
-import { Trash2, Loader2 } from 'lucide-vue-next'
+import { Trash2, Loader2, Square } from 'lucide-vue-next'
 import { useI18n } from 'vue-i18n'
 
 const { t } = useI18n()
@@ -33,6 +34,7 @@ const props = defineProps({
   confirmText: { type: String, default: '' },
   loadingText: { type: String, default: '' },
   loading: { type: Boolean, default: false },
+  neutral: { type: Boolean, default: false },
 })
 
 const emit = defineEmits(['confirm', 'cancel'])
@@ -72,6 +74,10 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
   align-items: center;
   justify-content: center;
   margin-bottom: 14px;
+}
+.confirm-icon.is-neutral {
+  background: transparent;
+  color: var(--text-1);
 }
 .confirm-title {
   font-size: 16px;

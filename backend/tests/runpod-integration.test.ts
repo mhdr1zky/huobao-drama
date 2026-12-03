@@ -4,13 +4,14 @@ import { checkRunPodAccount, listRunPodPods, listRunPodGpuTypes } from '../src/s
 import { getVideoAdapter } from '../src/services/adapters/registry.js'
 import { isOfficialProvider } from '../src/services/ai.js'
 import type { VideoGenerationRecord } from '../src/services/adapters/types.js'
+import { buildComfyWorkflowGraph } from '../src/services/comfyui-client.js'
 
 test('RunPod provider is recognized as official video provider', () => {
   assert.equal(isOfficialProvider('video', 'runpod'), true)
   assert.equal(isOfficialProvider('video', 'RUNPOD'), true)
 })
 
-test('RunPod video adapter creates correct ComfyUI / Serverless requests', () => {
+test('RunPod video adapter creates correct ComfyUI / Serverless requests', async () => {
   const adapter = getVideoAdapter('runpod')
   assert.ok(adapter)
   assert.equal(adapter.provider, 'runpod')
@@ -26,13 +27,13 @@ test('RunPod video adapter creates correct ComfyUI / Serverless requests', () =>
 
   const req1 = adapter.buildGenerateRequest(
     { provider: 'runpod', baseUrl: 'https://abc123-8188.proxy.runpod.net', apiKey: 'test-key', model: 'runpod-comfyui' },
-    record
+    { ...record, comfyGraph: await buildComfyWorkflowGraph('h3_audio_driven', { seed: record.seed ?? undefined }) }
   )
 
   assert.equal(req1.method, 'POST')
   assert.ok(req1.url.includes('/prompt'))
-  assert.equal((req1.body as any).prompt['3'].inputs.seed, 424242)
-  assert.ok((req1.body as any).prompt['6'].inputs.text.includes('<Picture 1>'))
+  assert.equal((req1.body as any).prompt.noise.inputs.noise_seed, 424242)
+  assert.equal((req1.body as any).prompt.combine.class_type, 'VHS_VideoCombine')
 
   // 2. Skenario RunPod Serverless API URL
   const req2 = adapter.buildGenerateRequest(

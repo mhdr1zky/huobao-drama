@@ -9,8 +9,28 @@ import { db, schema } from '../db/index.js'
 export async function getDramaStylePrompt(dramaId: number | null | undefined): Promise<string> {
   if (!dramaId) return ''
   const [drama] = await db.select().from(schema.dramas).where(eq(schema.dramas.id, dramaId))
-  if (!drama?.style) return ''
+  return getActiveStylePrompt(drama?.style)
+}
+
+async function getActiveStylePrompt(style: string | null | undefined): Promise<string> {
+  if (!style) return ''
   const [preset] = await db.select().from(schema.stylePresets)
-    .where(and(eq(schema.stylePresets.value, drama.style), eq(schema.stylePresets.isActive, true)))
+    .where(and(eq(schema.stylePresets.value, style), eq(schema.stylePresets.isActive, true)))
   return preset?.prompt || ''
+}
+
+export async function getDramaDirection(dramaId: number | null | undefined, includeVisualStyle = true): Promise<string> {
+  if (!dramaId) return ''
+  const [drama] = await db.select().from(schema.dramas).where(eq(schema.dramas.id, dramaId))
+  if (!drama) return ''
+  const fields = [
+    ['Format', drama.productionFormat],
+    ['Genre', drama.genre],
+    ['Mood', drama.mood],
+    ['Visual style', includeVisualStyle ? await getActiveStylePrompt(drama.style) : ''],
+  ]
+  return fields
+    .filter(([, value]) => value?.trim())
+    .map(([label, value]) => `${label}: ${value!.trim()}`)
+    .join('\n')
 }

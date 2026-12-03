@@ -22,46 +22,9 @@ export class VastAIVideoAdapter implements VideoProviderAdapter {
 
   buildGenerateRequest(config: AIConfig, record: VideoGenerationRecord): ProviderRequest {
     this.lastBaseUrl = config.baseUrl || 'http://127.0.0.1:8188'
-    const prompt = (record.prompt || '').trim()
     const targetUrl = this.lastBaseUrl
-
-    // Format multishot prompt sesuai resep DRACIN-AI.md
-    let formattedPrompt = prompt
-    if (record.referenceImageUrls) {
-      try {
-        const refImages: string[] = JSON.parse(record.referenceImageUrls)
-        if (refImages.length > 0 && !formattedPrompt.includes('<Picture')) {
-          const refsTag = refImages.map((_, i) => `<Picture ${i + 1}>`).join(' ')
-          formattedPrompt = `${refsTag}\n${formattedPrompt}`
-        }
-      } catch {}
-    }
-
-    // ComfyUI /prompt payload graph (gunakan graph preset jika sudah dibangun)
-    const payload = record.comfyGraph
-      ? { prompt: record.comfyGraph, client_id: `huobao-task-${record.id}` }
-      : {
-      prompt: {
-        "3": {
-          "class_type": "KSampler",
-          "inputs": {
-            "seed": record.seed || Math.floor(Math.random() * 1000000),
-            "steps": 8,
-            "cfg": 1.0,
-            "sampler_name": "euler",
-            "scheduler": "beta",
-            "denoise": 1.0
-          }
-        },
-        "6": {
-          "class_type": "CLIPTextEncode",
-          "inputs": {
-            "text": formattedPrompt
-          }
-        }
-      },
-      client_id: `huobao-task-${record.id}`
-    }
+    if (!record.comfyGraph) throw new Error('Workflow ComfyUI harus disiapkan sebelum mengirim prompt')
+    const payload = { prompt: record.comfyGraph, client_id: `huobao-task-${record.id}` }
 
     return {
       url: joinProviderUrl(targetUrl, '', '/prompt'),

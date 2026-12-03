@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { isOfficialProvider } from '../src/services/ai.ts'
 import { getImageAdapter, getVideoAdapter } from '../src/services/adapters/registry.ts'
 import { VastAIVideoAdapter } from '../src/services/adapters/vastai-video.ts'
+import { buildComfyWorkflowGraph } from '../src/services/comfyui-client.js'
 
 test('isOfficialProvider allows custom providers and vastai', () => {
   assert.equal(isOfficialProvider('text', 'custom'), true)
@@ -23,21 +24,20 @@ test('registry returns adapters for custom and vastai', () => {
   assert.ok(comfyVid instanceof VastAIVideoAdapter)
 })
 
-test('VastAIVideoAdapter builds multishot prompt format matching DRACIN-AI recipe', () => {
+test('VastAIVideoAdapter submits a complete graph and rejects a missing graph', async () => {
   const adapter = new VastAIVideoAdapter()
-  const req = adapter.buildGenerateRequest(
-    { provider: 'vastai', baseUrl: 'http://127.0.0.1:8188', apiKey: 'test-key', model: 'MiniMax-H3' },
-    {
-      id: 101,
-      prompt: 'Scene 1: Emperor sitting on throne',
-      referenceImageUrls: JSON.stringify(['https://example.com/ref1.png', 'https://example.com/ref2.png']),
-    }
-  )
+  const config = { provider: 'vastai', baseUrl: 'http://127.0.0.1:8188', apiKey: 'test-key', model: 'MiniMax-H3' }
+  const record = { id: 101, prompt: '<Picture 1> Emperor sitting on throne' }
+  const comfyGraph = await buildComfyWorkflowGraph('h3_audio_driven', {
+    prompt: record.prompt,
+    uploadedImages: ['refs/throne.png'],
+  })
+  const req = adapter.buildGenerateRequest(config, { ...record, comfyGraph })
 
   assert.equal(req.url, 'http://127.0.0.1:8188/prompt')
   assert.equal(req.method, 'POST')
-  assert.ok(req.body.prompt['6'].inputs.text.includes('<Picture 1> <Picture 2>'))
-  assert.ok(req.body.prompt['6'].inputs.text.includes('Scene 1: Emperor sitting on throne'))
+  assert.deepEqual(req.body.prompt, comfyGraph)
+  assert.throws(() => adapter.buildGenerateRequest(config, record), /Workflow ComfyUI/)
 })
 
 test('vastai.ts uses correct API endpoint and reliability2 field', async () => {

@@ -192,11 +192,32 @@ function Start-AppService {
         }
     }
     $arguments = @('"' + $Service.Cli + '"') + $Service.Arguments
+    if ($Service.Name -eq 'backend') {
+        $supervisor = Join-Path $PSScriptRoot 'supervise-backend.mjs'
+        $entry = Join-Path $Service.Directory 'src\index.ts'
+        $lifecycleLog = Join-Path $Configuration.Root 'backend.lifecycle.log'
+        $arguments = @(('"' + $supervisor + '"'), ('"' + $Service.Cli + '"'),
+            ('"' + $entry + '"'), ('"' + $lifecycleLog + '"'))
+    }
     $previousPort = $env:PORT
     try {
         if ($Service.Name -eq 'backend') { $env:PORT = [string]$Service.Port }
-        Start-Process -FilePath $Configuration.Node -ArgumentList $arguments -WorkingDirectory $Service.Directory -WindowStyle Hidden `
+        $process = Start-Process -FilePath $Configuration.Node -ArgumentList $arguments -WorkingDirectory $Service.Directory -WindowStyle Hidden `
             -RedirectStandardOutput $outputLog -RedirectStandardError $errorLog -PassThru
+        if ($Service.Name -eq 'backend') {
+            $lifecycleLog = Join-Path $Configuration.Root 'backend.lifecycle.log'
+            try {
+                $startedAt = $process.StartTime.ToUniversalTime().Ticks
+                $watcher = Join-Path $PSScriptRoot 'watch-backend.ps1'
+                $watchArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"' + $watcher + '"'),
+                    '-BackendPid', $process.Id, '-StartTimeUtcTicks', $startedAt, '-LogPath', ('"' + $lifecycleLog + '"'))
+                Start-Process -FilePath "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" `
+                    -ArgumentList $watchArgs -WindowStyle Hidden -ErrorAction Stop
+            } catch {
+                Add-Content -LiteralPath $lifecycleLog -Encoding UTF8 -Value "$([DateTimeOffset]::Now.ToString('o')) backend monitor-error pid=$($process.Id) $($_.Exception.Message)"
+            }
+        }
+        return $process
     } finally { $env:PORT = $previousPort }
 }
 

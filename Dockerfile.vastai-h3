@@ -17,7 +17,7 @@ RUN cd "${COMFY_DIR}/custom_nodes" && \
     for d in ComfyUI-KJNodes ComfyUI-VideoHelperSuite comfyui-minimax-h3-audio-T8; do \
       [ -f "$d/requirements.txt" ] && "${PY}" -m pip install --no-cache-dir --root-user-action=ignore -r "$d/requirements.txt"; \
     done && \
-    "${PY}" -m pip install --no-cache-dir --root-user-action=ignore --no-deps molmo_utils
+    "${PY}" -m pip install --no-cache-dir --root-user-action=ignore --no-deps molmo_utils accelerate==1.16.0
 
 # 3. Pre-bake smaller H3 LoRA & VAE weights
 RUN M="${COMFY_DIR}/models" && \

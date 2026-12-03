@@ -18,13 +18,25 @@ const { db, schema } = await import('../src/db/index.ts')
 const { generateVideo, recoverVideoTask, resumeInterruptedTasks } = await import('../src/services/generation.ts')
 const tasksRoute = (await import('../src/routes/tasks.ts')).default
 let submissionCount = 0, downloads = 0, recoveryCalls = 0, available = false, brokenResponse = false
+let submittedPrompt = ''
 const video = Buffer.concat([Buffer.from([0,0,0,24]), Buffer.from('ftypisom'), Buffer.alloc(32)])
 const server = http.createServer((req, res) => {
   if (req.method === 'POST' && req.url?.endsWith('/recover')) { recoveryCalls++; res.end('{}'); return }
   if (req.url?.startsWith('/v2/query/')) { res.end(JSON.stringify({ task: { id:'upstream-1', status:'succeeded', duration:12, content:{url:base+'/content'} } })); return }
   if (req.url === '/expired') { res.writeHead(403).end(); return }
   if (req.method === 'POST' && brokenResponse) { submissionCount++; res.setHeader('X-Firemux-Task-Id','gateway-known'); res.end('{invalid'); return }
-  if (req.method === 'POST') { submissionCount++; res.setHeader('Content-Type','application/json'); res.end(JSON.stringify({ task: { id:'upstream-1', status:'succeeded', duration:12, content:{url:base+'/content'} } })); return }
+  if (req.method === 'POST') {
+    submissionCount++
+    let body = ''
+    req.setEncoding('utf8')
+    req.on('data', chunk => { body += chunk })
+    req.on('end', () => {
+      submittedPrompt = JSON.parse(body).content[0].text
+      res.setHeader('Content-Type', 'application/json')
+      res.end(JSON.stringify({ task: { id: 'upstream-1', status: 'succeeded', duration: 12, content: { url: base + '/content' } } }))
+    })
+    return
+  }
   downloads++
   if (!available) { res.writeHead(404).end(); return }
   res.end(video)
@@ -33,8 +45,63 @@ await new Promise<void>(resolve => server.listen(0,'127.0.0.1',resolve))
 const base = `http://127.0.0.1:${(server.address() as any).port}`
 const ts = new Date().toISOString()
 const config = db.insert(schema.aiServiceConfigs).values({ serviceType:'video', provider:'minimax', name:'test', baseUrl:base, apiKey:'test-secret', model:'["MiniMax-H3"]', createdAt:ts, updatedAt:ts }).returning().get()
-const sb = db.insert(schema.storyboards).values({ episodeId:1,storyboardNumber:1,createdAt:ts,updatedAt:ts }).returning().get()
+const drama = db.insert(schema.dramas).values({
+  title: 'Style test', style: 'stand-up', genre: 'Comedy', productionFormat: 'Stand-up', mood: 'Playful',
+  createdAt: ts, updatedAt: ts,
+}).returning().get()
+const episode = db.insert(schema.episodes).values({
+  dramaId: drama.id, episodeNumber: 1, title: 'First episode', createdAt: ts, updatedAt: ts,
+}).returning().get()
+const sb = db.insert(schema.storyboards).values({ episodeId:episode.id,storyboardNumber:1,createdAt:ts,updatedAt:ts }).returning().get()
 const row = (id:number) => db.select().from(schema.sysTask).where(eq(schema.sysTask.id,id)).get()!
+
+test('retrying a persisted batch request returns the same task after interrupted submission', async () => {
+  const shot = db.insert(schema.storyboards).values({
+    episodeId: episode.id, storyboardNumber: 999, createdAt: ts, updatedAt: ts,
+  }).returning().get()
+  const requestId = 'a'.repeat(32)
+  const task = db.insert(schema.sysTask).values({
+    type: 'video', storyboardId: shot.id, status: 'processing', stage: 'submitting',
+    params: JSON.stringify({ requestId }), createdAt: ts, updatedAt: ts,
+  }).returning().get()
+  await resumeInterruptedTasks()
+  assert.equal(row(task.id).errorCode, 'submission_unknown')
+  const before = submissionCount
+  const response = await tasksRoute.request('/', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ type: 'video', storyboard_id: shot.id, prompt: 'Test', request_id: requestId, force_new: true }),
+  })
+  assert.equal(response.status, 201)
+  assert.equal((await response.json()).data.id, task.id)
+  assert.equal(submissionCount, before)
+})
+
+test('failed-only reset deletes failed video records and preserves other task states', async () => {
+  const reset = (id: number) => tasksRoute.request(`/${id}?failed_only=true`, { method: 'DELETE' })
+  const insert = (type: string, status: string) => db.insert(schema.sysTask)
+    .values({ type, status, createdAt: ts, updatedAt: ts }).returning().get()
+  for (const task of [insert('video', 'processing'), insert('video', 'completed'), insert('image', 'failed')]) {
+    assert.equal((await reset(task.id)).status, 400)
+    assert.equal(row(task.id).status, task.status)
+    db.delete(schema.sysTask).where(eq(schema.sysTask.id, task.id)).run()
+  }
+  const failed = insert('video', 'failed')
+  assert.equal((await reset(failed.id)).status, 200)
+  assert.equal(row(failed.id), undefined)
+  assert.equal((await reset(failed.id)).status, 200)
+})
+test('clearing video history removes terminal records and retains active video and image tasks', async () => {
+  const clear = (id: number) => tasksRoute.request(`/${id}?video_history_only=true`, { method: 'DELETE' })
+  for (const [type, status] of [['video', 'completed'], ['video', 'failed'], ['video', 'cancelled'], ['video', 'processing'], ['image', 'completed']]) {
+    const task = db.insert(schema.sysTask).values({ type, status, createdAt: ts, updatedAt: ts }).returning().get()
+    const removable = type === 'video' && status !== 'processing'
+    assert.equal((await clear(task.id)).status, removable ? 200 : 409)
+    assert.equal(row(task.id)?.status, removable ? undefined : status)
+    db.delete(schema.sysTask).where(eq(schema.sysTask.id, task.id)).run()
+  }
+})
+
 async function waitFor(id:number, status:string) {
   const deadline=Date.now()+15000
   while(Date.now()<deadline) { if(row(id).status===status) return row(id); await new Promise(r=>setTimeout(r,10)) }
@@ -50,6 +117,9 @@ test('failed download preserves completed upstream result; concurrent recovery d
   assert.equal(failed.stage,'downloading'); assert.equal(failed.errorCode,'delivery_failed')
   assert.equal(failed.configId,config.id)
   assert.equal(submissionCount,1)
+  assert.match(submittedPrompt, /Format: Stand-up\nGenre: Comedy\nMood: Playful\nVisual style: Stand-up Stage/)
+  assert.ok(submittedPrompt.endsWith('\n\ntest'))
+  assert.equal(failed.prompt, submittedPrompt)
   const blocked=await tasksRoute.request('/',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({type:'video',storyboard_id:sb.id,prompt:'again'})})
   assert.equal(blocked.status,400)
   available=true
@@ -57,7 +127,8 @@ test('failed download preserves completed upstream result; concurrent recovery d
   const completed=await waitFor(id,'completed')
   assert.equal(completed.localPath,`static/videos/task-${id}.mp4`)
   assert.equal(submissionCount,1); assert.equal(downloads,2)
-  assert.equal(db.select().from(schema.storyboards).where(eq(schema.storyboards.id,sb.id)).get()!.duration,12)
+  assert.equal(db.select().from(schema.storyboards).where(eq(schema.storyboards.id,sb.id)).get()!.duration,sb.duration)
+  assert.equal(JSON.parse(completed.params!).resultDuration,12)
   const diagnostics=await tasksRoute.request(`/${id}/diagnostics`)
   const data=await diagnostics.text()
   assert.doesNotMatch(data,/test-secret|127\.0\.0\.1|\/content/)
@@ -103,4 +174,8 @@ test('response header preserves recovery ID when response JSON is interrupted; c
   db.update(schema.aiServiceConfigs).set({baseUrl:base}).where(eq(schema.aiServiceConfigs.id,config.id)).run()
 })
 
-test.after(async()=>{ await new Promise<void>(resolve=>server.close(()=>resolve())); await fs.rm(root,{recursive:true,force:true}) })
+test.after(async () => {
+  await new Promise<void>(resolve => server.close(() => resolve()))
+  db.$client.close()
+  await fs.rm(root, { recursive: true, force: true })
+})

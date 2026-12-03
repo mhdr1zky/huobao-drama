@@ -9,33 +9,20 @@ description: Professional rules for storyboard breakdown — splitting a script 
 
 One storyboard = one **storyboard segment** = one video-generation task.
 
-- Each segment is **8-15 seconds** long and internally carries **2-4 sub-shots**
+- Use as many sub-shots as the scene needs.
 - Cuts between sub-shots **are allowed**: change shot size, angle, or subject, joined with hard cuts
 - Sub-shots **never cross scenes**: a segment takes place in a single scene (`scene_id` is a segment-level binding)
-- Each sub-shot is 2-6 seconds, focused on one visual unit (one action, one reaction, one close-up)
 
 ## Breakdown Process (Four Steps)
 
 1. Call `read_storyboard_context` to read the script, characters, scenes, props, and existing storyboard summaries
 2. **Beat identification**: first identify the script's narrative beats — markers such as [Opening] [Trigger] [Climax] [Resolution], or narrative turning points (location changes, rule reveals, emotional eruptions, reversals). **Beat boundaries force a segment cut**; group sub-shots within the same beat into the same segment where possible, and do not scatter a causal chain (setup-event-reaction) across different segments
-3. **Total-volume anchoring**: target total duration = script character count ÷ 500 characters/minute; segment count ≈ target total duration ÷ 12 seconds, with ±20% tolerance. Do not significantly overshoot or undershoot
+3. Estimate the total duration from the narrative pace and performance.
 4. **Split sub-shots within each segment**: cut sub-shots at action-change points, viewpoint-change points, and subject-change points; after filling in all fields for each segment, call `save_storyboards` to save them in one go
 
-## Pacing-Tier Durations
+## Timing for Action and Dialogue
 
-Determine duration by the segment's function — do not use one size for all:
-
-| Segment type | Duration | Notes |
-|---|---|---|
-| Transition segment | 8-10 s | Traveling, empty shots, environment establishment, transitions |
-| Narrative segment | 10-15 s | Regular plot advancement, dialogue |
-| Payoff segment | 12-15 s | Close-ups, rule reveals, emotional eruptions, reversals; slower sub-shot pacing, a single sub-shot may hold for 4-6 s |
-
-## Dialogue Duration Floor (Hard Rule)
-
-**Segment duration ≥ total character count of dialogue and narration within the segment (the part written in description) ÷ 4.5 characters/second + 2 seconds of performance headroom**
-
-Dialogue that does not fit must be moved to the next segment; cramming unperformable dialogue into one segment is not allowed.
+Allow enough time for all dialogue and narration at a natural speaking pace, including breaths and pauses. Account for actions and reactions and round up to whole seconds. Cut at narrative or scene boundaries.
 
 ## Shot Elements
 
@@ -48,7 +35,7 @@ Dialogue that does not fit must be moved to the next segment; cramming unperform
 7. **Visual description** `description`: describe sub-shot by sub-shot as `【Shot 1】…【Shot 2】…` what the audience actually sees and hears — the visuals (who + specific action + body-language details + expression) come first; when a sub-shot has dialogue, write it inside the corresponding `【Shot N】` as "CharacterName says: "line"", and narration as "Narration: content"
 8. **Visual result** `result`: the immediate consequence at the end of the segment + visual details
 9. **Atmosphere** `atmosphere`: lighting + color tone + sound + overall mood
-10. **Duration** `duration`: total segment duration 8-15 seconds, and it must satisfy the dialogue duration floor
+10. **Duration** `duration`: total duration in whole seconds, greater than zero
 11. **Scene binding**: if it can be matched to an existing scene, `scene_id` must be filled in
 12. **Character binding**: fill in `character_ids`, binding 0 to multiple characters involved in this segment
 13. **Prop binding**: fill in `prop_ids`, binding 0 to multiple key props appearing in this segment

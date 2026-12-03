@@ -108,7 +108,7 @@ export function parseSilenceDetectOutput(stderr: string): AudioSilenceInterval[]
 export async function splitAudioIntoChunks(
   audioAbs: string,
   outDir: string,
-  opts: { maxChunkSec?: number; alignH3Frames?: boolean; fps?: number } = {},
+  opts: { maxChunkSec?: number; splitInHalf?: boolean; alignH3Frames?: boolean; fps?: number } = {},
 ): Promise<AudioChunkSpec[]> {
   const suite = await checkFfmpegSuite()
   if (!suite.ffmpeg || !suite.ffprobe) {
@@ -124,8 +124,11 @@ export async function splitAudioIntoChunks(
     throw new Error('File audio tidak valid atau kosong')
   }
 
-  const silences = info.duration > maxChunkSec ? await detectSilences(audioAbs) : []
-  const ranges = computeChunkSplitPoints(info.duration, silences, maxChunkSec)
+  const silences = !opts.splitInHalf && info.duration > maxChunkSec ? await detectSilences(audioAbs) : []
+  const midpoint = info.duration / 2
+  const ranges = opts.splitInHalf
+    ? [{ startSec: 0, endSec: midpoint }, { startSec: midpoint, endSec: info.duration }]
+    : computeChunkSplitPoints(info.duration, silences, maxChunkSec)
 
   fs.mkdirSync(outDir, { recursive: true })
   const chunks: AudioChunkSpec[] = []

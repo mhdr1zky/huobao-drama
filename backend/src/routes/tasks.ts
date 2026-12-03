@@ -2,15 +2,25 @@ import { Hono } from 'hono'
 import { and, desc, eq } from 'drizzle-orm'
 import { db, schema } from '../db/index.js'
 import { success, created, badRequest } from '../utils/response.js'
-import { generateImage, generateVideo, recoverVideoTask } from '../services/generation.js'
+import { cancelVideoTask, findVideoRequest, generateImage, generateVideo, recoverVideoTask } from '../services/generation.js'
 import { safeTaskError } from '../services/video-download.js'
 import { getActiveConfig, getConfigById } from '../services/ai.js'
-import { getDramaStylePrompt } from '../services/style-preset.js'
 import { resolveStoryboardVoiceReferences } from '../services/character-voice-references.js'
+import { incomingSceneAnchor } from '../services/scene-anchor.js'
+import { isRenderedShotAudioPending } from '../services/shot-sfx.js'
 import { nativeVisualPrompt } from '../../../shared/video-audio.mjs'
 import { logTaskError, logTaskPayload, logTaskStart, logTaskSuccess } from '../utils/task-logger.js'
 
 const app = new Hono()
+
+app.post('/:id/cancel', async c => {
+  const id = Number(c.req.param('id'))
+  if (!Number.isSafeInteger(id) || id < 1) return badRequest(c, 'ID render tidak valid.')
+  try {
+    await cancelVideoTask(id)
+    return success(c, { id, status: 'cancelled' })
+  } catch (error) { return c.json({ code: 409, message: safeTaskError(error) }, 409) }
+})
 
 app.post('/:id/recover', async c => {
   try {
@@ -139,12 +149,23 @@ app.post('/', async (c) => {
   }
 
   const videoBody = type === 'video' ? normalizeVideoRequest(body) : null
+  if (videoBody && [body.vast_instance_id, body.vast_offer_id].some(id =>
+    id != null && (!Number.isSafeInteger(id) || id < 1))) {
+    return badRequest(c, 'ID instance atau penawaran Vast.ai tidak valid.')
+  }
 
   try {
     if (type === 'video' && body.storyboard_id) {
-      const [latest] = await db.select().from(schema.sysTask).where(and(
+      if (body.request_id != null) {
+        if (typeof body.request_id !== 'string' || !/^[0-9a-f]{32}$/i.test(body.request_id)) {
+          return badRequest(c, 'ID permintaan video tidak valid.')
+        }
+        const existing = findVideoRequest(Number(body.storyboard_id), body.request_id)
+        if (existing) return created(c, existing)
+      }
+      const latest = db.select().from(schema.sysTask).where(and(
         eq(schema.sysTask.type, 'video'), eq(schema.sysTask.storyboardId, Number(body.storyboard_id))
-      )).orderBy(desc(schema.sysTask.id)).limit(1)
+      )).orderBy(desc(schema.sysTask.id)).limit(1).get()
       if (latest?.status === 'processing') return badRequest(c, '该分镜已有运行中的任务，请等待结果')
       if (latest?.status === 'failed' && body.force_new !== true) {
         return badRequest(c, '请先恢复原任务；重新生成需明确确认可能再次计费')
@@ -155,10 +176,12 @@ app.post('/', async (c) => {
     let configId: number | undefined = body.config_id
     let episodeResolution: string | undefined
     let storyboardDramaId: number | undefined
+    let videoShot: typeof schema.storyboards.$inferSelect | undefined
     let nativeAudio = false
     if (body.storyboard_id) {
       const [sb] = await db.select().from(schema.storyboards).where(eq(schema.storyboards.id, Number(body.storyboard_id)))
       if (sb) {
+        if (type === 'video') videoShot = sb
         const [ep] = await db.select().from(schema.episodes).where(eq(schema.episodes.id, sb.episodeId))
         const locked = type === 'image' ? ep?.imageConfigId : ep?.videoConfigId
         if (locked != null && configId == null) configId = locked
@@ -179,6 +202,34 @@ app.post('/', async (c) => {
       const effectiveConfig = configId
         ? (await getConfigById(configId)) ?? await getActiveConfig('video')
         : await getActiveConfig('video')
+      if (videoShot && !videoBody.first_frame_url && !videoBody.image_url &&
+          videoBody.workflow_preset !== 'lipsync_postpass' && videoBody.audio_driven_mode !== 'lipsync_postpass') {
+        const provider = effectiveConfig?.provider.toLowerCase()
+        const runpodServerless = provider === 'runpod' && effectiveConfig?.baseUrl?.includes('api.runpod.ai/v2')
+        const wanHasReferences = provider === 'aliyun' && (
+          videoBody.reference_image_urls.length || videoBody.reference_video_urls.length ||
+          videoBody.reference_audio_urls.length || videoBody.file_url || videoBody.link_url)
+        const anchor = videoShot.firstFrameImage || await incomingSceneAnchor(videoShot.episodeId, videoShot.id)
+        if (anchor && !runpodServerless) {
+          if (provider === 'volcengine' || wanHasReferences) {
+            const limit = provider === 'aliyun' ? 10 : 9
+            if (Array.isArray(videoBody.reference_image_urls) &&
+                !videoBody.reference_image_urls.includes(anchor) && videoBody.reference_image_urls.length < limit) {
+              videoBody.reference_image_urls = [...videoBody.reference_image_urls, anchor]
+            }
+            if (Array.isArray(videoBody.reference_image_urls) && anchor !== videoShot.firstFrameImage) {
+              const index = videoBody.reference_image_urls.indexOf(anchor)
+              if (index >= 0) {
+                videoBody.prompt = [videoBody.prompt,
+                  `Use @图片${index + 1} as the visual continuity reference for the opening of this shot.`,
+                ].filter(Boolean).join('\n\n')
+              }
+            }
+          } else {
+            videoBody.first_frame_url = anchor
+          }
+        }
+      }
       const validationError = validateVideoRequest(videoBody, effectiveConfig?.provider)
       if (validationError) return badRequest(c, validationError)
       if (!nativeAudio) {
@@ -200,14 +251,6 @@ app.post('/', async (c) => {
     })
     logTaskPayload('TaskAPI', 'request body', body)
 
-    // 视频生成时把项目视觉风格词注入提示词最前方（与图片侧的自动注入保持一致口径）
-    let videoPrompt = videoBody?.prompt
-    if (type === 'video' && String(videoPrompt || '').trim()) {
-      const dramaId = body.drama_id ?? storyboardDramaId ?? null
-      const stylePrompt = await getDramaStylePrompt(dramaId)
-      if (stylePrompt) videoPrompt = `${stylePrompt}，\n${videoPrompt}`
-    }
-
     const id = type === 'image'
       ? await generateImage({
         storyboardId: body.storyboard_id,
@@ -223,9 +266,10 @@ app.post('/', async (c) => {
       })
       : await generateVideo({
         forceNew: body.force_new === true,
+        requestId: body.storyboard_id ? body.request_id : undefined,
         storyboardId: body.storyboard_id,
         dramaId: body.drama_id,
-        prompt: videoPrompt,
+        prompt: videoBody!.prompt,
         model: videoBody!.model,
         referenceMode: 'reference',
         imageUrl: videoBody!.image_url,
@@ -247,6 +291,8 @@ app.post('/', async (c) => {
         audioDrivenMode: videoBody!.audio_driven_mode,
         workflowPreset: videoBody!.workflow_preset,
         blenderSequenceDir: videoBody!.blender_sequence_dir,
+        vastInstanceId: body.vast_instance_id,
+        vastOfferId: body.vast_offer_id,
         configId,
       })
 
@@ -265,7 +311,10 @@ app.get('/:id', async (c) => {
   const id = Number(c.req.param('id'))
   const [row] = await db.select().from(schema.sysTask)
     .where(eq(schema.sysTask.id, id))
-  return success(c, row || null)
+  return success(c, row ? {
+    ...row,
+    sfxPending: row.type === 'video' && isRenderedShotAudioPending(row.storyboardId, row.localPath),
+  } : null)
 })
 
 // GET /tasks — 按 type / storyboard_id / drama_id 过滤
@@ -286,6 +335,25 @@ app.get('/', async (c) => {
 // DELETE /tasks/:id
 app.delete('/:id', async (c) => {
   const id = Number(c.req.param('id'))
+  if (c.req.query('video_history_only') === 'true') {
+    const task = db.select().from(schema.sysTask).where(eq(schema.sysTask.id, id)).get()
+    if (!task) return success(c)
+    if (task.type !== 'video' || !task.status || !['completed', 'failed', 'cancelled'].includes(task.status)
+      || isRenderedShotAudioPending(task.storyboardId, task.localPath)) {
+      return c.json({ code: 409, message: 'Catatan ini belum bisa dibersihkan dari riwayat video.' }, 409)
+    }
+    db.delete(schema.sysTask).where(eq(schema.sysTask.id, id)).run()
+    return success(c)
+  }
+  if (c.req.query('failed_only') === 'true') {
+    const removed = db.delete(schema.sysTask)
+      .where(and(eq(schema.sysTask.id, id), eq(schema.sysTask.type, 'video'), eq(schema.sysTask.status, 'failed')))
+      .returning({ id: schema.sysTask.id }).get()
+    if (!removed && db.select({ id: schema.sysTask.id }).from(schema.sysTask).where(eq(schema.sysTask.id, id)).get()) {
+      return badRequest(c, 'Task is no longer a failed video task')
+    }
+    return success(c)
+  }
   const [task] = await db.select().from(schema.sysTask).where(eq(schema.sysTask.id, id))
   if (task?.status === 'processing') return badRequest(c, '任务运行中，暂不能删除')
   await db.delete(schema.sysTask).where(eq(schema.sysTask.id, id))

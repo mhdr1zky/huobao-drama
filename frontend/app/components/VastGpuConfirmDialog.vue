@@ -7,7 +7,7 @@
         </div>
 
         <h2 class="vast-confirm-title">{{ t('components.vastConfirm.title') }}</h2>
-        <p class="vast-confirm-sub">{{ t('components.vastConfirm.subtitle') }}</p>
+        <p class="vast-confirm-sub">{{ t(prepare ? 'components.vastPod.rentSubtitle' : 'components.vastConfirm.subtitle') }}</p>
 
         <div v-if="offer" class="vast-spec-card">
           <div class="vast-spec-row highlight">
@@ -61,7 +61,7 @@
 
         <div class="vast-protection-notice">
           <ShieldAlert :size="15" class="notice-icon" />
-          <span>{{ t('components.vastConfirm.autoDestroyNotice') }}</span>
+          <span>{{ t(prepare ? 'components.vastPod.keepNotice' : 'components.vastConfirm.autoDestroyNotice') }}</span>
         </div>
 
         <div class="vast-confirm-actions">
@@ -87,6 +87,7 @@ const { t } = useI18n()
 const props = defineProps({
   open: { type: Boolean, default: false },
   loading: { type: Boolean, default: false },
+  prepare: { type: Boolean, default: false },
   offer: { type: Object, default: null },
   credit: { type: Number, default: null },
   alreadyRunning: { type: Boolean, default: false },

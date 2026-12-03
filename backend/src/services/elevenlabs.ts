@@ -155,7 +155,16 @@ export async function listElevenLabsVoices(apiKey: string) {
 }
 
 export async function callTextToDialogue(payload: object, apiKey: string): Promise<Buffer> {
-  const response = await request('/v1/text-to-dialogue?output_format=mp3_44100_128', apiKey, payload)
+  return readAudio(await request('/v1/text-to-dialogue?output_format=mp3_44100_128', apiKey, payload))
+}
+
+export async function callSoundEffects(text: string, duration: number, apiKey: string): Promise<Buffer> {
+  return readAudio(await request('/v1/sound-generation?output_format=mp3_44100_128', apiKey, {
+    text, duration_seconds: duration, model_id: 'eleven_text_to_sound_v3', prompt_influence: 0.65,
+  }))
+}
+
+async function readAudio(response: Response): Promise<Buffer> {
   if (!response.headers.get('content-type')?.startsWith('audio/')) {
     await response.body?.cancel()
     throw new Error('ElevenLabs tidak mengembalikan berkas audio yang valid.')

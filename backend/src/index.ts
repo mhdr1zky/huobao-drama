@@ -1,4 +1,4 @@
-import 'dotenv/config'
+import './utils/crash-log.js'
 import { serve } from '@hono/node-server'
 import { serveStatic } from '@hono/node-server/serve-static'
 import { Hono } from 'hono'

@@ -1,4 +1,13 @@
-import { logTaskError, logTaskProgress, logTaskSuccess } from '../utils/task-logger.js'
+import { readFile } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
+import { and, eq, inArray, sql } from 'drizzle-orm'
+import { db, schema } from '../db/index.js'
+import { now } from '../utils/response.js'
+import { logTaskError, logTaskProgress, logTaskSuccess, logTaskWarn } from '../utils/task-logger.js'
+import { inspectComfyNodes, submitH3Warmup } from './comfyui-client.js'
 
 // ─── Vast.ai Dashboard API base ───────────────────────────────────────────────
 const VAST_API_BASE = 'https://console.vast.ai/api/v0'
@@ -39,22 +48,79 @@ export interface VastInstance {
   ports?: Record<string, any>
   gpu_name: string
   dph_total: number
+  storage_total_cost?: number
+  search?: { totalHour?: number; diskHour?: number }
+  instance?: { totalHour?: number; diskHour?: number }
   image?: string
 }
 
-// ─── Pod state (singleton per process) ────────────────────────────────────────
+type PodPhase = 'idle' | 'renting' | 'starting' | 'warming' | 'ready' | 'failed' | 'stopping' | 'stopped' | 'destroying'
+export type VastCompletionAction = 'default' | 'stop' | 'destroy'
 
-interface ActivePod {
-  instanceId: number
-  endpointUrl: string
-  createdAt: number
-  lastActivityAt: number
+class ComfyReadinessTimeout extends Error {}
+
+interface ManagedPod {
+  key: string
+  instanceId?: number
+  keepAlive: boolean
+  phase: PodPhase
+  instance?: VastInstance
+  error?: string
+  preparation?: Promise<string>
+  controller?: AbortController
   idleTimer?: NodeJS.Timeout
+  renders: number
+  completionAction: VastCompletionAction
+  completionTimer?: NodeJS.Timeout
+  renderFailed?: boolean
+  destroying?: boolean
+  startPending?: boolean
+  stopPending?: boolean
+  warmupController?: AbortController
 }
 
-let currentPod: ActivePod | null = null
+const managedPods = new Map<string, ManagedPod>()
+
+export function isVastAutoRent(baseUrl?: string | null): boolean {
+  if (!baseUrl) return true
+  try { return new URL(baseUrl).hostname === 'console.vast.ai' } catch { return false }
+}
+
+function managedPod(apiKey: string): ManagedPod {
+  const key = `vast_pod:${createHash('sha256').update(apiKey.trim()).digest('hex')}`
+  const cached = managedPods.get(key)
+  if (cached) return cached
+  const row = db.select({ value: schema.appSettings.value }).from(schema.appSettings)
+    .where(eq(schema.appSettings.key, key)).get()
+  const saved: { instanceId?: number; keepAlive?: boolean } = row ? JSON.parse(row.value) : {}
+  const preference = db.select({ value: schema.appSettings.value }).from(schema.appSettings)
+    .where(eq(schema.appSettings.key, `${key}:completion_action`)).get()?.value
+  const pod: ManagedPod = {
+    key, instanceId: saved.instanceId, keepAlive: Boolean(saved.keepAlive),
+    phase: saved.instanceId ? 'starting' : 'idle', renders: 0,
+    completionAction: preference === 'stop' || preference === 'destroy' ? preference : 'default',
+  }
+  managedPods.set(key, pod)
+  return pod
+}
+
+function saveManagedPod(pod: ManagedPod) {
+  if (!pod.instanceId) {
+    db.delete(schema.appSettings).where(eq(schema.appSettings.key, pod.key)).run()
+    return
+  }
+  const value = JSON.stringify({ instanceId: pod.instanceId, keepAlive: pod.keepAlive })
+  const updatedAt = now()
+  db.insert(schema.appSettings).values({ key: pod.key, value, updatedAt })
+    .onConflictDoUpdate({ target: schema.appSettings.key, set: { value, updatedAt } }).run()
+}
 
 // ─── Internal helpers ─────────────────────────────────────────────────────────
+
+function timeoutMsFromSeconds(value: string | undefined, fallbackSeconds: number): number {
+  const seconds = Number(value)
+  return (Number.isSafeInteger(seconds) && seconds > 0 ? seconds : fallbackSeconds) * 1_000
+}
 
 async function vastGet<T = any>(apiKey: string, path: string): Promise<T> {
   const res = await fetch(`${VAST_API_BASE}${path}`, {
@@ -95,10 +161,12 @@ async function vastRequest<T = any>(apiKey: string, method: string, path: string
 export async function checkVastAccount(apiKey: string): Promise<VastAccountInfo> {
   try {
     const data = await vastGet(apiKey, '/users/current/')
+    const credit = typeof data.credit === 'number' ||
+      (typeof data.credit === 'string' && data.credit.trim()) ? Number(data.credit) : undefined
     return {
       ok: true,
       email: data.email ?? data.username,
-      credit: typeof data.credit === 'number' ? data.credit : Number(data.credit ?? 0),
+      credit: Number.isFinite(credit) ? credit : undefined,
     }
   } catch (err: any) {
     return { ok: false, error: err.message ?? 'Failed to connect to Vast.ai' }
@@ -158,24 +226,48 @@ export async function searchBestGPUOffers(apiKey: string, maxDph = 1.2): Promise
   }
 }
 
-/**
- * Ambil list semua instance yang sedang aktif milik akun ini.
- * Endpoint: GET https://console.vast.ai/api/v1/instances/ (v1 menggantikan v0 yang deprecated)
- */
-export async function listInstances(apiKey: string): Promise<VastInstance[]> {
-  try {
+const instanceListRequests = new Map<string, Promise<VastInstance[]>>()
+
+async function fetchInstanceList(apiKey: string): Promise<VastInstance[]> {
+  for (let attempt = 0; ; attempt++) {
     const res = await fetch('https://console.vast.ai/api/v1/instances/', {
       headers: {
         Accept: 'application/json',
-        Authorization: `Bearer ${apiKey.trim()}`,
+        Authorization: `Bearer ${apiKey}`,
       },
       signal: AbortSignal.timeout(15_000),
     })
+    if (res.status === 429 && attempt < 2) {
+      const retryAfter = res.headers.get('Retry-After')
+      const retryMs = retryAfter && /^\d+$/.test(retryAfter)
+        ? Number(retryAfter) * 1000
+        : Date.parse(retryAfter ?? '') - Date.now()
+      const waitMs = Math.max(2_000 * 2 ** attempt, Number.isNaN(retryMs) ? 0 : retryMs)
+      if (waitMs <= 30_000) {
+        await res.body?.cancel().catch(() => {})
+        await delay(waitMs)
+        continue
+      }
+    }
     if (!res.ok) throw new Error(`Vast.ai GET /api/v1/instances/ → HTTP ${res.status}`)
     const data = await res.json()
-    return Array.isArray(data.instances) ? data.instances : []
+    if (!Array.isArray(data.instances)) throw new Error('Respons daftar instance Vast.ai tidak valid')
+    return data.instances
+  }
+}
+
+export async function listInstances(apiKey: string, strict = false): Promise<VastInstance[]> {
+  const key = apiKey.trim()
+  let request = instanceListRequests.get(key)
+  if (!request) {
+    request = fetchInstanceList(key).finally(() => instanceListRequests.delete(key))
+    instanceListRequests.set(key, request)
+  }
+  try {
+    return await request
   } catch (err: any) {
     logTaskError('VastAI', 'list-instances-failed', { error: err.message })
+    if (strict) throw err
     return []
   }
 }
@@ -205,18 +297,37 @@ const DEFAULT_H3_ONSTART = [
   'for d in ComfyUI-KJNodes ComfyUI-VideoHelperSuite comfyui-minimax-h3-audio-T8; do',
   '  [ -f "$d/requirements.txt" ] && "$PY" -m pip install -q --root-user-action=ignore -r "$d/requirements.txt"',
   'done',
-  '"$PY" -m pip install -q --root-user-action=ignore --no-deps molmo_utils',
+  '"$PY" -m pip install -q --root-user-action=ignore --no-deps molmo_utils accelerate==1.16.0 || exit 1',
   'M="$C/models"; H="https://huggingface.co"',
   'mkdir -p "$M/diffusion_models" "$M/loras" "$M/vae" "$M/text_encoders/Molmo2-8B-Minimax-H3/projections" "$M/text_encoders/Molmo2-8B-Minimax-H3/quantization"',
-  'dl() { if [ ! -s "$1" ]; then if command -v aria2c >/dev/null 2>&1; then aria2c -q -x 16 -s 16 -d "$(dirname "$1")" -o "$(basename "$1")" "$2"; else curl -sfL --retry 3 -o "$1" "$2"; fi; fi; }',
+  'dl() {',
+  '  [ -s "$1" ] && [ ! -e "$1.aria2" ] && return 0',
+  '  echo "[huobao] Downloading $(basename "$1")"',
+  '  if command -v aria2c >/dev/null 2>&1; then',
+  '    aria2c -q -c -x 16 -s 16 -k 16M --file-allocation=none --auto-file-renaming=false -d "$(dirname "$1")" -o "$(basename "$1").part" "$2" || return 1',
+  '  else',
+  '    curl -sfL --retry 3 -o "$1.part" "$2" || return 1',
+  '  fi',
+  '  mv -f "$1.part" "$1"',
+  '}',
+  'pids=()',
   'dl "$M/diffusion_models/PRISM_DMAD_PDMD_int8.safetensors" "$H/Woovee/h3-prism-dmad-pdmd-runpod/resolve/main/diffusion_models/PRISM_DMAD_PDMD_int8.safetensors" &',
+  'pids+=("$!")',
   'dl "$M/loras/h3-realism-people-t2v-i2v-r2v.safetensors" "$H/fal/MiniMax-H3-Realism-People-LoRA/resolve/main/h3-realism-people-t2v-i2v-r2v.safetensors" &',
+  'pids+=("$!")',
   'dl "$M/vae/minimax_h3_video_vae_int8_convrot.safetensors" "$H/Comfy-Org/MiniMax-H3/resolve/main/vae/minimax_h3_video_vae_int8_convrot.safetensors" &',
+  'pids+=("$!")',
+  'dl "$M/vae/minimax_h3_audio_vae_fp32.safetensors" "$H/Comfy-Org/MiniMax-H3/resolve/main/vae/minimax_h3_audio_vae_fp32.safetensors" &',
+  'pids+=("$!")',
   'MO="$M/text_encoders/Molmo2-8B-Minimax-H3"',
   'for f in molmo2_8b_int8_convrot.safetensors projections/molmo2-8b-h3-tap24-phaseb-pilot.safetensors config.json configuration_molmo2.py convrot_config.json convrot_runtime.py generation_config.json image_processing_molmo2.py merges.txt modeling_molmo2.py preprocessor_config.json processing_molmo2.py processor_config.json special_tokens_map.json tokenizer.json tokenizer_config.json vocab.json added_tokens.json chat_template.jinja video_preprocessor_config.json video_processing_molmo2.py quantization/convrot_runtime.py; do',
   '  dl "$MO/$f" "$H/Alissonerdx/Molmo2-8B-Minimax-H3/resolve/main/$f" &',
+  '  pids+=("$!")',
   'done',
-  'wait',
+  'download_failed=0',
+  'for pid in "${pids[@]}"; do wait "$pid" || download_failed=1; done',
+  'if [ "$download_failed" = 1 ]; then echo "[huobao] H3 model download failed"; exit 1; fi',
+  'echo "[huobao] H3 model downloads complete"',
   'if command -v supervisorctl >/dev/null 2>&1 && supervisorctl status comfyui >/dev/null 2>&1; then',
   '  supervisorctl restart comfyui || true',
   'else',
@@ -227,6 +338,42 @@ const DEFAULT_H3_ONSTART = [
   ') &',
 ].join('\n')
 
+async function attachRentalSshKey(apiKey: string, instanceId: number): Promise<void> {
+  const configuredPath = process.env.VAST_SSH_PUBLIC_KEY_PATH?.trim()
+  const keyPath = configuredPath || join(homedir(), '.ssh', 'id_ed25519.pub')
+  let sshKey: string
+  try {
+    const contents = (await readFile(keyPath, 'utf8')).trim()
+    const match = /^((?:ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(?:256|384|521))[ \t]+[A-Za-z0-9+/]+={0,2})(?:[ \t]+[^\r\n]*)?$/.exec(contents)
+    if (!match) {
+      logTaskWarn('VastAI', 'ssh-public-key-invalid', { instanceId })
+      return
+    }
+    sshKey = match[1]
+  } catch (error) {
+    logTaskWarn('VastAI', 'ssh-public-key-unavailable', {
+      instanceId,
+      source: configuredPath ? 'VAST_SSH_PUBLIC_KEY_PATH' : 'default-ed25519-public-key',
+      code: (error as NodeJS.ErrnoException).code,
+    })
+    return
+  }
+
+  try {
+    const result = await vastRequest<{ success?: boolean }>(apiKey, 'POST', `/instances/${instanceId}/ssh`, {
+      ssh_key: sshKey,
+    })
+    if (!result?.success) {
+      logTaskWarn('VastAI', 'ssh-key-attach-rejected', { instanceId })
+      return
+    }
+    logTaskSuccess('VastAI', 'ssh-key-attached', { instanceId })
+  } catch (error) {
+    const status = error instanceof Error ? /→ HTTP (\d{3})/.exec(error.message)?.[1] : undefined
+    logTaskWarn('VastAI', 'ssh-key-attach-failed', { instanceId, status })
+  }
+}
+
 export async function rentInstance(
   apiKey: string,
   offerId: number,
@@ -236,6 +383,7 @@ export async function rentInstance(
     runtype?: 'ssh' | 'jupyter' | 'args'
     env?: Record<string, string>
     onstart?: string
+    onRented?: (instanceId: number) => void
   } = {},
 ): Promise<{ instanceId: number; instanceApiKey?: string }> {
   const payload: Record<string, unknown> = {
@@ -260,165 +408,490 @@ export async function rentInstance(
     throw new Error(`Vast.ai tidak mengembalikan ID kontrak. Response: ${JSON.stringify(data).slice(0, 200)}`)
   }
 
+  opts.onRented?.(data.new_contract)
+  if (payload.runtype === 'ssh') {
+    await attachRentalSshKey(apiKey, data.new_contract)
+  }
   return { instanceId: data.new_contract, instanceApiKey: data.instance_api_key }
 }
 
-/**
- * Hancurkan instance – pastikan selalu dipanggil setelah selesai pakai!
- * Endpoint: DELETE /api/v0/instances/{id}/
- */
-export async function destroyInstance(apiKey: string, instanceId: number): Promise<void> {
+/** Delete a rental and report the result confirmed by Vast.ai. */
+export async function destroyInstance(apiKey: string, instanceId: number): Promise<boolean> {
   try {
     logTaskProgress('VastAI', 'destroy-instance', { instanceId })
-    await vastRequest(apiKey, 'DELETE', `/instances/${instanceId}/`)
-    if (currentPod?.instanceId === instanceId) {
-      if (currentPod.idleTimer) clearTimeout(currentPod.idleTimer)
-      currentPod = null
-    }
+    const result = await vastRequest<{ success?: boolean }>(apiKey, 'DELETE', `/instances/${instanceId}/`)
+    if (!result?.success) throw new Error('Vast.ai belum mengonfirmasi penghapusan pod')
     logTaskSuccess('VastAI', 'instance-destroyed', { instanceId })
-  } catch (e: any) {
-    logTaskError('VastAI', 'destroy-instance-failed', { instanceId, error: e.message })
+    return true
+  } catch (error) {
+    logTaskError('VastAI', 'destroy-instance-failed', { instanceId, error: (error as Error).message })
+    return false
   }
 }
 
-/** Alias untuk backward compat (dipanggil dari routes/settings.ts) */
 export const destroyPod = destroyInstance
 
-/**
- * Polling hingga instance `actual_status === 'running'` atau timeout.
- * Mengembalikan info instance yang sudah berjalan.
- */
 export async function waitForRunning(
   apiKey: string,
   instanceId: number,
-  timeoutMs = 600_000, // 10 menit untuk mengakomodasi download model & warmup container
+  timeoutMs = timeoutMsFromSeconds(process.env.VAST_INSTANCE_START_TIMEOUT_SECONDS, 1_200),
+  signal?: AbortSignal,
+  onStatus?: (instance: VastInstance) => void,
+  resuming = false,
 ): Promise<VastInstance> {
   const start = Date.now()
-  let attempt = 0
   while (Date.now() - start < timeoutMs) {
-    await new Promise(r => setTimeout(r, 8_000))
-    attempt++
-    try {
-      const instances = await listInstances(apiKey)
-      const inst = instances.find(i => i.id === instanceId)
-      if (!inst) {
-        logTaskProgress('VastAI', 'poll-instance-not-found', { instanceId, attempt })
-        continue
-      }
+    signal?.throwIfAborted()
+    const instances = await listInstances(apiKey)
+    signal?.throwIfAborted()
+    const instance = instances.find(item => item.id === instanceId)
+    if (instance) {
+      onStatus?.(instance)
       logTaskProgress('VastAI', 'poll-instance-status', {
-        instanceId,
-        actual_status: inst.actual_status,
-        intended_status: inst.intended_status,
-        attempt,
+        instanceId, actual_status: instance.actual_status, intended_status: instance.intended_status,
       })
-      if (inst.actual_status === 'running') return inst
-      if (inst.intended_status === 'stopped' || inst.actual_status === 'exited' || inst.actual_status === 'error') {
-        const reason = inst.status_msg?.trim() || `actual_status=${inst.actual_status}, intended_status=${inst.intended_status}`
-        await destroyInstance(apiKey, instanceId)
-        throw new Error(`Pod Vast.ai ${instanceId} gagal startup: ${reason}`)
+      if (instance.actual_status === 'running') return instance
+      const awaitingResume = resuming && Date.now() - start < 30_000
+      if (instance.actual_status === 'error' || (!awaitingResume &&
+        (instance.intended_status === 'stopped' || instance.actual_status === 'exited'))) {
+        throw new Error(`Pod Vast.ai #${instanceId} gagal startup (${instance.actual_status})`)
       }
-    } catch (err: any) {
-      if (err?.message?.startsWith('Pod Vast.ai ')) throw err
-      logTaskProgress('VastAI', 'poll-instance-error', { instanceId, attempt, error: err.message })
     }
+    await delay(8_000, undefined, { signal })
   }
   throw new Error(`Timeout (${timeoutMs / 1000}s) menunggu instance Vast.ai ${instanceId} running`)
 }
 
-/**
- * High-level helper: cari offer terbaik → sewa → tunggu running → kembalikan info instance.
- * Jika sudah ada pod aktif, langsung kembalikan tanpa sewa baru (reuse).
- */
-export async function getOrProvisionPod(
-  apiKey: string,
-  maxBudgetPerHour = 1.0,
-  opts: Parameters<typeof rentInstance>[2] = {},
-): Promise<{ instanceId: number; instance: VastInstance }> {
-  // Reuse pod yang masih aktif
-  if (currentPod) {
-    currentPod.lastActivityAt = Date.now()
-    resetIdleTimer(apiKey)
-    // Ambil info instance terbaru
-    const instances = await listInstances(apiKey)
-    const inst = instances.find(i => i.id === currentPod!.instanceId)
-    if (inst && inst.actual_status === 'running') {
-      return { instanceId: currentPod.instanceId, instance: inst }
+function validHourlyRate(rate: number | undefined) {
+  return typeof rate === 'number' && Number.isFinite(rate) && rate >= 0 ? rate : undefined
+}
+
+function podStatus(pod: ManagedPod) {
+  const instance = pod.instance
+  const running = instance?.actual_status === 'running'
+  return {
+    phase: pod.destroying ? 'destroying' as const : pod.stopPending ? 'stopping' as const : pod.phase,
+    instanceId: pod.instanceId,
+    gpuName: pod.instance?.gpu_name,
+    hourlyRate: pod.instance?.dph_total,
+    runningHourlyRate: (running ? validHourlyRate(instance?.instance?.totalHour) : undefined)
+      ?? validHourlyRate(instance?.search?.totalHour)
+      ?? (running ? validHourlyRate(instance?.dph_total) : undefined),
+    stoppedHourlyRate: validHourlyRate(instance?.instance?.diskHour)
+      ?? validHourlyRate(instance?.storage_total_cost)
+      ?? validHourlyRate(instance?.search?.diskHour),
+    providerStatus: pod.instance?.actual_status,
+    endpointUrl: !pod.destroying && !pod.stopPending && pod.phase === 'ready' && pod.instance ? buildInstanceEndpoint(pod.instance) : undefined,
+    keepAlive: pod.keepAlive,
+    busy: pod.renders > 0,
+    preparing: Boolean(pod.preparation),
+    completionAction: pod.completionAction,
+    error: pod.error,
+  }
+}
+
+export async function getManagedVastPodStatus(apiKey: string) {
+  const pod = managedPod(apiKey)
+  const instanceId = pod.instanceId
+  const phase = pod.phase
+  if (!instanceId || pod.preparation || pod.destroying || pod.startPending || pod.stopPending) return podStatus(pod)
+
+  const instance = (await listInstances(apiKey, true)).find(item => item.id === instanceId)
+  if (pod.instanceId !== instanceId || pod.phase !== phase || pod.preparation || pod.destroying || pod.startPending || pod.stopPending) {
+    return podStatus(pod)
+  }
+  if (!instance) {
+    clearManagedPod(pod)
+    return podStatus(pod)
+  }
+  pod.instance = instance
+  const stoppedPhase = getStoppedPhase(instance)
+  if (stoppedPhase) {
+    resetH3Warmup(pod)
+    pod.phase = stoppedPhase
+    resetIdleTimer(apiKey, pod)
+    return podStatus(pod)
+  }
+  if (pod.phase === 'stopping') return podStatus(pod)
+  if (instance.actual_status === 'running') {
+    const previousPhase = pod.phase
+    const endpoint = buildInstanceEndpoint(instance)
+    const ready = previousPhase === 'ready'
+      ? await comfyResponding(endpoint)
+      : await comfyReady(endpoint)
+    if (pod.instance === instance && pod.phase === previousPhase && !pod.preparation && !pod.destroying && !pod.stopPending) {
+      if (!ready && previousPhase === 'ready') resetH3Warmup(pod)
+      pod.phase = ready ? 'ready' : 'warming'
+      if (ready) {
+        if (previousPhase === 'failed' || previousPhase === 'warming') pod.error = undefined
+        if (!pod.idleTimer) resetIdleTimer(apiKey, pod)
+        startH3Warmup(pod, endpoint)
+      }
     }
-    // Pod sudah tidak ada, reset state
-    if (currentPod.idleTimer) clearTimeout(currentPod.idleTimer)
-    currentPod = null
+  } else if (pod.phase !== 'failed') {
+    resetH3Warmup(pod)
+    pod.phase = 'starting'
   }
-
-  logTaskProgress('VastAI', 'provision-start', { maxBudgetPerHour })
-
-  const offers = await searchBestGPUOffers(apiKey, maxBudgetPerHour)
-  if (!offers.length) {
-    throw new Error(
-      `Tidak ditemukan penawaran GPU dengan harga ≤ $${maxBudgetPerHour}/jam dan spesifikasi yang cukup. ` +
-      `Coba naikkan budget limit atau kurangi filter GPU di pengaturan.`,
-    )
-  }
-
-  const best = offers[0]
-  logTaskProgress('VastAI', 'offer-selected', {
-    offerId: best.id, gpu: best.gpu_name,
-    dph: best.dph_total, score: best.score,
-    location: best.geolocation,
-  })
-
-  const { instanceId } = await rentInstance(apiKey, best.id, opts)
-  logTaskSuccess('VastAI', 'instance-rented', { instanceId, offerId: best.id })
-
-  const instance = await waitForRunning(apiKey, instanceId)
-
-  currentPod = {
-    instanceId,
-    endpointUrl: buildInstanceEndpoint(instance),
-    createdAt: Date.now(),
-    lastActivityAt: Date.now(),
-  }
-  resetIdleTimer(apiKey)
-
-  return { instanceId, instance }
+  return podStatus(pod)
 }
 
-/** Alias lama – dipakai oleh vastai-video.ts */
-export async function getOrProvisionComfyUIPod(apiKey: string, maxBudgetPerHour = 1.0): Promise<string> {
-  const { instanceId, instance } = await getOrProvisionPod(apiKey, maxBudgetPerHour)
-  const endpoint = buildInstanceEndpoint(instance)
+function getStoppedPhase(instance: VastInstance) {
+  if (instance.actual_status === 'stopped') return 'stopped'
+  if (instance.intended_status !== 'stopped') return undefined
+  return instance.actual_status === 'exited' ? 'stopped' : 'stopping'
+}
+
+function assertPodCanRender(pod: ManagedPod) {
+  if (pod.destroying) throw new Error('Pod Vast.ai sedang dihapus')
+  if (pod.stopPending || pod.phase === 'stopping') throw new Error('Pod Vast.ai sedang dihentikan')
+  if (pod.startPending) throw new Error('Pod Vast.ai sedang dinyalakan')
+  if (pod.phase === 'stopped') throw new Error('Nyalakan kembali pod dari panel Vast.ai GPU sebelum merender.')
+}
+
+export async function getVastRenderEndpoint(apiKey: string, instanceId: number): Promise<string> {
+  const instance = (await listInstances(apiKey, true)).find(item => item.id === instanceId)
+  if (instance?.actual_status !== 'running' || !(instance.public_ipaddr || instance.ssh_host)) {
+    throw new Error(`Pod Vast.ai #${instanceId} asal belum dapat diakses. Status render belum terkonfirmasi.`)
+  }
+  return buildInstanceEndpoint(instance)
+}
+
+export function prepareManagedVastPod(apiKey: string, offerId?: number) {
+  const pod = managedPod(apiKey)
+  assertPodCanRender(pod)
+  pod.keepAlive = true
+  if (pod.idleTimer) clearTimeout(pod.idleTimer)
+  pod.idleTimer = undefined
+  if (pod.instanceId) saveManagedPod(pod)
+  void getOrProvisionComfyUIPod(apiKey, { offerId }).catch(() => {})
+  return podStatus(pod)
+}
+
+export function setVastCompletionAction(apiKey: string, action: VastCompletionAction) {
+  const pod = managedPod(apiKey)
+  const key = `${pod.key}:completion_action`
+  const updatedAt = now()
+  db.insert(schema.appSettings).values({ key, value: action, updatedAt })
+    .onConflictDoUpdate({ target: schema.appSettings.key, set: { value: action, updatedAt } }).run()
+  pod.completionAction = action
+  if (action === 'default') {
+    clearTimeout(pod.completionTimer)
+    pod.completionTimer = undefined
+  }
+  resetIdleTimer(apiKey, pod)
+  return { completionAction: action }
+}
+
+export function hasActiveVastRender(apiKey: string) {
+  return Boolean(db.select({ id: schema.sysTask.id }).from(schema.sysTask)
+    .innerJoin(schema.aiServiceConfigs, eq(schema.aiServiceConfigs.id, schema.sysTask.configId))
+    .where(and(eq(schema.sysTask.provider, 'vastai'), eq(sql`trim(${schema.aiServiceConfigs.apiKey})`, apiKey.trim()),
+      inArray(schema.sysTask.status, ['pending', 'queued', 'processing']))).get())
+}
+
+function scheduleCompletionAction(apiKey: string, pod: ManagedPod, instanceId: number) {
+  if (pod.completionAction === 'default') return
+  pod.completionTimer = setTimeout(() => {
+    pod.completionTimer = undefined
+    const action = pod.completionAction
+    if (action === 'default' || pod.instanceId !== instanceId || pod.renders || pod.renderFailed ||
+        pod.destroying || pod.startPending || pod.stopPending || !['ready', 'warming'].includes(pod.phase)) return
+    if (hasActiveVastRender(apiKey) || pod.preparation) {
+      scheduleCompletionAction(apiKey, pod, instanceId)
+      return
+    }
+    const request = action === 'stop' ? stopManagedVastPod(apiKey, instanceId) : destroyManagedVastPod(apiKey, instanceId)
+    void request.catch(error => {
+      logTaskWarn('VastAI', 'completion-action-failed', { instanceId, action, error: (error as Error).message })
+      pod.error = `Aksi otomatis Vast.ai gagal: ${(error as Error).message}`
+    })
+  }, 30_000)
+  pod.completionTimer.unref()
+}
+
+export function retainVastPod(apiKey: string): (completed?: boolean) => void {
+  const pod = managedPod(apiKey)
+  assertPodCanRender(pod)
+  if (!pod.renders && !pod.completionTimer) pod.renderFailed = false
+  clearTimeout(pod.completionTimer)
+  pod.completionTimer = undefined
+  pod.renders++
+  if (pod.idleTimer) clearTimeout(pod.idleTimer)
+  pod.idleTimer = undefined
+  return completed => {
+    pod.renders--
+    if (completed === false) pod.renderFailed = true
+    if (completed && !pod.renders && !pod.renderFailed && pod.instanceId) {
+      scheduleCompletionAction(apiKey, pod, pod.instanceId)
+    }
+    resetIdleTimer(apiKey, pod)
+  }
+}
+
+export async function startManagedVastPod(apiKey: string, instanceId: number) {
+  const pod = managedPod(apiKey)
+  if (pod.instanceId !== instanceId) throw new Error('Pod ini sudah berubah. Muat ulang status sebelum menyalakan.')
+  if (pod.destroying || pod.stopPending || pod.preparation || pod.renders) {
+    throw new Error('Tunggu sampai operasi yang aktif selesai sebelum menyalakan pod.')
+  }
+  if (pod.startPending) throw new Error('Pod Vast.ai sedang dinyalakan')
+  if (pod.phase !== 'stopped') throw new Error('Hanya pod yang sudah berhenti yang dapat dinyalakan.')
+
+  pod.startPending = true
   try {
-    await waitForComfyUIReady(endpoint)
-  } catch (err) {
-    await destroyInstance(apiKey, instanceId)
-    throw err
+    const result = await vastRequest<{ success?: boolean; msg?: string }>(apiKey, 'PUT', `/instances/${instanceId}/`, { state: 'running' })
+    if (!result?.success) throw new Error(result?.msg || 'Vast.ai belum mengonfirmasi permintaan start. Coba lagi.')
+    pod.phase = 'starting'
+    resetH3Warmup(pod)
+    pod.error = undefined
+    pod.keepAlive = true
+    resetIdleTimer(apiKey, pod)
+    saveManagedPod(pod)
+  } finally {
+    pod.startPending = false
   }
-  return endpoint
+  if (h3WarmupEnabled()) {
+    void getOrProvisionComfyUIPod(apiKey, { expectedInstanceId: instanceId, resuming: true }).catch(() => {})
+  }
+  return podStatus(pod)
 }
 
-async function waitForComfyUIReady(endpointUrl: string, timeoutMs = 900_000): Promise<void> {
-  const start = Date.now()
-  let httpReadyLogged = false
-  while (Date.now() - start < timeoutMs) {
+export async function stopManagedVastPod(apiKey: string, instanceId: number) {
+  const pod = managedPod(apiKey)
+  if (pod.instanceId !== instanceId) throw new Error('Pod ini sudah berubah. Muat ulang status sebelum menghentikan.')
+  if (pod.renders) throw new Error('Tunggu sampai render yang aktif selesai sebelum menghentikan pod.')
+  if (pod.preparation) throw new Error('Tunggu sampai penyiapan pod selesai sebelum menghentikannya.')
+  if (pod.destroying) throw new Error('Pod Vast.ai sedang dihapus')
+  if (pod.startPending) throw new Error('Pod Vast.ai sedang dinyalakan')
+  if (pod.stopPending || pod.phase === 'stopping' || pod.phase === 'stopped') return podStatus(pod)
+
+  pod.stopPending = true
+  try {
+    const result = await vastRequest<{ success?: boolean }>(apiKey, 'PUT', `/instances/${instanceId}/`, { state: 'stopped' })
+    if (!result?.success) throw new Error('Vast.ai belum mengonfirmasi permintaan stop. Coba lagi.')
+    pod.phase = 'stopping'
+    resetH3Warmup(pod)
+    pod.error = undefined
+    pod.keepAlive = true
+    saveManagedPod(pod)
+  } finally {
+    pod.stopPending = false
+    resetIdleTimer(apiKey, pod)
+  }
+  return podStatus(pod)
+}
+
+export async function destroyManagedVastPod(apiKey: string, instanceId: number): Promise<void> {
+  const pod = managedPod(apiKey)
+  if (pod.instanceId !== instanceId) throw new Error('Pod ini sudah berubah. Muat ulang status sebelum menghapus.')
+  if (pod.renders) throw new Error('Tunggu sampai render yang aktif selesai sebelum menghapus pod.')
+  if (pod.destroying) throw new Error('Pod Vast.ai sedang dihapus')
+  if (pod.startPending) throw new Error('Pod Vast.ai sedang dinyalakan')
+  if (pod.stopPending || pod.phase === 'stopping') throw new Error('Pod Vast.ai sedang dihentikan')
+  pod.destroying = true
+  if (!(await destroyInstance(apiKey, instanceId))) {
+    pod.destroying = false
+    throw new Error('Vast.ai belum mengonfirmasi penghapusan pod. Coba lagi.')
+  }
+  clearManagedPod(pod)
+}
+
+function clearManagedPod(pod: ManagedPod) {
+  pod.controller?.abort()
+  clearTimeout(pod.completionTimer)
+  pod.completionTimer = undefined
+  if (pod.idleTimer) clearTimeout(pod.idleTimer)
+  pod.instanceId = undefined
+  pod.instance = undefined
+  resetH3Warmup(pod)
+  pod.controller = undefined
+  pod.preparation = undefined
+  pod.idleTimer = undefined
+  pod.destroying = false
+  pod.phase = 'idle'
+  pod.keepAlive = false
+  pod.error = undefined
+  saveManagedPod(pod)
+}
+
+export function getOrProvisionComfyUIPod(
+  apiKey: string,
+  { offerId, expectedInstanceId, resuming }: { offerId?: number; expectedInstanceId?: number; resuming?: boolean } = {},
+): Promise<string> {
+  const pod = managedPod(apiKey)
+  try {
+    assertPodCanRender(pod)
+  } catch (error) {
+    return Promise.reject(error)
+  }
+  if (expectedInstanceId && pod.instanceId !== expectedInstanceId) {
+    return Promise.reject(new Error('Pod yang dipilih sudah tidak tersedia. Periksa status Vast.ai sebelum melanjutkan.'))
+  }
+  if (pod.preparation) return pod.preparation
+
+  const controller = new AbortController()
+  const { signal } = controller
+  pod.controller = controller
+  pod.error = undefined
+  if (!pod.instanceId) pod.phase = 'renting'
+  const prepare = async () => {
+    let monitorStartup = false
     try {
-      const res = await fetch(`${endpointUrl}/object_info`, { signal: AbortSignal.timeout(8_000) })
-      if (res.ok) {
-        if (!httpReadyLogged) {
-          httpReadyLogged = true
-          logTaskProgress('VastAI', 'comfyui-http-up-waiting-nodes', { endpointUrl })
+      let instance: VastInstance | undefined
+      if (pod.instanceId) {
+        const instances = await listInstances(apiKey, true)
+        signal.throwIfAborted()
+        instance = instances.find(item => item.id === pod.instanceId)
+        const stoppedPhase = instance && getStoppedPhase(instance)
+        if (stoppedPhase && !resuming) {
+          pod.phase = stoppedPhase
+          assertPodCanRender(pod)
         }
-        const info = await res.json() as Record<string, unknown>
-        if ('MolmoH3ReferenceToVideo' in info && 'MiniMaxH3AudioLatentControlT8' in info && 'VHS_VideoCombine' in info) {
-          logTaskSuccess('VastAI', 'comfyui-http-ready', { endpointUrl, nodesReady: true })
-          return
+        if (!instance) {
+          pod.instanceId = undefined
+          pod.instance = undefined
+          resetH3Warmup(pod)
+          saveManagedPod(pod)
+          if (expectedInstanceId || (pod.keepAlive && !offerId)) {
+            throw new Error('Pod yang disiapkan sudah berakhir. Konfirmasi sewa baru untuk melanjutkan.')
+          }
         }
       }
-    } catch { /* container/setup masih berjalan */ }
-    await new Promise(r => setTimeout(r, 8_000))
+      if (!pod.instanceId) {
+        pod.phase = 'renting'
+        const offers = await searchBestGPUOffers(apiKey, 1)
+        const offer = offerId ? offers.find(item => item.id === offerId) : offers[0]
+        if (!offer) throw new Error('Penawaran GPU tidak tersedia. Periksa penawaran terbaru dan coba lagi.')
+        logTaskProgress('VastAI', 'offer-selected', { offerId: offer.id, gpu: offer.gpu_name, dph: offer.dph_total })
+        await rentInstance(apiKey, offer.id, {
+          onRented(instanceId) {
+            monitorStartup = true
+            pod.instanceId = instanceId
+            pod.phase = 'starting'
+            saveManagedPod(pod)
+            logTaskSuccess('VastAI', 'instance-rented', { instanceId, offerId: offer.id })
+          },
+        })
+      }
+      signal.throwIfAborted()
+      monitorStartup = true
+      if (instance?.actual_status !== 'running') {
+        pod.phase = 'starting'
+        instance = await waitForRunning(apiKey, pod.instanceId!, undefined, signal, status => { pod.instance = status }, resuming)
+      }
+      pod.instance = instance
+      pod.phase = 'warming'
+      const endpoint = buildInstanceEndpoint(instance)
+      await waitForComfyUIReady(endpoint, signal)
+      signal.throwIfAborted()
+      pod.phase = 'ready'
+      resetIdleTimer(apiKey, pod)
+      startH3Warmup(pod, endpoint)
+      return endpoint
+    } catch (error) {
+      if (!signal.aborted && !pod.destroying && pod.phase !== 'stopping' && pod.phase !== 'stopped') {
+        if (pod.keepAlive && pod.instanceId && error instanceof ComfyReadinessTimeout) {
+          // Manually prepared pods stay available while the panel continues checking readiness.
+          logTaskWarn('VastAI', 'manual-pod-still-warming', { instanceId: pod.instanceId })
+        } else {
+          if (pod.instanceId && monitorStartup && !pod.keepAlive) {
+            pod.destroying = true
+            if (await destroyInstance(apiKey, pod.instanceId)) clearManagedPod(pod)
+            pod.destroying = false
+          }
+          pod.phase = 'failed'
+          pod.error = (error as Error).message
+        }
+      }
+      throw error
+    } finally {
+      if (pod.controller === controller) {
+        pod.preparation = undefined
+        pod.controller = undefined
+      }
+    }
   }
-  throw new Error(`ComfyUI + node H3 di ${endpointUrl} belum siap setelah ${Math.round(timeoutMs / 1000)}s`)
+  pod.preparation = prepare()
+  return pod.preparation
 }
 
-// ─── Internal ─────────────────────────────────────────────────────────────────
+async function comfyReady(endpointUrl: string, signal?: AbortSignal): Promise<boolean> {
+  const timeout = AbortSignal.timeout(21_000)
+  const probeSignal = signal ? AbortSignal.any([signal, timeout]) : timeout
+  try {
+    return (await inspectComfyNodes(endpointUrl, undefined, 'h3_audio_driven', true, probeSignal)).ok
+  } catch { return false }
+}
+
+function h3WarmupEnabled(): boolean {
+  return process.env.VAST_H3_WARMUP !== 'false'
+}
+
+async function readH3Warmup(endpoint: string, promptId: string, signal?: AbortSignal) {
+  const timeout = AbortSignal.timeout(8_000)
+  const response = await fetch(`${endpoint}/history/${encodeURIComponent(promptId)}`, {
+    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+  })
+  if (!response.ok) throw new Error(`Riwayat warm-up H3 tidak dapat dibaca (${response.status})`)
+  return ((await response.json())[promptId]?.status ?? null) as { completed?: boolean; status_str?: string } | null
+}
+
+function resetH3Warmup(pod: ManagedPod) {
+  pod.warmupController?.abort()
+  pod.warmupController = undefined
+}
+
+function startH3Warmup(pod: ManagedPod, endpoint: string) {
+  if (!h3WarmupEnabled() || pod.warmupController || pod.renders) return
+  const controller = new AbortController()
+  pod.warmupController = controller
+  const instanceId = pod.instanceId
+  logTaskProgress('VastAI', 'h3-warmup-starting', { instanceId })
+  void runH3Warmup(endpoint, controller.signal).then(() => {
+    if (!controller.signal.aborted) logTaskSuccess('VastAI', 'h3-warmup-completed', { instanceId })
+  }).catch(error => {
+    if (!controller.signal.aborted) logTaskWarn('VastAI', 'h3-warmup-failed', { instanceId, error: (error as Error).message })
+  })
+}
+
+async function runH3Warmup(endpoint: string, signal: AbortSignal) {
+  const promptId = await submitH3Warmup(endpoint, signal)
+  const timeoutMs = timeoutMsFromSeconds(process.env.VAST_H3_WARMUP_TIMEOUT_SECONDS, 600)
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    signal.throwIfAborted()
+    const status = await readH3Warmup(endpoint, promptId, signal).catch(() => undefined)
+    if (status?.completed && status.status_str === 'success') return
+    if (status?.status_str === 'error') {
+      throw new Error(`ComfyUI melaporkan kegagalan warm-up H3 (prompt ${promptId})`)
+    }
+    const remaining = deadline - Date.now()
+    if (remaining > 0) await delay(Math.min(2_000, remaining), undefined, { signal })
+  }
+  throw new ComfyReadinessTimeout(`Warm-up H3 belum selesai setelah ${timeoutMs / 1000}s`)
+}
+
+async function comfyResponding(endpointUrl: string): Promise<boolean> {
+  try {
+    const response = await fetch(`${endpointUrl}/system_stats`, { signal: AbortSignal.timeout(4_000) })
+    return response.ok
+  } catch { return false }
+}
+
+async function waitForComfyUIReady(endpointUrl: string, signal: AbortSignal): Promise<void> {
+  const timeoutMs = timeoutMsFromSeconds(process.env.VAST_COMFY_READY_TIMEOUT_SECONDS, 1_200)
+  const start = Date.now()
+  while (Date.now() - start < timeoutMs) {
+    signal.throwIfAborted()
+    if (await comfyReady(endpointUrl, signal)) {
+      logTaskSuccess('VastAI', 'comfyui-http-ready', { endpointUrl })
+      return
+    }
+    const remainingMs = timeoutMs - (Date.now() - start)
+    if (remainingMs > 0) await delay(Math.min(8_000, remainingMs), undefined, { signal })
+  }
+  throw new ComfyReadinessTimeout(`ComfyUI dan node H3 belum siap setelah ${timeoutMs / 1000}s`)
+}
 
 function buildInstanceEndpoint(inst: VastInstance): string {
   const host = inst.public_ipaddr ?? inst.ssh_host ?? '127.0.0.1'
@@ -427,13 +900,16 @@ function buildInstanceEndpoint(inst: VastInstance): string {
   return `http://${host}:${port}`
 }
 
-function resetIdleTimer(apiKey: string, idleMinutes = Number(process.env.VAST_IDLE_MINUTES || 45)) {
-  if (!currentPod) return
-  if (currentPod.idleTimer) clearTimeout(currentPod.idleTimer)
-  currentPod.idleTimer = setTimeout(() => {
-    if (currentPod) {
-      logTaskProgress('VastAI', 'idle-timeout-triggered', { instanceId: currentPod.instanceId, idleMinutes })
-      void destroyInstance(apiKey, currentPod.instanceId)
-    }
+function resetIdleTimer(apiKey: string, pod: ManagedPod) {
+  if (pod.idleTimer) clearTimeout(pod.idleTimer)
+  pod.idleTimer = undefined
+  if (pod.destroying || pod.stopPending || pod.keepAlive || pod.completionAction !== 'default' || pod.renders || pod.phase !== 'ready' || !pod.instanceId) return
+  const instanceId = pod.instanceId
+  const idleMinutes = Number(process.env.VAST_IDLE_MINUTES || 45)
+  pod.idleTimer = setTimeout(() => {
+    void destroyManagedVastPod(apiKey, instanceId).catch(error => {
+      logTaskWarn('VastAI', 'idle-destroy-failed', { instanceId, error: (error as Error).message })
+    })
   }, idleMinutes * 60 * 1000)
+  pod.idleTimer.unref()
 }

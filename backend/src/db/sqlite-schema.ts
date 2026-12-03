@@ -12,6 +12,8 @@ export const sqliteSchemaStatements = [
     title TEXT NOT NULL,
     description TEXT,
     genre TEXT,
+    production_format TEXT,
+    mood TEXT,
     style TEXT DEFAULT '3d',
     aspect_ratio TEXT DEFAULT '16:9',
     total_episodes INTEGER DEFAULT 1,
@@ -355,6 +357,46 @@ export const stylePresetSeeds = [
     prompt: 'black and white manga illustration, high-contrast monochrome ink work, dynamic hatching and cross-hatching shading, bold solid blacks with dramatic negative space, screentone gray gradation, expressive confident ink linework, cinematic noir lighting, professional manga page quality, consistent character design across shots, strictly no color, avoid grayscale blur smudging, avoid painterly soft edges, avoid photorealism, avoid 3D render look',
     description: '黑白漫/ Noir 高对比墨水风',
   },
+  {
+    name: 'Modern Chinese Drama', value: 'dracin-modern', sortOrder: 10,
+    prompt: "Modern Chinese Drama cinematography. Soft luminous key light, polished contemporary locations, elegant color grade, gentle dolly moves and intimate reaction close-ups; adapt these choices to the shot setting and preserve its characters and action.",
+    description: "Soft luminous key light, polished contemporary locations, elegant color grade, gentle dolly moves and intimate reaction close-ups.",
+  },
+  {
+    name: 'Sitcom Comedy', value: 'sitcom', sortOrder: 11,
+    prompt: "Sitcom Comedy cinematography. Bright even studio lighting, warm lively palette, clear ensemble blocking, medium two-shots and quick cuts to comic reactions; adapt these choices to the shot setting and preserve its characters and action.",
+    description: "Bright even studio lighting, warm lively palette, clear ensemble blocking, medium two-shots and quick cuts to comic reactions.",
+  },
+  {
+    name: 'Stand-up Stage', value: 'stand-up', sortOrder: 12,
+    prompt: "Stand-up Stage cinematography. Warm stage spotlight against a subdued backdrop, stable medium framing, occasional close-ups, natural gestures and held pauses for punchlines; adapt these choices to the shot setting and preserve its characters and action.",
+    description: "Warm stage spotlight against a subdued backdrop, stable medium framing, occasional close-ups, natural gestures and held pauses for punchlines.",
+  },
+  {
+    name: 'Chinese Period Drama', value: 'dracin-period', sortOrder: 13,
+    prompt: "Chinese Period Drama cinematography. Lantern-lit practicals, soft haze, rich fabric textures, layered architectural framing, restrained jewel tones and graceful tracking shots; adapt these choices to the shot setting and preserve its characters and action.",
+    description: "Lantern-lit practicals, soft haze, rich fabric textures, layered architectural framing, restrained jewel tones and graceful tracking shots.",
+  },
+  {
+    name: 'Atmospheric Horror', value: 'horror', sortOrder: 14,
+    prompt: "Atmospheric Horror cinematography. Low-key lighting, desaturated colors, deep negative space, deliberate slow push-ins and restrained reveals; adapt these choices to the shot setting and preserve its characters and action.",
+    description: "Low-key lighting, desaturated colors, deep negative space, deliberate slow push-ins and restrained reveals.",
+  },
+  {
+    name: 'Observational Documentary', value: 'documentary', sortOrder: 15,
+    prompt: "Observational Documentary cinematography. Available light, realistic colors, candid eye-level framing, restrained handheld motion and unhurried coverage; adapt these choices to the shot setting and preserve its characters and action.",
+    description: "Available light, realistic colors, candid eye-level framing, restrained handheld motion and unhurried coverage.",
+  },
+  {
+    name: 'Cyberpunk Sci-fi', value: 'cyberpunk', sortOrder: 16,
+    prompt: "Cyberpunk Sci-fi cinematography. Neon cyan and magenta practicals, wet reflective surfaces, atmospheric urban depth, high contrast and controlled camera movement; adapt these choices to the shot setting and preserve its characters and action.",
+    description: "Neon cyan and magenta practicals, wet reflective surfaces, atmospheric urban depth, high contrast and controlled camera movement.",
+  },
+  {
+    name: 'Intimate Romance', value: 'romance', sortOrder: 17,
+    prompt: "Intimate Romance cinematography. Diffused natural light, warm skin tones, muted palette, gentle camera motion and held close-ups during emotional beats; adapt these choices to the shot setting and preserve its characters and action.",
+    description: "Diffused natural light, warm skin tones, muted palette, gentle camera motion and held close-ups during emotional beats.",
+  },
 ]
 
 /**
@@ -391,6 +433,10 @@ export function initSqliteSchema(sqlite: Database.Database) {
     sqlite.exec(statement)
   }
   // 兼容已安装的桌面版；仅增加任务恢复元数据，不改写历史生成结果。
+  const dramaColumns = new Set((sqlite.prepare('PRAGMA table_info(dramas)').all() as { name: string }[]).map(c => c.name))
+  for (const name of ['production_format', 'mood']) {
+    if (!dramaColumns.has(name)) sqlite.exec(`ALTER TABLE dramas ADD COLUMN ${name} TEXT`)
+  }
   const taskColumns = new Set((sqlite.prepare('PRAGMA table_info(sys_task)').all() as { name: string }[]).map(c => c.name))
   for (const [name, type] of Object.entries({ config_id: 'INTEGER', config_base_url: 'TEXT', stage: 'TEXT', error_code: 'TEXT' })) {
     if (!taskColumns.has(name)) sqlite.exec(`ALTER TABLE sys_task ADD COLUMN ${name} ${type}`)

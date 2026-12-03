@@ -34,6 +34,7 @@ ENV NODE_ENV=production \
     HUOBAO_DATA_DIR=/app/data \
     SQLITE_PATH=/app/data/huobao.sqlite3 \
     WORKSPACE_PATH=/app/data/workspace \
+    HUOBAO_COMFY_WORKFLOWS_DIR=/app/workspace-template/workflows \
     FRONTEND_DIST=/app/frontend-dist
 
 # ffprobe-static 不包含 Linux ARM64 二进制；两个架构统一使用系统媒体工具。

@@ -1,4 +1,26 @@
 {
+  "productionDirection": {
+    "edit": "スタイルと雰囲気を編集",
+    "title": "スタイルと雰囲気",
+    "visualStyle": "映像スタイル",
+    "examples": "映像スタイルの例",
+    "projectScope": "設定はプロジェクト内の全エピソードと新規動画の生成に適用されます。",
+    "saved": "保存しました",
+    "fields": {
+      "production_format": {
+        "label": "形式",
+        "example": "例：短編シリーズ、短編映画、スタンドアップ"
+      },
+      "genre": {
+        "label": "ジャンル",
+        "example": "例：コメディ、恋愛、ホラー"
+      },
+      "mood": {
+        "label": "雰囲気",
+        "example": "例：軽快、温かい、緊迫"
+      }
+    }
+  },
   "app": {
     "title": "火宝ショートドラマ",
     "updateAvailable": "新バージョン v{version} があります。「設定 → 更新について」でアップグレードできます"
@@ -94,6 +116,53 @@
     "confirmDialog": {
       "title": "削除の確認"
     },
+    "vastPod": {
+      "completionLabel": "全レンダー完了後",
+      "completionDefault": "既定",
+      "completionStop": "自動停止",
+      "completionDestroy": "自動削除",
+      "completionHint": "最後のレンダー成功から30秒後、待機中のタスクがなければ実行します。",
+      "completionDestroyHint": "マシンとデータは完全に削除されます。",
+      "completionStopHint": "データは保持され、ストレージ料金は継続します。",
+      "runningCost": "稼働中",
+      "stoppedCost": "停止中（ストレージ）",
+      "trackedCost": "パネルを開いてからの推定費用",
+      "balanceUnavailable": "残高を取得できません",
+      "stop": "マシンを停止",
+      "stopMessage": "Vast.ai のインスタンス #{id} を停止しますか？データは保持され、ストレージ料金は引き続き発生します。",
+      "start": "マシンを起動",
+      "startMessage": "Vast.ai のインスタンス #{id} を起動しますか？GPU の利用料金が再び発生します。",
+      "stoppedNotice": "マシンを起動し、ComfyUI の準備が整ってからレンダリングしてください。",
+      "checkingOffer": "GPU のオファーを検索中…",
+      "setupProgress": "GPU の準備状況",
+      "setupHint": {
+        "renting": "Vast.ai によるレンタルの確認を待っています。",
+        "starting": "Vast.ai が GPU コンテナを準備しています。",
+        "warming": "モデルをダウンロードまたは読み込み中です。サーバーの準備ができると ComfyUI のアドレスが表示されます。"
+      },
+      "refresh": "更新",
+      "prepare": "マシンを準備",
+      "destroy": "マシンを削除",
+      "inUse": "実行中のレンダリングが完了するまでお待ちください。",
+      "destroyMessage": "Vast.ai ポッド #{id} を削除しますか？レンタルが終了し、ポッド内のファイルが削除されます。",
+      "rentSubtitle": "レンダリング前に GPU とモデルを準備します。",
+      "keepNotice": "このポッドは削除するまでレンタルされます。",
+      "refreshFailed": "Vast.ai の状態を取得できませんでした。",
+      "noOffer": "利用できる GPU のオファーがありません。",
+      "comfyAddress": "ComfyUI のアドレス",
+      "status": {
+        "idle": "未レンタル",
+        "stopping": "マシンを停止中",
+        "stopped": "マシンは停止済み",
+        "renting": "レンタル中",
+        "starting": "ポッドを起動中",
+        "warming": "モデル / ComfyUI を準備中",
+        "ready": "準備完了",
+        "rendering": "レンダリング中",
+        "failed": "失敗",
+        "destroying": "削除中"
+      }
+    },
     "vastConfirm": {
       "title": "Vast.ai GPU レンタル確認",
       "subtitle": "GPU を起動する前にマシン構成と推定価格をご確認ください：",
@@ -105,8 +174,8 @@
       "location": "ホスト地域",
       "balance": "アカウント残高",
       "warmup": "初回ウォームアップ",
-      "warmupVal": "約 3 - 5 分（初回起動のみ）",
-      "warmupNotice": "ウォームアップ説明：初回の起動時はコンテナ取得とモデル読み込み（約20GB）に約3〜5分かかります。インスタンス稼働中の次回以降のカットは即時開始（0秒）されます。",
+      "warmupVal": "ホストとモデルのダウンロード状況によります",
+      "warmupNotice": "ホストにコンテナやモデルがない場合、初回の準備には時間がかかることがあります。Vast.ai GPU パネルで状況を確認できます。",
       "autoDestroyNotice": "残高保護：新しいタスクがない場合、15 分間のアイドル後に GPU インスタンスは自動破棄されます。",
       "confirmBtn": "続行して GPU をレンタル",
       "reusingActive": "アクティブな Vast.ai ポッド #{id} ({gpu}) を再利用中"
@@ -599,6 +668,15 @@
       "goBack": "処理に戻る"
     },
     "asset": {
+      "characterDetails": "キャラクター詳細",
+      "characterSheetExample": "キャラクター参照シートの例",
+      "characterSheetBody": "立ち姿の全身",
+      "characterSheetNeutral": "無表情の顔アップ",
+      "characterSheetSmile": "笑顔",
+      "characterSheetAngry": "怒り",
+      "characterSheetSad": "悲しみ",
+      "characterSheetApply": "この配置をプロンプトに適用",
+      "characterSheetHint": "プロンプトを保存してからキャラクター画像を生成します。参照に使う前に、すべてのパネルで顔が一致しているか確認してください。",
       "fallbackType": "資産",
       "typeChar": "キャラクター資産",
       "typeScene": "シーン資産",
@@ -769,6 +847,7 @@
       "promptGenerated": "分镜 #{n} の動画プロンプトを生成しました"
     },
     "ref": {
+      "automatic": "自動選択",
       "title": "参照素材",
       "copy": "キャラクター / シーン / 小道具を動画参照として紐付け",
       "boundCount": "{bound}/{total} 紐付け済み",
@@ -784,9 +863,21 @@
       "empty": "この話にはシーン、キャラクター、小道具がまだありません。先に「資産」で素材を抽出すると紐付けできます。"
     },
     "vid": {
+      "batchChooseShots": "開始するにはショットを1つ以上選択してください。動画があるショットを選ぶと再生成できます。",
+      "cancelRender": "レンダリングをキャンセル",
+      "renderCancelled": "レンダリングをキャンセルしました",
+      "renderTimingLast": "前回のレンダリング {duration}",
+      "renderTimingEstimate": "目安 {duration}（{count} 件）",
+      "renderTimingEmpty": "レンダリング時間の目安はまだありません",
+      "processingSfx": "レンダリング完了 · 効果音を処理中",
+      "waitingForRenderOutput": "レンダリング結果を待機中",
       "shotCount": "{n} ショット",
       "doneCount": "{done}/{total} 生成済み",
-      "batchVideos": "動画一括生成",
+      "batchVideos": "エピソードを一括生成",
+      "batchPartial": "{total} 件中 {done} 件の動画タスクを開始しました。タスクパネルで状況を確認できます。",
+      "batchPodUnavailable": "残りの動画タスクに使う Vast.ai の Pod を利用できません。",
+      "batchWaitForActive": "実行中の Vast.ai レンダリングが完了してから、一括処理を開始してください。",
+      "batchStatusUnavailable": "レンダリング状況を確認できないため、次のショットを送信する前にキューを停止しました。",
       "emptyTitle": "先に分镜を生成",
       "emptyDesc": "動画タスクは分镜分解の結果から作られます。先に分镜説明と動画プロンプトを生成してから、動画を一括生成してください。",
       "lockedModel": "この話の動画モデル：",
@@ -806,6 +897,9 @@
       "emptyGenerating": "動画を生成中…",
       "emptyNoVideo": "動画がまだ生成されていません",
       "emptyGeneratingDesc": "生成完了後、ここでプレビューできます",
+      "renderProgress": "ComfyUI ノードの進捗 {percent}%",
+      "submitting": "動画リクエストを送信中",
+      "saving": "動画を保存中",
       "emptyNoVideoDesc": "下のボタンでこの分镜の動画を生成します",
       "generateVideo": "動画を生成",
       "history": "動画履歴",
@@ -852,14 +946,17 @@
       "uploadRefAudio": "参照音声をアップロード ({used}/{limit})",
       "refAudioHint": "参照音声には参照画像または動画が 1 つ以上必要です",
       "params": "生成パラメータ",
-      "duration": "分镜の長さ",
-      "durationUnit": "秒（2-30）",
-      "durationHint": "変更すると分镜に即時保存され、リストとバッチ生成にも反映されます",
-      "effective": "{model} · {res} · {dur}秒",
+      "effective": "{model} · {res}",
+      "storyboardTiming": "尺は絵コンテの展開と台詞に従います",
+      "audioTiming": "尺は台詞の音声トラックに従います",
       "boundRefs": "绑定参照画像",
       "noBoundRefs": "绑定された素材なし（中央の「参照素材」で绑定）"
     },
     "tasks": {
+      "reset": "タスクをリセット",
+      "confirmReset": "このエピソードの完了、失敗、またはキャンセル済みの動画タスク履歴を {n} 件完全に削除しますか？保存済みの動画ファイルは引き続き利用できます。",
+      "resetDone": "動画タスク記録を {n} 件リセットしました。",
+      "resetIncomplete": "一部の記録をリセットできませんでした。最新の状態を確認して再試行してください。",
       "title": "生成タスク一覧",
       "meta": "作成日時の降順 · {n} 件のタスク",
       "emptyTitle": "生成タスクがありません",
@@ -932,6 +1029,7 @@
     },
     "resolution": {
       "smooth": "標準",
+      "fastPreview": "高速プレビュー",
       "hd": "高画質",
       "uhd": "超高画質"
     },
@@ -943,6 +1041,7 @@
       "restore": "動画を復旧",
       "newGeneration": "再生成",
       "downloadFailed": "動画は生成済みですが配信または保存に失敗しました。復旧してください。",
+      "renderStatusUnknown": "ComfyUI のレンダリング状況を確認できません。復元から同じタスクを確認してください。",
       "unknownSubmission": "送信結果が不明です。再生成前に上流のタスクを確認してください。",
       "downloading": "動画生成済み・ダウンロード中",
       "diagnostics": "診断情報をコピー",

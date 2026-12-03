@@ -9,7 +9,6 @@
       </button>
       <div class="head-info">
         <h1 class="page-title">{{ drama.title }}</h1>
-        <span v-if="drama.style" class="tag tag-accent">{{ localizedStyleName(drama.style, t) }}</span>
         <div class="page-meta">
           <span class="meta-item">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
@@ -32,6 +31,8 @@
         {{ t('detail.head.addEpisode') }}
       </button>
     </div>
+
+    <ProjectProductionDirection class="card" :drama="drama" @saved="drama = { ...drama, ...$event }" />
 
     <!-- 主 Tab：剧集列表 / 素材库 -->
     <nav class="page-tabs">
@@ -568,7 +569,6 @@ import { toast } from 'vue-sonner'
 import { toastError } from '~/composables/useToast'
 import { useI18n } from 'vue-i18n'
 import { dramaAPI, episodeAPI, characterAPI, sceneAPI, propAPI, uploadAPI } from '~/composables/useApi'
-import { localizedStyleName } from '~/utils/style-presets'
 import BaseSelect from '~/components/BaseSelect.vue'
 
 const { t, locale } = useI18n()
@@ -809,7 +809,7 @@ function uploadMaterial(m) {
     if (!file) return
     uploadingMaterials.value = new Set(uploadingMaterials.value).add(key)
     try {
-      const res = await uploadAPI.image(file)
+      const res = await uploadAPI.image(file, m.kindKey === 'scene' ? m.location : m.name)
       // 与生图回写保持一致：存相对路径（static/...），展示时补前导斜杠
       const payload = { image_url: res.path, local_path: res.path }
       if (m.kindKey === 'character') await characterAPI.update(m.id, payload)

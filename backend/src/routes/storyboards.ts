@@ -7,7 +7,9 @@ import { logTaskPayload, logTaskStart, logTaskSuccess } from '../utils/task-logg
 import { HTTPException } from 'hono/http-exception'
 import { generateShotAudio, planShotAudio } from '../services/shot-audio.js'
 import { muxShotAudio } from '../services/ffmpeg-audio-mix.js'
+import { prepareShotSfx } from '../services/shot-sfx.js'
 import { generateVideo } from '../services/generation.js'
+import { queueSceneAnchor } from '../services/scene-anchor.js'
 
 const app = new Hono()
 
@@ -28,6 +30,11 @@ app.post('/:id/generate-audio', async c => {
     if (error instanceof HTTPException) return c.json({ code: error.status, message: error.message }, error.status)
     return badRequest(c, (error as Error).message)
   }
+})
+
+app.post('/:id/generate-sfx', async c => {
+  try { return success(c, { generated: await prepareShotSfx(Number(c.req.param('id'))) }) }
+  catch (error) { return badRequest(c, (error as Error).message) }
 })
 
 app.post('/:id/mux-audio', async c => {
@@ -210,6 +217,9 @@ app.put('/:id', async (c) => {
   for (const [snakeKey, camelKey] of Object.entries(fieldMap)) {
     if (snakeKey in body) updates[camelKey] = body[snakeKey]
   }
+  if ('video_url' in body && body.video_url !== storyboard.videoUrl && !('last_frame_image' in body)) {
+    updates.lastFrameImage = null
+  }
 
   await validateStoryboardBindings(
     storyboard.episodeId,
@@ -219,6 +229,7 @@ app.put('/:id', async (c) => {
   )
 
   await db.update(schema.storyboards).set(updates).where(eq(schema.storyboards.id, id))
+  if ('video_url' in body || 'last_frame_image' in body) queueSceneAnchor(storyboard.episodeId, id)
   if ('character_ids' in body) await syncStoryboardCharacters(id, body.character_ids || [])
   if ('prop_ids' in body) await syncStoryboardProps(id, body.prop_ids || [])
   logTaskSuccess('StoryboardAPI', 'update', {
@@ -234,9 +245,12 @@ app.put('/:id', async (c) => {
 app.delete('/:id', async (c) => {
   const id = Number(c.req.param('id'))
   logTaskStart('StoryboardAPI', 'delete', { storyboardId: id })
+  const shot = db.select({ episodeId: schema.storyboards.episodeId }).from(schema.storyboards)
+    .where(eq(schema.storyboards.id, id)).get()
   await db.delete(schema.storyboardCharacters).where(eq(schema.storyboardCharacters.storyboardId, id))
   await db.delete(schema.storyboardProps).where(eq(schema.storyboardProps.storyboardId, id))
   await db.delete(schema.storyboards).where(eq(schema.storyboards.id, id))
+  if (shot) queueSceneAnchor(shot.episodeId)
   logTaskSuccess('StoryboardAPI', 'delete', { storyboardId: id })
   return success(c)
 })

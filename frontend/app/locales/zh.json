@@ -1,4 +1,26 @@
 {
+  "productionDirection": {
+    "edit": "编辑风格与氛围",
+    "title": "风格与氛围",
+    "visualStyle": "视觉风格",
+    "examples": "视觉风格示例",
+    "projectScope": "设置适用于项目中的所有剧集，并用于生成新视频。",
+    "saved": "风格与氛围已保存",
+    "fields": {
+      "production_format": {
+        "label": "形式",
+        "example": "例如：短剧、短片、脱口秀"
+      },
+      "genre": {
+        "label": "类型",
+        "example": "例如：喜剧、爱情、恐怖"
+      },
+      "mood": {
+        "label": "氛围",
+        "example": "例如：轻松、温馨、紧张"
+      }
+    }
+  },
   "app": {
     "title": "火宝短剧",
     "updateAvailable": "发现新版本 v{version}，可在「设置 → 关于更新」中升级"
@@ -94,6 +116,53 @@
     "confirmDialog": {
       "title": "确认删除"
     },
+    "vastPod": {
+      "completionLabel": "所有渲染完成后",
+      "completionDefault": "默认",
+      "completionStop": "自动停止",
+      "completionDestroy": "自动销毁",
+      "completionHint": "队列为空时，在最后一次渲染成功后 30 秒执行。",
+      "completionDestroyHint": "机器及其数据将被永久删除。",
+      "completionStopHint": "数据会保留，存储费用将继续产生。",
+      "runningCost": "机器运行",
+      "stoppedCost": "机器停止（存储）",
+      "trackedCost": "打开面板后的预估费用",
+      "balanceUnavailable": "无法获取余额",
+      "stop": "停止机器",
+      "stopMessage": "停止 Vast.ai 实例 #{id}？数据将保留，存储费用仍会产生。",
+      "start": "启动机器",
+      "startMessage": "启动 Vast.ai 实例 #{id}？GPU 使用费用将恢复计费。",
+      "stoppedNotice": "请启动机器，等待 ComfyUI 就绪后再开始渲染。",
+      "checkingOffer": "正在查询 GPU 报价…",
+      "setupProgress": "GPU 准备进度",
+      "setupHint": {
+        "renting": "正在等待 Vast.ai 确认租用。",
+        "starting": "Vast.ai 正在准备 GPU 容器。",
+        "warming": "正在下载或加载模型。服务器就绪后将显示 ComfyUI 地址。"
+      },
+      "refresh": "刷新",
+      "prepare": "准备机器",
+      "destroy": "销毁机器",
+      "inUse": "请等待当前渲染任务完成。",
+      "destroyMessage": "销毁 Vast.ai 实例 #{id}？租用将结束，实例中的文件将被删除。",
+      "rentSubtitle": "在渲染前准备 GPU 和模型。",
+      "keepNotice": "该实例会持续租用，直到您将其销毁。",
+      "refreshFailed": "无法获取 Vast.ai 状态。",
+      "noOffer": "暂无可用的 GPU 报价。",
+      "comfyAddress": "ComfyUI 地址",
+      "status": {
+        "idle": "尚未租用",
+        "stopping": "正在停止机器",
+        "stopped": "机器已停止",
+        "renting": "正在租用",
+        "starting": "正在启动实例",
+        "warming": "正在准备模型 / ComfyUI",
+        "ready": "就绪",
+        "rendering": "正在渲染",
+        "failed": "失败",
+        "destroying": "正在销毁"
+      }
+    },
     "vastConfirm": {
       "title": "Vast.ai GPU 租赁确认",
       "subtitle": "启动 GPU 前请确认机器配置与预估价格：",
@@ -105,8 +174,8 @@
       "location": "节点位置",
       "balance": "当前余额",
       "warmup": "初始预热时间",
-      "warmupVal": "约 3 - 5 分钟（仅首次启动）",
-      "warmupNotice": "预热说明：首次启动需拉取容器并加载视频模型权重（约 20GB），耗时约 3-5 分钟。实例运行期间后续分镜生成即时就绪（0 秒）。",
+      "warmupVal": "取决于主机和模型下载",
+      "warmupNotice": "首次准备可能需要一些时间，尤其是主机上没有容器和模型时。请在 Vast.ai GPU 面板查看状态。",
       "autoDestroyNotice": "余额保护：若 15 分钟内无新渲染任务，GPU 实例将自动销毁停止计费。",
       "confirmBtn": "确认并租用 GPU",
       "reusingActive": "正在复用运行中的 Vast.ai 实例 #{id} ({gpu})"
@@ -599,6 +668,15 @@
       "goBack": "返回处理"
     },
     "asset": {
+      "characterDetails": "角色详情",
+      "characterSheetExample": "角色参考图示例",
+      "characterSheetBody": "全身站姿",
+      "characterSheetNeutral": "中性表情特写",
+      "characterSheetSmile": "微笑",
+      "characterSheetAngry": "生气",
+      "characterSheetSad": "悲伤",
+      "characterSheetApply": "在提示词中使用此布局",
+      "characterSheetHint": "保存提示词后生成角色图片。用作参考前，确认每格中的脸一致。",
       "fallbackType": "资产",
       "typeChar": "角色资产",
       "typeScene": "场景资产",
@@ -769,6 +847,7 @@
       "promptGenerated": "分镜 #{n} 视频提示词已生成"
     },
     "ref": {
+      "automatic": "自动选用",
       "title": "参考素材",
       "copy": "绑定角色 / 场景 / 道具作为视频参考",
       "boundCount": "{bound}/{total} 已绑定",
@@ -784,9 +863,21 @@
       "empty": "当前集还没有场景、角色或道具，先到「资产」提取素材后即可绑定。"
     },
     "vid": {
+      "batchChooseShots": "请至少勾选一个分镜以启用开始按钮。勾选已有视频的分镜可重新生成。",
+      "cancelRender": "取消渲染",
+      "renderCancelled": "渲染已取消",
+      "renderTimingLast": "上次渲染耗时 {duration}",
+      "renderTimingEstimate": "预计 {duration}（{count} 次渲染）",
+      "renderTimingEmpty": "暂无渲染时长预估",
+      "processingSfx": "渲染完成 · 正在处理音效",
+      "waitingForRenderOutput": "等待渲染结果",
       "shotCount": "{n} 个镜头",
       "doneCount": "{done}/{total} 已生成",
-      "batchVideos": "批量视频",
+      "batchVideos": "生成整集视频",
+      "batchPartial": "已启动 {done}/{total} 个视频任务，请在任务面板查看状态。",
+      "batchPodUnavailable": "Vast.ai 实例暂不可用，无法继续提交视频任务。",
+      "batchWaitForActive": "请等待正在运行的 Vast.ai 渲染完成后再启动批量任务。",
+      "batchStatusUnavailable": "无法确认渲染状态，队列已暂停，尚未提交下一个分镜。",
       "emptyTitle": "先生成分镜",
       "emptyDesc": "视频任务来自分镜拆分结果。先生成分镜描述和视频提示词，再批量生成视频。",
       "lockedModel": "当前集视频模型：",
@@ -806,6 +897,9 @@
       "emptyGenerating": "视频生成中…",
       "emptyNoVideo": "尚未生成视频",
       "emptyGeneratingDesc": "生成完成后可在此播放预览",
+      "renderProgress": "ComfyUI 节点进度 {percent}%",
+      "submitting": "正在提交视频请求",
+      "saving": "正在保存视频",
       "emptyNoVideoDesc": "点击下方按钮为当前分镜生成视频",
       "generateVideo": "生成视频",
       "history": "历史视频",
@@ -852,14 +946,17 @@
       "uploadRefAudio": "上传参考音频 ({used}/{limit})",
       "refAudioHint": "参考音频需至少 1 个参考图片或视频",
       "params": "生成参数",
-      "duration": "分镜时长",
-      "durationUnit": "s（2-30）",
-      "durationHint": "修改即保存到分镜，列表与批量生成同步生效",
-      "effective": "{model} · {res} · {dur}s",
+      "effective": "{model} · {res}",
+      "storyboardTiming": "时长遵循分镜的叙事节奏和对白",
+      "audioTiming": "时长跟随对白音轨",
       "boundRefs": "绑定参考图",
       "noBoundRefs": "暂无绑定素材（在中间「参考素材」区点击绑定）"
     },
     "tasks": {
+      "reset": "重置任务",
+      "confirmReset": "永久清除此集的 {n} 条已完成、失败或已取消的视频任务记录？已保存的视频文件仍可使用。",
+      "resetDone": "已重置 {n} 条视频任务记录。",
+      "resetIncomplete": "部分记录未能重置，请查看最新状态后重试。",
       "title": "生成任务列表",
       "meta": "按创建时间倒序 · {n} 个任务",
       "emptyTitle": "暂无生成任务",
@@ -932,6 +1029,7 @@
     },
     "resolution": {
       "smooth": "流畅",
+      "fastPreview": "快速预览",
       "hd": "高清",
       "uhd": "超清"
     },
@@ -943,6 +1041,7 @@
       "restore": "恢复视频",
       "newGeneration": "重新生成",
       "downloadFailed": "视频已生成，交付或保存失败，请恢复视频",
+      "renderStatusUnknown": "ComfyUI 渲染状态尚未确认，请使用恢复检查原任务。",
       "unknownSubmission": "提交结果待确认，请先核对上游记录",
       "downloading": "视频已生成，下载中",
       "diagnostics": "复制诊断信息",

@@ -768,6 +768,9 @@ const idLocale = {
       "empty": "Belum ada adegan, karakter, atau properti di episode ini. Ekstrak aset di “Aset” terlebih dahulu, lalu ikatkan di sini."
     },
     "vid": {
+      "renderTimingLast": "Render terakhir {duration}",
+      "renderTimingEstimate": "Perkiraan {duration} ({count} render)",
+      "renderTimingEmpty": "Durasi render belum tercatat",
       "shotCount": "{n} shot",
       "doneCount": "{done}/{total} dihasilkan",
       "batchVideos": "Video Massal",
@@ -916,6 +919,7 @@ const idLocale = {
     },
     "resolution": {
       "smooth": "Lancar",
+      "fastPreview": "Pratinjau cepat",
       "hd": "HD",
       "uhd": "UHD"
     },

@@ -4,7 +4,7 @@
 import fs from 'fs'
 import path from 'path'
 import { v4 as uuid } from 'uuid'
-import { eq } from 'drizzle-orm'
+import { and, eq, sql } from 'drizzle-orm'
 import { db, schema } from '../db/index.js'
 import { now } from '../utils/response.js'
 import { extractVideoPoster } from '../utils/video-poster.js'
@@ -248,13 +248,22 @@ export async function muxShotAudio(
   await extractVideoPoster(composedRelative)
 
   const finalDuration = Math.ceil(plan.targetDuration)
-  await db.update(schema.storyboards)
+  const saved = db.update(schema.storyboards)
     .set({
       composedVideoUrl: composedRelative,
       duration: finalDuration || sb.duration || undefined,
       updatedAt: now(),
     })
-    .where(eq(schema.storyboards.id, storyboardId))
+    .where(and(eq(schema.storyboards.id, storyboardId),
+      eq(schema.storyboards.videoUrl, sb.videoUrl),
+      sql`${schema.storyboards.audioUrl} IS ${sb.audioUrl}`,
+      sql`${schema.storyboards.sfxAudioUrl} IS ${sb.sfxAudioUrl}`,
+      sql`${schema.storyboards.composedVideoUrl} IS ${sb.composedVideoUrl}`,
+    )).returning({ id: schema.storyboards.id }).get()
+  if (!saved) {
+    await fs.promises.unlink(outAbs).catch(() => {})
+    throw new Error('Video atau audio shot berubah saat pencampuran. Coba gabungkan kembali.')
+  }
 
   logTaskSuccess('AudioMux', 'shot-mux', {
     storyboardId,

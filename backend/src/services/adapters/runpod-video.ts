@@ -57,30 +57,8 @@ export class RunPodVideoAdapter implements VideoProviderAdapter {
     }
 
     // Default: ComfyUI Graph payload di RunPod Pod (gunakan graph preset jika sudah dibangun)
-    const payload = record.comfyGraph
-      ? { prompt: record.comfyGraph, client_id: `huobao-runpod-${record.id}` }
-      : {
-      prompt: {
-        "3": {
-          "class_type": "KSampler",
-          "inputs": {
-            "seed": record.seed || Math.floor(Math.random() * 1000000),
-            "steps": 8,
-            "cfg": 1.0,
-            "sampler_name": "euler",
-            "scheduler": "beta",
-            "denoise": 1.0
-          }
-        },
-        "6": {
-          "class_type": "CLIPTextEncode",
-          "inputs": {
-            "text": formattedPrompt
-          }
-        }
-      },
-      client_id: `huobao-runpod-${record.id}`
-    }
+    if (!record.comfyGraph) throw new Error('Workflow ComfyUI harus disiapkan sebelum mengirim prompt')
+    const payload = { prompt: record.comfyGraph, client_id: `huobao-runpod-${record.id}` }
 
     return {
       url: joinProviderUrl(targetUrl, '', '/prompt'),
@@ -156,11 +134,11 @@ export class RunPodVideoAdapter implements VideoProviderAdapter {
       const videos = nodeOut.gifs || nodeOut.videos || nodeOut.images
       if (videos && videos.length > 0) {
         const file = videos[0]
-        const filename = file.filename
-        const subfolder = file.subfolder ? `&subfolder=${file.subfolder}` : ''
-        const type = file.type ? `&type=${file.type}` : ''
-        const videoUrl = joinProviderUrl(this.lastBaseUrl, '', `/view?filename=${filename}${subfolder}${type}`)
-        return { status: 'completed', videoUrl }
+        const videoUrl = new URL(joinProviderUrl(this.lastBaseUrl, '', '/view'))
+        videoUrl.searchParams.set('filename', file.filename)
+        if (file.subfolder) videoUrl.searchParams.set('subfolder', file.subfolder)
+        if (file.type) videoUrl.searchParams.set('type', file.type)
+        return { status: 'completed', videoUrl: videoUrl.toString() }
       }
     }
 

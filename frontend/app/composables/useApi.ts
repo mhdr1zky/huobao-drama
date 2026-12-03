@@ -21,7 +21,13 @@ async function req<T = any>(method: string, path: string, body?: any): Promise<T
 
   try {
     const resp = await fetch(`${BASE}${path}`, opts)
-    const json = await resp.json()
+    let json
+    try {
+      json = await resp.json()
+    } catch (error) {
+      if (!resp.ok) throw new ApiError(`${resp.status}`, resp.status)
+      throw error
+    }
     const ms = Math.round(performance.now() - start)
 
     if (!resp.ok || (json.code && json.code >= 400)) {
@@ -77,6 +83,7 @@ export const episodeAPI = {
 export const storyboardAPI = {
   audioPlan: (id: number) => api.get(`/storyboards/${id}/audio-plan`),
   generateAudio: (id: number, replace = false) => api.post(`/storyboards/${id}/generate-audio`, { replace }),
+  generateSfx: (id: number) => api.post<{ generated: boolean }>(`/storyboards/${id}/generate-sfx`, {}),
   muxAudio: (id: number, opts?: { keep_video_audio?: boolean; dialogue_volume?: number; sfx_volume?: number; auto_ducking?: boolean }) =>
     api.post<{ composed_video_url: string; duration: number; has_dialogue: boolean; has_sfx: boolean }>(`/storyboards/${id}/mux-audio`, opts || {}),
   lipsync: (id: number, opts?: { config_id?: number }) =>
@@ -130,9 +137,12 @@ export const propAPI = {
 export const taskAPI = {
   generate: (d: any) => api.post('/tasks', d),
   recover: (id: number) => api.post(`/tasks/${id}/recover`),
+  cancel: (id: number) => api.post(`/tasks/${id}/cancel`),
   diagnostics: (id: number) => api.get(`/tasks/${id}/diagnostics`),
   get: (id: number) => api.get(`/tasks/${id}`),
-  del: (id: number) => api.del(`/tasks/${id}`),
+  del: (id: number, options?: { failedOnly?: boolean }) =>
+    api.del(`/tasks/${id}${options?.failedOnly ? '?failed_only=true' : ''}`),
+  clearVideoHistory: (id: number) => api.del(`/tasks/${id}?video_history_only=true`),
   list: (params?: { type?: 'image' | 'video'; drama_id?: number; storyboard_id?: number }) => {
     const query = new URLSearchParams()
     if (params?.type) query.set('type', params.type)
@@ -144,9 +154,10 @@ export const taskAPI = {
   listByEpisode: (episodeId: number) => api.get<{ tasks: any[]; merges: any[] }>(`/episodes/${episodeId}/generation-tasks`),
 }
 
-async function uploadReq<T = any>(path: string, file: File): Promise<T> {
+async function uploadReq<T = any>(path: string, file: File, assetName?: string): Promise<T> {
   const fd = new FormData()
   fd.append('file', file)
+  if (assetName) fd.append('asset_name', assetName)
   console.log(`%c[API] %cPOST %c${path} %c${file.name}`, 'color:#888', 'color:#4fc3f7;font-weight:bold', 'color:#ccc', 'color:#888')
   const resp = await fetch(`${BASE}${path}`, { method: 'POST', body: fd })
   const json = await resp.json()
@@ -158,7 +169,7 @@ async function uploadReq<T = any>(path: string, file: File): Promise<T> {
 }
 
 export const uploadAPI = {
-  image: (f: File) => uploadReq<{ url: string; path: string }>('/upload/image', f),
+  image: (f: File, assetName?: string) => uploadReq<{ url: string; path: string }>('/upload/image', f, assetName),
   video: (f: File) => uploadReq<{ url: string; path: string }>('/upload/video', f),
   audio: (f: File) => uploadReq<{ url: string; path: string }>('/upload/audio', f),
 }
@@ -214,6 +225,30 @@ interface ElevenLabsSettings {
   keys: { id: string; last_four: string }[]
 }
 
+export type VastCompletionAction = 'default' | 'stop' | 'destroy'
+
+export interface VastPodStatus {
+  phase: 'idle' | 'renting' | 'starting' | 'warming' | 'ready' | 'failed' | 'stopping' | 'stopped' | 'destroying'
+  instanceId?: number
+  gpuName?: string
+  hourlyRate?: number
+  runningHourlyRate?: number
+  stoppedHourlyRate?: number
+  providerStatus?: string
+  endpointUrl?: string
+  keepAlive: boolean
+  busy: boolean
+  preparing?: boolean
+  completionAction?: VastCompletionAction
+  error?: string
+}
+
+export interface VastGpuOffer {
+  id: number
+  gpu_name: string
+  dph_total: number
+}
+
 export const settingsAPI = {
   elevenLabs: () => api.get<ElevenLabsSettings>('/settings/elevenlabs'),
   addElevenLabsKeys: (api_keys: string[]) => api.post<ElevenLabsSettings>('/settings/elevenlabs', { api_keys }),
@@ -231,15 +266,22 @@ export const settingsAPI = {
   checkVastAi: (apiKey: string) => api.post<{ ok: boolean; email?: string; credit?: number; error?: string }>('/settings/vastai/check', { api_key: apiKey }),
   // POST /vastai/offers — Cari penawaran GPU terbaik sesuai budget
   searchVastOffers: (apiKey: string, maxBudget?: number) => api.post<{ offers: any[] }>('/settings/vastai/offers', { api_key: apiKey, max_budget: maxBudget }),
-  // POST /vastai/preflight — Cek apakah pod sudah running atau ambil rincian mesin & harga sebelum sewa
-  vastPreflight: (apiKey: string, maxBudget?: number) =>
-    api.post<{
-      alreadyRunning: boolean
-      offer?: any
-      instance?: any
-      credit?: number
-      email?: string
-    }>('/settings/vastai/preflight', { api_key: apiKey, max_budget: maxBudget }),
+  vastPreflight: (configId: number) =>
+    api.get<{ pod: VastPodStatus; offer?: VastGpuOffer | null; credit?: number }>(`/settings/vastai/managed/${configId}/preflight`),
+  vastPodStatus: (configId: number) =>
+    api.get<VastPodStatus>(`/settings/vastai/managed/${configId}`),
+  vastBalance: (configId: number) =>
+    api.get<{ credit: number }>(`/settings/vastai/managed/${configId}/balance`),
+  setVastCompletionAction: (configId: number, action: VastCompletionAction) =>
+    api.put<{ completionAction: VastCompletionAction }>(`/settings/vastai/managed/${configId}/completion-action`, { action }),
+  prepareVastPod: (configId: number, offerId: number) =>
+    api.post<VastPodStatus>(`/settings/vastai/managed/${configId}`, { offer_id: offerId }),
+  startManagedVastPod: (configId: number, instanceId: number) =>
+    api.post<VastPodStatus>(`/settings/vastai/managed/${configId}/${instanceId}/start`, {}),
+  stopManagedVastPod: (configId: number, instanceId: number) =>
+    api.post<VastPodStatus>(`/settings/vastai/managed/${configId}/${instanceId}/stop`, {}),
+  destroyManagedVastPod: (configId: number, instanceId: number) =>
+    api.del<{ destroyed: boolean }>(`/settings/vastai/managed/${configId}/${instanceId}`),
   // GET /vastai/instances — List instance yang sudah dirent
   listVastInstances: (apiKey: string) => api.get<{ instances: any[] }>(`/settings/vastai/instances?api_key=${encodeURIComponent(apiKey)}`),
   // POST /vastai/rent — Rent GPU dari offer_id tertentu

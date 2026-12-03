@@ -1,4 +1,26 @@
 {
+  "productionDirection": {
+    "edit": "Edit style & mood",
+    "title": "Style & Mood",
+    "visualStyle": "Visual style",
+    "examples": "Visual style examples",
+    "projectScope": "These settings apply to every episode in this project and to new video renders.",
+    "saved": "Style and mood saved",
+    "fields": {
+      "production_format": {
+        "label": "Format",
+        "example": "e.g. short series, short film, stand-up"
+      },
+      "genre": {
+        "label": "Genre",
+        "example": "e.g. comedy, romance, horror"
+      },
+      "mood": {
+        "label": "Mood",
+        "example": "e.g. playful, warm, tense"
+      }
+    }
+  },
   "app": {
     "title": "Huobao Shorts",
     "updateAvailable": "New version v{version} is available. Upgrade in Settings → About."
@@ -94,6 +116,53 @@
     "confirmDialog": {
       "title": "Confirm delete"
     },
+    "vastPod": {
+      "completionLabel": "After all renders finish",
+      "completionDefault": "Default",
+      "completionStop": "Stop automatically",
+      "completionDestroy": "Destroy automatically",
+      "completionHint": "Runs 30 seconds after the last successful render when the queue is empty.",
+      "completionDestroyHint": "The machine and its data will be permanently deleted.",
+      "completionStopHint": "Data is retained and storage charges continue.",
+      "runningCost": "Machine running",
+      "stoppedCost": "Machine stopped (storage)",
+      "trackedCost": "Estimated spend since opening panel",
+      "balanceUnavailable": "Unable to load balance",
+      "stop": "Stop Machine",
+      "stopMessage": "Stop Vast.ai pod #{id}? Data is retained and storage charges continue.",
+      "start": "Start Machine",
+      "startMessage": "Start Vast.ai pod #{id}? GPU usage charges will resume.",
+      "stoppedNotice": "Start the machine and wait for ComfyUI to be ready before rendering.",
+      "checkingOffer": "Checking GPU offers…",
+      "setupProgress": "GPU setup progress",
+      "setupHint": {
+        "renting": "Waiting for Vast.ai to confirm the rental.",
+        "starting": "Vast.ai is setting up the GPU container.",
+        "warming": "Models are downloading or loading. The ComfyUI address appears once the server is ready."
+      },
+      "refresh": "Refresh",
+      "prepare": "Prepare machine",
+      "destroy": "Destroy machine",
+      "inUse": "Wait for the active render to finish.",
+      "destroyMessage": "Destroy Vast.ai pod #{id}? This ends the rental and removes files on the pod.",
+      "rentSubtitle": "Prepare the GPU and models before rendering.",
+      "keepNotice": "This pod stays rented until you destroy it.",
+      "refreshFailed": "Could not load the Vast.ai status.",
+      "noOffer": "No GPU offers are available.",
+      "comfyAddress": "ComfyUI address",
+      "status": {
+        "idle": "No rental",
+        "stopping": "Stopping machine",
+        "stopped": "Machine stopped",
+        "renting": "Renting",
+        "starting": "Starting pod",
+        "warming": "Preparing models / ComfyUI",
+        "ready": "Ready",
+        "rendering": "Rendering",
+        "failed": "Failed",
+        "destroying": "Destroying"
+      }
+    },
     "vastConfirm": {
       "title": "Vast.ai GPU Rental Confirmation",
       "subtitle": "Review machine specifications and estimated price before spinning up the GPU:",
@@ -105,8 +174,8 @@
       "location": "Host Location",
       "balance": "Your Balance",
       "warmup": "Initial Warmup",
-      "warmupVal": "~3 - 5 min (first run only)",
-      "warmupNotice": "Warmup Note: First startup takes ~3-5 mins to pull container and load video models (~20GB). Subsequent shots are instant (0s) while pod remains active.",
+      "warmupVal": "Depends on the host and model downloads",
+      "warmupNotice": "Initial setup can take a while, especially if the container and models are missing from the machine. Follow its status in the Vast.ai GPU panel.",
       "autoDestroyNotice": "Balance Protection: The GPU instance will automatically be destroyed after 15 minutes of idle time if no new tasks are submitted.",
       "confirmBtn": "Proceed & Rent GPU",
       "reusingActive": "Reusing active Vast.ai pod #{id} ({gpu})"
@@ -633,6 +702,15 @@
       "goBack": "Go back"
     },
     "asset": {
+      "characterDetails": "Character Details",
+      "characterSheetExample": "Character reference sheet example",
+      "characterSheetBody": "Full-body standing view",
+      "characterSheetNeutral": "Neutral close-up",
+      "characterSheetSmile": "Smile",
+      "characterSheetAngry": "Angry",
+      "characterSheetSad": "Sad",
+      "characterSheetApply": "Use this layout in the prompt",
+      "characterSheetHint": "Save the prompt, then generate the character image. Check that the face is consistent across panels before using the sheet as a reference.",
       "fallbackType": "Asset",
       "typeChar": "Character asset",
       "typeScene": "Scene asset",
@@ -803,6 +881,7 @@
       "promptGenerated": "Video prompt for shot #{n} generated"
     },
     "ref": {
+      "automatic": "Selected automatically",
       "title": "Reference Assets",
       "copy": "Bind characters / scenes / props as video references",
       "boundCount": "{bound}/{total} bound",
@@ -818,9 +897,21 @@
       "empty": "No scenes, characters or props in this episode yet. Extract assets in “Assets” first, then bind them here."
     },
     "vid": {
+      "batchChooseShots": "Select at least one shot to enable Start. Select a shot with an existing video to render it again.",
+      "cancelRender": "Cancel render",
+      "renderCancelled": "Render cancelled",
+      "renderTimingLast": "Last render {duration}",
+      "renderTimingEstimate": "Estimated {duration} ({count} renders)",
+      "renderTimingEmpty": "No render estimate yet",
+      "processingSfx": "Render complete · Processing SFX",
+      "waitingForRenderOutput": "Waiting for render output",
       "shotCount": "{n} shots",
       "doneCount": "{done}/{total} generated",
-      "batchVideos": "Batch Videos",
+      "batchVideos": "Generate Episode",
+      "batchPartial": "Started {done} of {total} video tasks. Check Tasks for their status.",
+      "batchPodUnavailable": "The Vast.ai pod is unavailable for the remaining video tasks.",
+      "batchWaitForActive": "Wait for active Vast.ai renders before starting this batch.",
+      "batchStatusUnavailable": "Render status is unavailable. The queue paused before submitting another shot.",
       "emptyTitle": "Break the storyboard first",
       "emptyDesc": "Video tasks come from the storyboard breakdown. Generate shot descriptions and video prompts first, then generate videos in batch.",
       "lockedModel": "Video model for this episode: ",
@@ -840,6 +931,9 @@
       "emptyGenerating": "Video generating…",
       "emptyNoVideo": "No video generated yet",
       "emptyGeneratingDesc": "Once generated, it can be previewed here",
+      "renderProgress": "ComfyUI node progress {percent}%",
+      "submitting": "Submitting video request",
+      "saving": "Saving video",
       "emptyNoVideoDesc": "Click the button below to generate a video for this shot",
       "generateVideo": "Generate Video",
       "history": "Video History",
@@ -886,14 +980,17 @@
       "uploadRefAudio": "Upload reference audio ({used}/{limit})",
       "refAudioHint": "Reference audio requires at least 1 reference image or video",
       "params": "Generation Params",
-      "duration": "Shot duration",
-      "durationUnit": "s (2-30)",
-      "durationHint": "Edits save to the storyboard instantly and apply to list and batch generation",
-      "effective": "{model} · {res} · {dur}s",
+      "effective": "{model} · {res}",
+      "storyboardTiming": "Timing follows the storyboard’s pacing and dialogue",
+      "audioTiming": "Timing follows the dialogue audio track",
       "boundRefs": "Bound References",
       "noBoundRefs": "No bound assets (bind in the center \"References\" panel)"
     },
     "tasks": {
+      "reset": "Reset Tasks",
+      "confirmReset": "Permanently clear {n} completed, failed, or cancelled video task records from this episode? Saved video files will remain available.",
+      "resetDone": "Reset {n} video task records.",
+      "resetIncomplete": "Some records could not be reset. Check their latest status and try again.",
       "title": "Generation Tasks",
       "meta": "Newest first · {n} tasks",
       "emptyTitle": "No generation tasks",
@@ -966,6 +1063,7 @@
     },
     "resolution": {
       "smooth": "Smooth",
+      "fastPreview": "Fast preview",
       "hd": "HD",
       "uhd": "UHD"
     },
@@ -977,6 +1075,7 @@
       "restore": "Recover video",
       "newGeneration": "Generate again",
       "downloadFailed": "Video generated; delivery or saving failed. Recover the video.",
+      "renderStatusUnknown": "ComfyUI render status is unconfirmed. Use Restore to check the same task.",
       "unknownSubmission": "Submission uncertain. Check the upstream task before generating again.",
       "downloading": "Video generated; downloading",
       "diagnostics": "Copy diagnostics",
