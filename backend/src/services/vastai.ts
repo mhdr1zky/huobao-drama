@@ -181,17 +181,32 @@ export async function checkVastAccount(apiKey: string): Promise<VastAccountInfo>
  *  - reliability2 (bukan reliability)
  *  - dph_total, inet_down, inet_up, direct_port_count, gpu_name
  */
-export async function searchBestGPUOffers(apiKey: string, maxDph = 1.2): Promise<VastOffer[]> {
+const VAST_MIN_DISK_GB = 150
+const VAST_GPU_MODELS = ['RTX 5090', 'RTX 4090', 'RTX 4090 D', 'RTX 6000 Ada'] as const
+
+type VastGpuModel = typeof VAST_GPU_MODELS[number]
+
+export async function searchBestGPUOffers(
+  apiKey: string,
+  maxDph = 1.2,
+  gpu: VastGpuModel | readonly VastGpuModel[] = VAST_GPU_MODELS[0],
+  offerId?: number,
+): Promise<VastOffer[]> {
   try {
     const query = {
       rentable: { eq: true },
       num_gpus: { eq: 1 },
-      reliability2: { gte: 0.90 },
-      inet_down: { gte: 100 },
+      verified: { eq: true },
+      cpu_ram: { gte: 40_000 },
+      disk_space: { gte: Math.max(VAST_MIN_DISK_GB, Number(process.env.VAST_DISK_GB) || 0) },
+      reliability2: { gte: 0.98 },
+      inet_down: { gte: 1_000 },
+      cuda_max_good: { gte: 13 },
       inet_up: { gte: 50 },
       direct_port_count: { gte: 1 },
       dph_total: { lte: maxDph },
-      gpu_name: { in: ['RTX 5090', 'RTX 4090', 'RTX 4090 D', 'A100 SXM4', 'RTX 6000 Ada'] },
+      gpu_name: typeof gpu === 'string' ? { eq: gpu } : { in: gpu },
+      ...(offerId === undefined ? {} : { ask_contract_id: { eq: offerId } }),
     }
 
     const data = await vastGet<any>(apiKey, `/bundles/?q=${encodeURIComponent(JSON.stringify(query))}`)
@@ -388,7 +403,7 @@ export async function rentInstance(
 ): Promise<{ instanceId: number; instanceApiKey?: string }> {
   const payload: Record<string, unknown> = {
     image: opts.image ?? (process.env.VAST_IMAGE || 'vastai/comfy:v0.46.0-cuda-12.9-py312'),
-    disk: opts.diskGb ?? Number(process.env.VAST_DISK_GB || 150),
+    disk: Math.max(VAST_MIN_DISK_GB, opts.diskGb ?? (Number(process.env.VAST_DISK_GB) || 0)),
     runtype: opts.runtype ?? 'ssh',
     target_state: 'running',
     env: opts.env && Object.keys(opts.env).length
@@ -554,6 +569,13 @@ export async function getVastRenderEndpoint(apiKey: string, instanceId: number):
     throw new Error(`Pod Vast.ai #${instanceId} asal belum dapat diakses. Status render belum terkonfirmasi.`)
   }
   return buildInstanceEndpoint(instance)
+}
+
+export function searchVastGpuChoices(apiKey: string, maxDph: number) {
+  return Promise.all(VAST_GPU_MODELS.map(async gpu => ({
+    gpu,
+    offers: await searchBestGPUOffers(apiKey, maxDph, gpu),
+  })))
 }
 
 export function prepareManagedVastPod(apiKey: string, offerId?: number) {
@@ -759,9 +781,14 @@ export function getOrProvisionComfyUIPod(
       }
       if (!pod.instanceId) {
         pod.phase = 'renting'
-        const offers = await searchBestGPUOffers(apiKey, 1)
-        const offer = offerId ? offers.find(item => item.id === offerId) : offers[0]
-        if (!offer) throw new Error('Penawaran GPU tidak tersedia. Periksa penawaran terbaru dan coba lagi.')
+        const offer = offerId
+          ? (await searchBestGPUOffers(apiKey, 1, VAST_GPU_MODELS, offerId)).find(item => item.id === offerId)
+          : (await searchBestGPUOffers(apiKey, 1))[0]
+        if (!offer) {
+          throw new Error(offerId
+            ? 'Penawaran GPU yang dipilih sudah tidak tersedia atau tidak lagi memenuhi spesifikasi dan batas harga. Buka ulang daftar mesin.'
+            : 'Tidak ada penawaran GPU yang memenuhi spesifikasi dan batas harga.')
+        }
         logTaskProgress('VastAI', 'offer-selected', { offerId: offer.id, gpu: offer.gpu_name, dph: offer.dph_total })
         await rentInstance(apiKey, offer.id, {
           onRented(instanceId) {

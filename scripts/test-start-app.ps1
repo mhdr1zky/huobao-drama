@@ -23,7 +23,7 @@ $previousPort = $env:PORT
 $fixture = @'
 import http from 'node:http';
 if(process.env.HUOBAO_TEST_START_FAILURE==='1'){console.error('simulated startup failure');process.exit(1);}
-const backend=process.argv.includes('src/index.ts');
+const backend=process.argv.some(arg=>arg.replaceAll('\\','/').endsWith('/src/index.ts')||arg==='src/index.ts');
 const port=backend?Number(process.env.PORT):Number(process.argv[process.argv.indexOf('--port')+1]);
 http.createServer(async(req,res)=>{
  if(!backend&&req.url.startsWith('/api/')){
@@ -67,6 +67,15 @@ try {
     $repaired = Get-AppServiceState $configuration.Services[1]
     Assert-Launcher ($repaired.Ready -and ($repaired.ProcessIds -join ',') -eq ($before[1].ProcessIds -join ',')) 'repairs only the failed backend and preserves the healthy frontend process'
 
+    $frontend = $configuration.Services[1]
+    Stop-Process -Id $repaired.ProcessIds[0] -Force
+    $deadline = [DateTime]::UtcNow.AddSeconds(15)
+    do {
+        Start-Sleep -Milliseconds 250
+        $restarted = Get-AppServiceState $frontend
+    } until ($restarted.Ready -or [DateTime]::UtcNow -ge $deadline)
+    Assert-Launcher ($restarted.Ready -and $restarted.ProcessIds[0] -ne $repaired.ProcessIds[0]) 'frontend recovers automatically after its process exits'
+
     foreach ($service in $configuration.Services) { Stop-AppService $service }
     $foreignFile = Join-Path $testRoot 'foreign.mjs'
     [IO.File]::WriteAllText($foreignFile, "import http from 'node:http';http.createServer((q,s)=>s.end('foreign')).listen($($configuration.Services[0].Port),'127.0.0.1')")
@@ -92,6 +101,12 @@ try {
     $rejected = $false
     try { Start-AppServices $configuration 5 } catch { $rejected = $_.Exception.Message -like '*npm rebuild better-sqlite3*' }
     Assert-Launcher ($rejected -and (Get-Content -LiteralPath $errorLog -Raw).Contains('simulated native binding missing')) 'native SQLite failure is logged with a specific repair instruction'
+} catch {
+    Get-ChildItem -LiteralPath $testRoot -Filter '*.log' -ErrorAction SilentlyContinue | ForEach-Object {
+        Write-Host $_.Name
+        Get-Content -LiteralPath $_.FullName -Tail 12
+    }
+    throw
 } finally {
     foreach ($service in $configuration.Services) { Stop-AppService $service }
     if ($foreignProcess -and -not $foreignProcess.HasExited) { Stop-Process -Id $foreignProcess.Id }

@@ -1004,6 +1004,7 @@
                     {{ t('episode.inspector.effective', { model: effectiveVideoModelLabel || t('episode.vid.defaultModel'), res: episodeResolutionShort }) }}
                   </div>
                   <p class="video-inspector-timing">{{ t(usesDrivenAudio(selectedSb) ? 'episode.inspector.audioTiming' : 'episode.inspector.storyboardTiming') }}</p>
+                  <p v-if="usesDrivenAudio(selectedSb)" class="video-inspector-timing">{{ t('episode.inspector.h3RenderPlan') }}</p>
                   <button
                     class="btn btn-primary video-inspector-action"
                     :disabled="videoTaskState(selectedSb) === 'pending'"
@@ -2043,6 +2044,7 @@
         :open="vastConfirmOpen"
         :loading="vastConfirmLoading"
         :offer="vastConfirmOffer"
+        :gpu-choices="vastGpuChoices"
         :credit="vastConfirmCredit"
         @confirm="onVastConfirm"
         @cancel="onVastCancel"
@@ -2168,6 +2170,17 @@ import { nativeAudioPrompt } from '../../../../shared/video-audio.mjs'
 definePageMeta({ layout: 'studio' })
 
 const { t, locale } = useI18n()
+const { $renderNotifications } = useNuxtApp()
+
+function trackRenderNotification(taskId, storyboardId) {
+  const shot = sbs.value.find(item => item.id === storyboardId)
+  const number = shot?.storyboard_number ?? shot?.storyboardNumber ?? storyboardId
+  const label = t('episode.tasks.sbN', { n: number })
+  $renderNotifications?.track(taskId, {
+    title: t('episode.vid.genDone'),
+    body: shot?.title ? `${label} · ${shot.title}` : label,
+  })
+}
 
 const route = useRoute()
 const dramaId = Number(route.params.id)
@@ -2892,10 +2905,12 @@ async function recoverVideo(sb, opts = {}) {
 async function recoverTask(taskId, storyboardId, opts = {}) {
   if (!opts.batchConfirmed && batchVideoSubmitting.value) return
   if (isPendingVideo(storyboardId)) return
+  if (storyboardId && !opts.batchConfirmed) $renderNotifications?.requestPermission()
   if (storyboardId) pendingVideoIds.value.push(storyboardId)
   try {
     const recover = () => taskAPI.recover(taskId)
     await (opts.batchConfirmed ? waitForBatchBackend(recover) : recover())
+    if (storyboardId) trackRenderNotification(taskId, storyboardId)
     delete failedVideoMessages.value[storyboardId]
     if (!opts.batchConfirmed) {
       await refresh()
@@ -3152,6 +3167,7 @@ async function confirmBatchVideos() {
   batchVideoConfirm.value = { open: false, shots: [], prompts: false }
   if (prompts && targets.length) return batchVideoPrompts(targets.map(shot => shot.id))
   if (!targets.length || batchVideoSubmitting.value) return
+  $renderNotifications?.requestPermission()
   const configId = selectedVideoConfig.value?.id
   const model = bareModelName(videoModel.value) || undefined
   const vastConfigId = vastAutoConfigId.value
@@ -4554,6 +4570,7 @@ function uploadAssetImage(kind, item) {
 const vastConfirmOpen = ref(false)
 const vastConfirmLoading = ref(false)
 const vastConfirmOffer = ref(null)
+const vastGpuChoices = ref([])
 const vastConfirmCredit = ref(null)
 let pendingVastAction = null
 const vastAutoConfigId = computed(() => {
@@ -4563,12 +4580,12 @@ const vastAutoConfigId = computed(() => {
   try { return new URL(cfg.base_url).hostname === 'console.vast.ai' ? cfg.id : null } catch { return null }
 })
 
-async function onVastConfirm() {
+async function onVastConfirm(offer) {
   vastConfirmOpen.value = false
   if (pendingVastAction) {
     const action = pendingVastAction
     pendingVastAction = null
-    await action()
+    await action(offer)
   }
 }
 function onVastCancel() {
@@ -4599,10 +4616,11 @@ async function withVastVideoPod(configId, action, { batch = false } = {}) {
     }
     return action({ vastInstanceId: preflight.pod.instanceId })
   }
-  if (preflight.offer) {
+  if (preflight.gpuChoices?.length) {
+    vastGpuChoices.value = preflight.gpuChoices
     vastConfirmOffer.value = preflight.offer
     vastConfirmCredit.value = preflight.credit
-    pendingVastAction = () => action({ vastOfferId: preflight.offer.id })
+    pendingVastAction = (offer) => action({ vastOfferId: offer.id })
     vastConfirmOpen.value = true
     return
   }
@@ -4648,6 +4666,7 @@ async function genVid(sb, opts = {}) {
   }
   const forceNew = opts.forceNew || latest?.status === 'failed'
   if (forceNew && !opts.batchConfirmed && !opts.vastConfirmed && !window.confirm(t('episode.recovery.confirmNew'))) return
+  if (!opts.batchConfirmed && !opts.vastConfirmed) $renderNotifications?.requestPermission()
   const vastConfigId = vastAutoConfigId.value
   if (vastConfigId && !opts.vastConfirmed) {
     return withVastVideoPod(vastConfigId, vastOptions =>
@@ -4693,6 +4712,7 @@ async function genVid(sb, opts = {}) {
     }
     const submit = () => taskAPI.generate(body)
     const generation = await (opts.batchConfirmed ? waitForBatchBackend(submit) : submit())
+    trackRenderNotification(generation?.id, sb.id)
     if (!opts.silent) toast.success(t('episode.vid.generating'))
     if (!opts.batchConfirmed) {
       await refresh()

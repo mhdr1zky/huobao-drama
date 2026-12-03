@@ -164,6 +164,9 @@
       }
     },
     "vastConfirm": {
+      "machine": "マシン",
+      "recommendedMachine": "推奨 #{id} (${price}/時間)",
+      "machineOption": "#{id} (${price}/時間)",
       "title": "Vast.ai GPU レンタル確認",
       "subtitle": "GPU を起動する前にマシン構成と推定価格をご確認ください：",
       "gpu": "GPU モデル",
@@ -947,6 +950,7 @@
       "refAudioHint": "参照音声には参照画像または動画が 1 つ以上必要です",
       "params": "生成パラメータ",
       "effective": "{model} · {res}",
+      "h3RenderPlan": "H3 の推奨：1 セグメント。境界フレームは視覚参照のため、クリップ間で動きが変わる場合があります。",
       "storyboardTiming": "尺は絵コンテの展開と台詞に従います",
       "audioTiming": "尺は台詞の音声トラックに従います",
       "boundRefs": "绑定参照画像",

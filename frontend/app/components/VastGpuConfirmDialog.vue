@@ -9,6 +9,24 @@
         <h2 class="vast-confirm-title">{{ t('components.vastConfirm.title') }}</h2>
         <p class="vast-confirm-sub">{{ t(prepare ? 'components.vastPod.rentSubtitle' : 'components.vastConfirm.subtitle') }}</p>
 
+        <label v-if="gpuChoices.length" class="vast-gpu-picker">
+          {{ t('components.vastConfirm.gpu') }}
+          <select v-model="selectedGpu" :disabled="loading" @change="selectedOfferId = null">
+            <option v-for="choice in gpuChoices" :key="choice.gpu" :value="choice.gpu">
+              {{ choice.gpu }}
+            </option>
+          </select>
+        </label>
+        <label v-if="offers.length" class="vast-gpu-picker">
+          {{ t('components.vastConfirm.machine') }}
+          <select :value="offer?.id" :disabled="loading" @change="selectedOfferId = Number($event.target.value)">
+            <option v-for="(machine, index) in offers" :key="machine.id" :value="machine.id">
+              {{ t(index === 0 ? 'components.vastConfirm.recommendedMachine' : 'components.vastConfirm.machineOption', { id: machine.id, price: Number(machine.dph_total).toFixed(4) }) }}
+            </option>
+          </select>
+        </label>
+        <p v-else-if="gpuChoices.length">{{ t('components.vastPod.noOffer') }}</p>
+
         <div v-if="offer" class="vast-spec-card">
           <div class="vast-spec-row highlight">
             <span class="vast-spec-label">{{ t('components.vastConfirm.gpu') }}</span>
@@ -68,7 +86,7 @@
           <button type="button" class="btn btn-ghost" :disabled="loading" @click="emit('cancel')">
             {{ t('common.cancel') }}
           </button>
-          <button type="button" class="btn btn-primary" :disabled="loading" @click="emit('confirm')">
+          <button type="button" class="btn btn-primary" :disabled="loading || !offer" @click="confirm">
             <Loader2 v-if="loading" :size="14" class="animate-spin" />
             {{ t('components.vastConfirm.confirmBtn') }}
           </button>
@@ -90,20 +108,35 @@ const props = defineProps({
   prepare: { type: Boolean, default: false },
   offer: { type: Object, default: null },
   credit: { type: Number, default: null },
+  gpuChoices: { type: Array, default: () => [] },
   alreadyRunning: { type: Boolean, default: false },
   instance: { type: Object, default: null },
 })
 
 const emit = defineEmits(['confirm', 'cancel'])
 
+const selectedGpu = ref('')
+const selectedOfferId = ref(null)
+const offers = computed(() => props.gpuChoices.find(choice => choice.gpu === selectedGpu.value)?.offers || [])
+const offer = computed(() => props.gpuChoices.length
+  ? offers.value.find(machine => machine.id === selectedOfferId.value) || offers.value[0]
+  : props.offer)
+
+function confirm() {
+  if (!props.loading && offer.value) emit('confirm', offer.value)
+}
+
 function onKeydown(e) {
-  if (e.key === 'Escape') emit('cancel')
-  if (e.key === 'Enter') emit('confirm')
+  if (e.key === 'Escape' && !props.loading) emit('cancel')
+  if (e.key === 'Enter' && e.target === document.body) confirm()
 }
 
 watch(() => props.open, (v) => {
-  if (v) window.addEventListener('keydown', onKeydown)
-  else window.removeEventListener('keydown', onKeydown)
+  if (v) {
+    selectedGpu.value = props.offer?.gpu_name || props.gpuChoices[0]?.gpu || ''
+    selectedOfferId.value = null
+    window.addEventListener('keydown', onKeydown)
+  } else window.removeEventListener('keydown', onKeydown)
 })
 
 onUnmounted(() => window.removeEventListener('keydown', onKeydown))
@@ -141,6 +174,13 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
   font-size: 12.5px;
   color: var(--text-2);
   line-height: 1.5;
+}
+.vast-gpu-picker {
+  width: 100%;
+  display: grid;
+  gap: 4px;
+  text-align: left;
+  margin-bottom: 8px;
 }
 .vast-spec-card {
   width: 100%;

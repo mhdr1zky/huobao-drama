@@ -191,14 +191,15 @@ function Start-AppService {
             throw "Modul SQLite tidak dapat dimuat. Jalankan npm rebuild better-sqlite3 di folder backend. Detail: $errorLog"
         }
     }
-    $arguments = @('"' + $Service.Cli + '"') + $Service.Arguments
+    $supervisor = Join-Path $PSScriptRoot 'supervise-service.mjs'
+    $lifecycleLog = Join-Path $Configuration.Root "$($Service.Name).lifecycle.log"
+    $serviceArguments = $Service.Arguments
     if ($Service.Name -eq 'backend') {
-        $supervisor = Join-Path $PSScriptRoot 'supervise-backend.mjs'
         $entry = Join-Path $Service.Directory 'src\index.ts'
-        $lifecycleLog = Join-Path $Configuration.Root 'backend.lifecycle.log'
-        $arguments = @(('"' + $supervisor + '"'), ('"' + $Service.Cli + '"'),
-            ('"' + $entry + '"'), ('"' + $lifecycleLog + '"'))
+        $serviceArguments = @(('"' + $entry + '"'))
     }
+    $arguments = @(('"' + $supervisor + '"'), $Service.Name, ('"' + $lifecycleLog + '"'),
+        ('"' + $Service.Cli + '"')) + $serviceArguments
     $previousPort = $env:PORT
     try {
         if ($Service.Name -eq 'backend') { $env:PORT = [string]$Service.Port }

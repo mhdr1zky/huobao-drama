@@ -1,11 +1,11 @@
 import { spawn } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
 
-const [cli, entry, lifecycleLog] = process.argv.slice(2);
+const [service, lifecycleLog, cli, ...args] = process.argv.slice(2);
 let retryDelay = 3000;
 
 function record(message) {
-  const line = `${new Date().toISOString()} backend ${message}\n`;
+  const line = `${new Date().toISOString()} ${service} ${message}\n`;
   try {
     appendFileSync(lifecycleLog, line);
   } catch (error) {
@@ -13,9 +13,9 @@ function record(message) {
   }
 }
 
-function startBackend() {
+function startService() {
   const startedAt = Date.now();
-  const child = spawn(process.execPath, [cli, entry], {
+  const child = spawn(process.execPath, [cli, ...args], {
     stdio: 'inherit',
     windowsHide: true,
   });
@@ -25,9 +25,9 @@ function startBackend() {
   child.once('close', (code, signal) => {
     if (Date.now() - startedAt >= 60000) retryDelay = 3000;
     record(`exited pid=${child.pid} exitCode=${code} signal=${signal} retryMs=${retryDelay}`);
-    setTimeout(startBackend, retryDelay);
+    setTimeout(startService, retryDelay);
     retryDelay = Math.min(retryDelay * 2, 30000);
   });
 }
 
-startBackend();
+startService();

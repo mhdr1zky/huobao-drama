@@ -11,6 +11,7 @@ async function boot(mode = 'pending', options = {}) {
   const windows = [], errors = [], logs = [], timers = new Map()
   let requests = 0, forks = 0, now = 0, timerId = 0, forkArgs = null
   const app = new EventEmitter()
+  app.setAppUserModelId = () => {}
   Object.assign(app, { isPackaged: true, getPath: () => options.userDataDir || '/mock/user', setPath() {}, getVersion: () => 'test', requestSingleInstanceLock: () => true, whenReady: () => Promise.resolve(), quit() { app.emit('before-quit') } })
   class Window extends EventEmitter {
     constructor(options) {

@@ -164,6 +164,9 @@
       }
     },
     "vastConfirm": {
+      "machine": "机器",
+      "recommendedMachine": "推荐 #{id} (${price}/小时)",
+      "machineOption": "#{id} (${price}/小时)",
       "title": "Vast.ai GPU 租赁确认",
       "subtitle": "启动 GPU 前请确认机器配置与预估价格：",
       "gpu": "GPU 型号",
@@ -947,6 +950,7 @@
       "refAudioHint": "参考音频需至少 1 个参考图片或视频",
       "params": "生成参数",
       "effective": "{model} · {res}",
+      "h3RenderPlan": "H3 建议：1 个分段。边界帧仅作视觉参考，片段之间的动作可能变化。",
       "storyboardTiming": "时长遵循分镜的叙事节奏和对白",
       "audioTiming": "时长跟随对白音轨",
       "boundRefs": "绑定参考图",

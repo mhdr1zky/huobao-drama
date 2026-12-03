@@ -164,6 +164,9 @@
       }
     },
     "vastConfirm": {
+      "machine": "Machine",
+      "recommendedMachine": "Recommended #{id} (${price}/hr)",
+      "machineOption": "#{id} (${price}/hr)",
       "title": "Vast.ai GPU Rental Confirmation",
       "subtitle": "Review machine specifications and estimated price before spinning up the GPU:",
       "gpu": "GPU Model",
@@ -981,6 +984,7 @@
       "refAudioHint": "Reference audio requires at least 1 reference image or video",
       "params": "Generation Params",
       "effective": "{model} · {res}",
+      "h3RenderPlan": "H3 recommendation: 1 segment. Boundary frames are visual references, so motion can change between clips.",
       "storyboardTiming": "Timing follows the storyboard’s pacing and dialogue",
       "audioTiming": "Timing follows the dialogue audio track",
       "boundRefs": "Bound References",

@@ -249,6 +249,11 @@ export interface VastGpuOffer {
   dph_total: number
 }
 
+export interface VastGpuChoice {
+  gpu: string
+  offers: VastGpuOffer[]
+}
+
 export const settingsAPI = {
   elevenLabs: () => api.get<ElevenLabsSettings>('/settings/elevenlabs'),
   addElevenLabsKeys: (api_keys: string[]) => api.post<ElevenLabsSettings>('/settings/elevenlabs', { api_keys }),
@@ -267,7 +272,7 @@ export const settingsAPI = {
   // POST /vastai/offers — Cari penawaran GPU terbaik sesuai budget
   searchVastOffers: (apiKey: string, maxBudget?: number) => api.post<{ offers: any[] }>('/settings/vastai/offers', { api_key: apiKey, max_budget: maxBudget }),
   vastPreflight: (configId: number) =>
-    api.get<{ pod: VastPodStatus; offer?: VastGpuOffer | null; credit?: number }>(`/settings/vastai/managed/${configId}/preflight`),
+    api.get<{ pod: VastPodStatus; offer?: VastGpuOffer | null; gpuChoices?: VastGpuChoice[]; credit?: number }>(`/settings/vastai/managed/${configId}/preflight`),
   vastPodStatus: (configId: number) =>
     api.get<VastPodStatus>(`/settings/vastai/managed/${configId}`),
   vastBalance: (configId: number) =>

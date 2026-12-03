@@ -967,9 +967,35 @@ async function runComfyWorkflowTask(
         }
       }
       const uploadedImages = [...uploadedReferences]
-      const frame = (i > 0 ? chunks[i - 1]?.lastFramePath : undefined) || firstFrame
-      if (preset === 'h3_audio_driven' && frame && uploadedImages.length < 9 && !references.includes(frame)) {
-        uploadedImages.push(await uploadImage(frame, 'frame awal'))
+      const previousChunk = chunks[i - 1]
+      let frame = previousChunk?.lastFramePath || firstFrame
+      let openingImageIndex: number | undefined
+      if (preset === 'h3_audio_driven' && previousChunk) {
+        if (uploadedImages.length >= 9) {
+          throw new Error('Segmen lanjutan H3 memerlukan satu slot gambar untuk frame batas')
+        }
+        frame = previousChunk.lastFramePath
+        if (!frame || !fs.existsSync(frame)) {
+          const previousVideo = previousChunk.videoPath
+          if (!previousVideo || !fs.existsSync(previousVideo)) {
+            throw new Error('Video segmen sebelumnya tidak tersedia untuk mengambil frame batas H3')
+          }
+          frame = path.join(chunkWorkDir, `chunk_${i - 1}_last.png`)
+          await extractLastFrame(previousVideo, frame)
+          previousChunk.lastFramePath = frame
+        }
+      }
+      if (preset === 'h3_audio_driven' && frame) {
+        const referenceIndex = references.indexOf(frame)
+        if (referenceIndex >= 0) {
+          openingImageIndex = referenceIndex
+        } else {
+          if (uploadedImages.length >= 9) {
+            throw new Error('Frame awal H3 memerlukan satu slot gambar. Kurangi gambar referensi menjadi maksimal 8.')
+          }
+          openingImageIndex = uploadedImages.length
+          uploadedImages.push(await uploadImage(frame, 'frame awal'))
+        }
       } else if (preset === 'wan_s2v') {
         const image = frame || references[0]
         if (!image) throw new Error('Workflow wan_s2v memerlukan gambar referensi')
@@ -1000,6 +1026,7 @@ async function runComfyWorkflowTask(
           ? (record.prompt || '').replace(/@图片(\d+)/g, '<Picture $1>')
           : record.prompt || '',
         uploadedImages,
+        openingImageIndex,
         uploadedAudio,
         uploadedVideo,
         sequenceDir: params.blenderSequenceDir ? resolveMediaAbsPath(params.blenderSequenceDir) : undefined,
@@ -1086,7 +1113,7 @@ async function runComfyWorkflowTask(
   const finalAbs = path.join(videoDir, finalName)
   const chunkVideos = chunks.map(c => c.videoPath!).filter(Boolean)
 
-  const audioSegmentDurations = fullAudioAbs && params.comfySplitAfterOom
+  const audioSegmentDurations = fullAudioAbs && (params.comfySplitAfterOom || (preset === 'h3_audio_driven' && chunks.length > 1))
     ? chunks.map(chunk => chunk.endSec - chunk.startSec)
     : undefined
   await concatAndRemuxComfyChunks(chunkVideos, fullAudioAbs, finalAbs, outputSize, audioSegmentDurations)

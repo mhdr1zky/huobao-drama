@@ -164,6 +164,9 @@
       }
     },
     "vastConfirm": {
+      "machine": "Mesin",
+      "recommendedMachine": "Direkomendasikan #{id} (${price}/jam)",
+      "machineOption": "#{id} (${price}/jam)",
       "title": "Konfirmasi Sewa GPU Vast.ai",
       "subtitle": "Tinjau spesifikasi mesin dan perkiraan harga sebelum menyalakan GPU:",
       "gpu": "Model GPU",
@@ -1014,6 +1017,7 @@
       "refAudioHint": "Audio referensi membutuhkan minimal 1 gambar atau video referensi",
       "params": "Parameter Generasi",
       "effective": "{model} · {res}",
+      "h3RenderPlan": "Rekomendasi H3: 1 segmen. Frame batas berfungsi sebagai referensi visual, sehingga gerakan antarklip bisa berubah.",
       "storyboardTiming": "Durasi mengikuti alur dan dialog di storyboard",
       "audioTiming": "Durasi mengikuti trek audio dialog",
       "boundRefs": "Referensi Terikat",

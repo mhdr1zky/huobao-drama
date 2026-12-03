@@ -8,7 +8,7 @@ import { getContentLanguage, setContentLanguage, getToursSeen, setToursSeen, get
 import { addElevenLabsApiKeys, getElevenLabsSettings, listElevenLabsVoices, MAX_ELEVENLABS_KEYS, removeElevenLabsApiKey, setElevenLabsPrimaryKey, withElevenLabsKeys } from '../services/elevenlabs.js'
 import { checkLocalNetwork } from '../utils/network-check.js'
 import {
-  checkVastAccount, searchBestGPUOffers, listInstances, rentInstance, destroyInstance,
+  checkVastAccount, searchBestGPUOffers, searchVastGpuChoices, listInstances, rentInstance, destroyInstance,
   isVastAutoRent, getManagedVastPodStatus, prepareManagedVastPod, startManagedVastPod, stopManagedVastPod, destroyManagedVastPod,
   hasActiveVastRender, setVastCompletionAction,
 } from '../services/vastai.js'
@@ -139,9 +139,9 @@ app.get('/vastai/managed/:configId/preflight', async (c) => {
     const pod = await getManagedVastPodStatus(apiKey)
     if (pod.phase === 'destroying') throw new Error('Pod Vast.ai sedang dihapus.')
     if (pod.instanceId || pod.phase === 'renting') return success(c, { pod })
-    const [account, offers] = await Promise.all([checkVastAccount(apiKey), searchBestGPUOffers(apiKey, 1)])
+    const [account, gpuChoices] = await Promise.all([checkVastAccount(apiKey), searchVastGpuChoices(apiKey, 1)])
     if (!account.ok) throw new Error(account.error || 'Gagal memverifikasi akun Vast.ai.')
-    return success(c, { pod, offer: offers[0] ?? null, credit: account.credit })
+    return success(c, { pod, gpuChoices, offer: gpuChoices.find(choice => choice.offers.length)?.offers[0] ?? null, credit: account.credit })
   } catch (error) {
     return badRequest(c, (error as Error).message)
   }

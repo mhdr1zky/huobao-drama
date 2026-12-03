@@ -252,6 +252,7 @@ export async function buildComfyWorkflowGraph(
   inputs: {
     prompt?: string
     uploadedImages?: string[]
+    openingImageIndex?: number
     uploadedAudio?: string
     uploadedVideo?: string
     sequenceDir?: string
@@ -265,6 +266,7 @@ export async function buildComfyWorkflowGraph(
   const templatePath = path.join(WORKFLOWS_DIR, `${preset}.json`)
   const raw = await fs.readFile(templatePath, 'utf-8')
   const graph = JSON.parse(raw) as Record<string, any>
+  let prompt = inputs.prompt
 
   if (preset === 'h3_audio_driven') {
     delete graph.img_0
@@ -273,6 +275,13 @@ export async function buildComfyWorkflowGraph(
       const id = `img_${index}`
       graph[id] = { class_type: 'LoadImage', inputs: { image } }
       graph.ref_0.inputs[`ref_images.ref_image_${index}`] = [id, 0]
+    }
+    if (inputs.openingImageIndex !== undefined) {
+      const picture = inputs.openingImageIndex + 1
+      prompt = [
+        `Begin the video with <Picture ${picture}> as the opening composition. Match its camera framing, character positions, poses, and visible props before continuing with the action below.`,
+        prompt,
+      ].filter(Boolean).join('\n\n')
     }
     if (!inputs.uploadedAudio) {
       delete graph.aud_0
@@ -300,11 +309,11 @@ export async function buildComfyWorkflowGraph(
     if (node.class_type === 'VHS_LoadImagesPath' && inputs.sequenceDir) {
       node.inputs.directory = inputs.sequenceDir
     }
-    if ('prompt' in node.inputs && typeof inputs.prompt === 'string') {
-      node.inputs.prompt = inputs.prompt
+    if ('prompt' in node.inputs && typeof prompt === 'string') {
+      node.inputs.prompt = prompt
     }
-    if ('text' in node.inputs && typeof inputs.prompt === 'string') {
-      node.inputs.text = inputs.prompt
+    if ('text' in node.inputs && typeof prompt === 'string') {
+      node.inputs.text = prompt
     }
     if ('length' in node.inputs && inputs.frameCount) {
       node.inputs.length = inputs.frameCount

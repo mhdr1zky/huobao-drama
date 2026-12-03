@@ -164,6 +164,9 @@
       }
     },
     "vastConfirm": {
+      "machine": "머신",
+      "recommendedMachine": "추천 #{id} (${price}/시간)",
+      "machineOption": "#{id} (${price}/시간)",
       "title": "Vast.ai GPU 대여 확인",
       "subtitle": "GPU를 실행하기 전 머신 사양 및 예상 비용을 확인하세요:",
       "gpu": "GPU 모델",
@@ -947,6 +950,7 @@
       "refAudioHint": "참조 오디오에는 참조 이미지 또는 영상이 1개 이상 필요합니다",
       "params": "생성 파라미터",
       "effective": "{model} · {res}",
+      "h3RenderPlan": "H3 권장: 1개 세그먼트. 경계 프레임은 시각적 참조용이므로 클립 사이에서 움직임이 달라질 수 있습니다.",
       "storyboardTiming": "길이는 스토리보드의 전개와 대사를 따릅니다",
       "audioTiming": "길이는 대사 오디오 트랙을 따릅니다",
       "boundRefs": "바인딩 참조 이미지",

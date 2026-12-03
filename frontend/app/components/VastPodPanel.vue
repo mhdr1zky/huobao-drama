@@ -118,6 +118,7 @@
       :open="rentalOpen"
       :loading="working"
       :offer="offer"
+      :gpu-choices="gpuChoices"
       :credit="credit"
       prepare
       @confirm="prepare"
@@ -141,7 +142,7 @@
 import { Check, Cpu, Loader2, Play, RefreshCw, Square, Trash2 } from 'lucide-vue-next'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { settingsAPI, type VastCompletionAction, type VastGpuOffer, type VastPodStatus } from '~/composables/useApi'
+import { settingsAPI, type VastCompletionAction, type VastGpuChoice, type VastGpuOffer, type VastPodStatus } from '~/composables/useApi'
 import ConfirmDialog from '~/components/ConfirmDialog.vue'
 import VastGpuConfirmDialog from '~/components/VastGpuConfirmDialog.vue'
 
@@ -259,6 +260,8 @@ async function saveCompletionAction(event: Event) {
   }
 }
 
+const gpuChoices = ref<VastGpuChoice[]>([])
+
 async function previewRental() {
   if (working.value) return
   actionVersion++
@@ -267,8 +270,9 @@ async function previewRental() {
   try {
     const preflight = await settingsAPI.vastPreflight(props.configId)
     pod.value = preflight.pod
-    if (preflight.offer) {
-      offer.value = preflight.offer
+    if (!preflight.pod.instanceId && preflight.pod.phase !== 'renting' && preflight.gpuChoices?.length) {
+      gpuChoices.value = preflight.gpuChoices
+      offer.value = preflight.offer ?? null
       credit.value = preflight.credit
       rentalOpen.value = true
     } else if (!preflight.pod.instanceId && preflight.pod.phase !== 'renting') {
@@ -281,13 +285,13 @@ async function previewRental() {
   }
 }
 
-async function prepare() {
-  if (working.value || !offer.value) return
+async function prepare(machine: VastGpuOffer) {
+  if (working.value) return
   actionVersion++
   action.value = 'prepare'
   connectionError.value = ''
   try {
-    pod.value = await settingsAPI.prepareVastPod(props.configId, offer.value.id)
+    pod.value = await settingsAPI.prepareVastPod(props.configId, machine.id)
     rentalOpen.value = false
   } catch (error) {
     rentalOpen.value = false

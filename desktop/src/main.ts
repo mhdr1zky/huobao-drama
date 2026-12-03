@@ -8,7 +8,7 @@
  * 后端可重启（startBackend）：存储位置迁移 = 停后端 → 搬文件 → 换 currentDataDir →
  * 重启后端（见 migrate.ts）；backendRestarting 期间抑制「异常退出」弹窗。
  */
-import { app, BrowserWindow, dialog, ipcMain, shell, utilityProcess } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Notification, shell, utilityProcess } from 'electron'
 import type { UtilityProcess } from 'electron'
 import * as net from 'net'
 import * as fs from 'fs'
@@ -292,6 +292,7 @@ let currentFrontendDist = ''
 
 async function bootstrap() {
   try {
+    if (process.platform === 'win32') app.setAppUserModelId('com.huobao.drama')
     const userData = app.getPath('userData')
     const resources = resolveResourceDir()
     // 必须在创建窗口前解析 ASCII 运行资源目录：确保 preload.js、starting.html、backend.mjs 全部走 ASCII 路径
@@ -357,6 +358,20 @@ async function assertWritable(dir: string): Promise<void> {
   await fsp.writeFile(probe, 'probe')
   await fsp.rm(probe)
 }
+
+ipcMain.handle('huobao:notify-render-done', (event, message) => {
+  if (!mainWindow || event.sender !== mainWindow.webContents || !event.senderFrame
+    || event.senderFrame !== event.sender.mainFrame
+    || new URL(event.senderFrame.url).origin !== `http://127.0.0.1:${backendPort}`) return
+  if (!Notification.isSupported() || typeof message?.title !== 'string' || typeof message?.body !== 'string') return
+
+  const notification = new Notification({
+    title: message.title.slice(0, 120),
+    body: message.body.slice(0, 240),
+  })
+  notification.on('click', showMainWindow)
+  notification.show()
+})
 
 ipcMain.handle('huobao:pick-directory', async () => {
   if (!mainWindow) return { ok: false, error: '窗口未就绪' }

@@ -65,6 +65,18 @@ test('buildComfyWorkflowGraph injects uploaded assets & parameters into h3_audio
   assert.equal(cn.sampler.inputs.seed, 123)
 })
 
+test('H3 directs the opening composition to the uploaded continuity reference', async () => {
+  const graph = await buildComfyWorkflowGraph('h3_audio_driven', {
+    prompt: 'Keep the room in <Picture 1> and continue the action.',
+    uploadedImages: ['room.png', 'character.png', 'previous-shot.png'],
+    openingImageIndex: 2,
+  })
+  assert.deepEqual(graph.ref_0.inputs['ref_images.ref_image_2'], ['img_2', 0])
+  assert.equal(graph.img_2.inputs.image, 'previous-shot.png')
+  assert.match(graph.ref_0.inputs.prompt, /^Begin the video with <Picture 3>/)
+  assert.match(graph.ref_0.inputs.prompt, /Keep the room in <Picture 1>/)
+})
+
 test('ComfyUI output size follows the selected tier and orientation', () => {
   for (const [tier, short, long] of [
     ['480p', 480, 854],

@@ -6,6 +6,8 @@
 import { contextBridge, ipcRenderer } from 'electron'
 
 contextBridge.exposeInMainWorld('huobaoDesktop', {
+  notifyRenderDone: (message: { title: string; body: string }) =>
+    ipcRenderer.invoke('huobao:notify-render-done', message),
   /** 弹原生目录选择框；返回 { ok, path?, freeBytes?, error?, canceled? } */
   pickDirectory: () => ipcRenderer.invoke('huobao:pick-directory'),
   /** 触发存储迁移；返回 { ok } 或 reject（错误信息见进度事件/异常） */
