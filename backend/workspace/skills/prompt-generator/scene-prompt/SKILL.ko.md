@@ -1,6 +1,6 @@
 ---
 name: scene-prompt
-description: 장면 최종 프롬프트 규범 — 선명한 광각 establishing shot: 전경/중경/후경/출입구/바닥/벽면/주요 비품의 고정된 상대 위치. 공간이 연속적이고 자기 모순 없이 재사용 가능, 인물 없음
+description: "장면 최종 프롬프트 규범 — 선명한 광각 establishing shot: 전경/중경/후경/출입구/바닥/벽면/주요 비품의 고정된 상대 위치. 공간이 연속적이고 자기 모순 없이 재사용 가능, 인물 없음"
 ---
 
 # 장면 최종 프롬프트(광각 establishing shot · 인물 없는 빈 장면)

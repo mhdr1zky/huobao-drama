@@ -171,8 +171,9 @@ const readExistingScenes = createTool({
 // 4. 智能保存角色（按名字去重，与现有数据合并）
 const saveDedupCharacters = createTool({
   id: 'save_dedup_characters',
-  description: 'Save extracted characters with deduplication. Existing characters (same name) are merged/updated; new ones are created. All are linked to the current episode.',
+  description: 'Save extracted characters with deduplication, fill missing visual details and link the characters to the current episode.',
   inputSchema: z.object({
+    update_existing_visuals: z.boolean().optional().describe('Only for an explicit request to redesign an existing character.'),
     characters: z.array(z.object({
       name: z.string(),
       role: z.string().optional(),
@@ -181,7 +182,7 @@ const saveDedupCharacters = createTool({
       styling: z.string().optional(),
     })),
   }),
-  execute: async ({ characters }, context) => {
+  execute: async ({ characters, update_existing_visuals }, context) => {
     const ids = requireIds(context)
     if ('error' in ids) return ids
     const { episodeId, dramaId } = ids
@@ -206,11 +207,16 @@ const saveDedupCharacters = createTool({
         // 归一化命中：括号定位/别名等近名视作同一角色复用，避免重复创建
         if (matchedViaNorm) logTaskProgress('ExtractTool', 'save-characters-reuse', { episodeId, dramaId, extracted: char.name, reused: existing.name })
         // 已存在：合并信息，保留 ID
+        const appearance = update_existing_visuals || !existing.appearance?.trim()
+          ? char.appearance?.trim() || existing.appearance : existing.appearance
+        const styling = update_existing_visuals || !existing.styling?.trim()
+          ? char.styling?.trim() || existing.styling : existing.styling
         await db.update(schema.characters).set({
           role: char.role || existing.role,
           description: char.description || existing.description,
-          appearance: char.appearance || existing.appearance,
-          styling: char.styling || char.description || existing.styling,
+          appearance,
+          styling,
+          finalPrompt: appearance !== existing.appearance || styling !== existing.styling ? null : undefined,
           updatedAt: ts,
         }).where(eq(schema.characters.id, existing.id))
         await linkCharToEpisode(episodeId, existing.id)

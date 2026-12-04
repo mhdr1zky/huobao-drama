@@ -15,12 +15,14 @@ import { getActiveConfig, getConfigById } from './ai.js'
 import { now } from '../utils/response.js'
 import { downloadFile, fetchImageAsCompressedDataUrl, generateImageThumb, readImageAsCompressedDataUrl, readImageAsDataUrl, saveBase64Image } from '../utils/storage.js'
 import { extractVideoPoster } from '../utils/video-poster.js'
-import { queueSceneAnchor } from './scene-anchor.js'
-import { probeMedia, resolveMediaAbsPath } from './ffmpeg-audio-mix.js'
-import { prepareRenderedShotAudio } from './shot-sfx.js'
-import { readDialogueTimings, shotLipSyncPrompt, type DialogueTiming } from './shot-lip-sync.js'
+import { previousSceneShot, queueSceneAnchor, type OpeningReference } from './scene-anchor.js'
+import { muxShotAudio, probeMedia, resolveMediaAbsPath } from './ffmpeg-audio-mix.js'
+import { shotDialogueTiming, shotLipSyncPrompt, type DialogueTiming } from './shot-lip-sync.js'
+import { getEpisodeAudioRevision, localShotTimings, lockedShotAudio, matchesLockedShot } from './episode-audio.js'
+import { finishMultishot, MULTISHOT_FPS, MULTISHOT_MAX_FRAMES, pendingVideoForShots, planMultishot, prepareMultishotAudio,
+  splitMultishotVideo, verifyMultishotMedia, type MultishotPlan } from './multishot.js'
 import { alignFrameCount17kPlus5, extractLastFrame, splitAudioIntoChunks } from './audio-chunking.js'
-import { buildComfyWorkflowGraph, cancelComfyVideo, ComfyRenderError, ComfyTrackingError, getComfyVideoSize, inspectComfyNodes, pollComfyVideo, uploadMediaToComfyUI, type ComfyWorkflowPreset } from './comfyui-client.js'
+import { buildComfyWorkflowGraph, cancelComfyVideo, ComfyRenderError, ComfyTrackingError, getComfyVideoSize, inspectComfyNodes, isH3Workflow, PI_H3_PRESET, pollComfyVideo, uploadMediaToComfyUI, type ComfyWorkflowPreset } from './comfyui-client.js'
 import { withComfyRenderProgress } from './comfyui-progress.js'
 import { ffmpeg } from '../utils/ffmpeg.js'
 import { STORAGE_ROOT } from '../utils/paths.js'
@@ -103,6 +105,9 @@ interface GenerateVideoParams {
   referenceMode?: string
   imageUrl?: string
   firstFrameUrl?: string
+  openingReference?: OpeningReference
+  expectedManualFrame?: string | null
+  expectedDialogueAudio?: string | null
   lastFrameUrl?: string
   referenceImageUrls?: string[]
   referenceVideoUrls?: string[]
@@ -125,6 +130,7 @@ interface GenerateVideoParams {
   configId?: number
   forceNew?: boolean
   requestId?: string
+  multishot?: MultishotPlan
 }
 
 export function findVideoRequest(storyboardId: number, requestId: string) {
@@ -188,14 +194,16 @@ export function generateVideo(params: GenerateVideoParams): Promise<number> {
 
 async function submitVideo(params: GenerateVideoParams): Promise<number> {
   const storyboardId = params.storyboardId
-  if (storyboardId && videoSubmissions.has(storyboardId)) throw new Error('该分镜正在提交任务，请勿重复点击')
-  if (storyboardId) videoSubmissions.add(storyboardId)
+  const shotIds = params.multishot?.shots.map(shot => shot.shotId) ?? (storyboardId ? [storyboardId] : [])
+  if (shotIds.some(id => videoSubmissions.has(id))) throw new Error('该分镜正在提交任务，请勿重复点击')
+  for (const id of shotIds) videoSubmissions.add(id)
   try {
     if (storyboardId) {
       if (params.requestId) {
         const existing = findVideoRequest(storyboardId, params.requestId)
         if (existing) return existing.id
       }
+      if (pendingVideoForShots(shotIds)) throw new Error('Salah satu shot sedang dirender. Tunggu tugas yang berjalan.')
       const [latest] = await db.select().from(schema.sysTask).where(and(eq(schema.sysTask.type, 'video'), eq(schema.sysTask.storyboardId, storyboardId)))
         .orderBy(desc(schema.sysTask.id)).limit(1)
       if (latest?.status === 'processing') throw new Error('该分镜已有运行中的任务，请等待结果')
@@ -206,11 +214,29 @@ async function submitVideo(params: GenerateVideoParams): Promise<number> {
       ? (await getConfigById(params.configId)) ?? await getActiveConfig('video')
       : await getActiveConfig('video')
     if (!config) throw new Error('未配置视频模型，请先到「设置」页添加并启用 AI 服务')
+    if (params.multishot && params.configId && config.id !== params.configId) throw new Error('Konfigurasi video yang dipilih sudah tidak tersedia.')
+
+    if (params.workflowPreset === PI_H3_PRESET &&
+        !(['vastai', 'comfyui'].includes(config.provider) ||
+          (config.provider === 'runpod' && !config.baseUrl?.includes('api.runpod.ai/v2')))) {
+      throw new Error('pi-H3 2 langkah memerlukan ComfyUI di Vast.ai atau RunPod Pod.')
+    }
 
     let dramaId = params.dramaId
     let facialContinuity: string | null | undefined
     let lipSync: { dialogue: string; timings?: DialogueTiming[]; silentShot: boolean } | undefined
-    if (params.storyboardId) {
+    let dialogueAudioVersion: string | null | undefined
+    let episodeAudioRevision: string | undefined
+    if (params.multishot) {
+      const plan = params.multishot
+      await verifyMultishotMedia(plan)
+      dramaId = plan.dramaId
+      episodeAudioRevision = plan.revisionId
+      params.prompt = plan.prompt
+      params.firstFrameUrl = plan.refs[0].url
+      params.referenceImageUrls = plan.refs.map(ref => ref.url)
+      params.duration = (plan.endMs - plan.startMs) / 1000
+    } else if (params.storyboardId) {
       const shot = db.select().from(schema.storyboards).where(eq(schema.storyboards.id, params.storyboardId)).get()
       const episode = shot && db.select().from(schema.episodes).where(eq(schema.episodes.id, shot.episodeId)).get()
       dramaId = episode?.dramaId ?? dramaId
@@ -230,24 +256,48 @@ async function submitVideo(params: GenerateVideoParams): Promise<number> {
         const provider = getVideoAdapter(config.provider).provider
         const comfyPod = provider === 'vastai' || (provider === 'runpod' && !config.baseUrl?.includes('api.runpod.ai/v2'))
         const speechWorkflow = !params.blenderSequenceDir && (!params.workflowPreset ||
-          params.workflowPreset === 'h3_audio_driven' || params.workflowPreset === 'wan_s2v')
+          isH3Workflow(params.workflowPreset) || params.workflowPreset === 'wan_s2v')
+        const locked = lockedShotAudio(shot)
+        if (locked) {
+          if (!comfyPod || !speechWorkflow || (params.workflowPreset && !isH3Workflow(params.workflowPreset))) {
+            throw new Error('Audio Induk memerlukan workflow H3 di ComfyUI agar WAV dikunci saat render.')
+          }
+          if (params.drivenAudioUrl && params.drivenAudioUrl.replace(/^\//, '') !== locked.audioUrl) {
+            throw new Error('Audio Induk berubah. Muat ulang shot untuk memakai versi yang dikunci.')
+          }
+          params.drivenAudioUrl = locked.audioUrl
+          params.workflowPreset ||= PI_H3_PRESET
+          params.expectedDialogueAudio ??= locked.audioUrl
+          episodeAudioRevision = locked.revisionId
+        }
         if (comfyPod && speechWorkflow) {
           params.drivenAudioUrl ||= shot.audioUrl || undefined
+          dialogueAudioVersion = params.drivenAudioUrl || null
           if (dialogue && !params.drivenAudioUrl) {
             throw new Error('Shot ini memiliki dialog. Buat atau unggah audio dialog sebelum merender lip-sync.')
           }
           if (params.drivenAudioUrl && !fs.existsSync(resolveMediaAbsPath(params.drivenAudioUrl.replace(/^\/static\//, 'static/')))) {
             throw new Error('File audio dialog tidak ditemukan. Unggah ulang audio sebelum merender lip-sync.')
           }
-          const timings = params.drivenAudioUrl?.replace(/^\//, '') === shot.audioUrl?.replace(/^\//, '') && params.drivenAudioUrl
-            ? await readDialogueTimings(params.drivenAudioUrl, shot.dialogue ?? '') : undefined
-          lipSync = { dialogue, timings, silentShot: !params.drivenAudioUrl && !dialogue }
+          const timings = locked ? localShotTimings(locked) :
+            shot.audioUrl && params.drivenAudioUrl?.replace(/^\//, '') === shot.audioUrl.replace(/^\//, '')
+              ? (await shotDialogueTiming(shot.audioUrl, shot.dialogue ?? '', shot.dialogueTiming))?.timings : undefined
+          lipSync = { dialogue, timings, silentShot: !dialogue && (Boolean(locked) || !params.drivenAudioUrl) }
         } else if (!comfyPod && shot.audioUrl && params.referenceAudioUrls?.some(url => url.replace(/^\//, '') === shot.audioUrl?.replace(/^\//, ''))) {
+          dialogueAudioVersion = shot.audioUrl
           params.prompt = [params.prompt, shotLipSyncPrompt(dialogue)].filter(Boolean).join('\n\n')
         }
+      } else if (shot && params.drivenAudioUrl) {
+        const locked = lockedShotAudio(shot)
+        if (locked && params.drivenAudioUrl.replace(/^\//, '') !== locked.audioUrl) {
+          throw new Error('Lip-sync harus memakai potongan Audio Induk yang sudah dikunci.')
+        }
+        if (locked) params.expectedDialogueAudio ??= locked.audioUrl
+        episodeAudioRevision = locked?.revisionId
+        dialogueAudioVersion = params.drivenAudioUrl
       }
     }
-    if (params.workflowPreset !== 'lipsync_postpass' && params.audioDrivenMode !== 'lipsync_postpass') {
+    if (!params.multishot && params.workflowPreset !== 'lipsync_postpass' && params.audioDrivenMode !== 'lipsync_postpass') {
       const direction = await getDramaDirection(dramaId)
       if (direction) {
         params.prompt = [`Production direction:\n${direction}`, params.prompt].filter(Boolean).join('\n\n')
@@ -259,6 +309,34 @@ async function submitVideo(params: GenerateVideoParams): Promise<number> {
       }
     }
     params.referenceAudioUrls = await prepareReferenceAudio(params.referenceAudioUrls, config.provider)
+    if (params.multishot) {
+      const current = planMultishot(params.multishot.episodeId, shotIds, params.multishot.opening)
+      if (current.version !== params.multishot.version) throw new Error('Acuan atau Audio Induk berubah. Buat ulang pratinjau multishot.')
+    }
+    if (storyboardId && (params.openingReference || params.expectedManualFrame !== undefined || params.expectedDialogueAudio !== undefined)) {
+      const currentShot = db.select().from(schema.storyboards).where(eq(schema.storyboards.id, storyboardId)).get()
+      if (!currentShot || currentShot.deletedAt) throw new Error('Shot tidak ditemukan.')
+      const source = params.openingReference?.source
+      if (source) {
+        const currentSource = previousSceneShot(currentShot)
+        if (currentShot.firstFrameImage || currentSource?.id !== source.shotId ||
+          (currentSource.videoUrl || currentSource.composedVideoUrl) !== source.video ||
+          currentSource.lastFrameImage !== params.openingReference?.frame) {
+          throw new Error('Frame acuan berubah. Muat ulang shot sebelum merender.')
+        }
+      }
+      const expectedManualFrame = source ? params.expectedManualFrame
+        : params.openingReference?.frame ?? params.expectedManualFrame
+      if (expectedManualFrame !== undefined && expectedManualFrame !== (currentShot.firstFrameImage || null)) {
+        throw new Error('Frame pembuka berubah. Muat ulang shot sebelum merender.')
+      }
+      if (params.expectedDialogueAudio !== undefined && params.expectedDialogueAudio !== (currentShot.audioUrl || null)) {
+        throw new Error('Audio dialog berubah. Muat ulang shot sebelum merender.')
+      }
+      if (episodeAudioRevision && lockedShotAudio(currentShot)?.revisionId !== episodeAudioRevision) {
+        throw new Error('Audio Induk berubah. Muat ulang shot sebelum merender.')
+      }
+    }
 
     const id = await createTask('video', config, {
       storyboardId: params.storyboardId,
@@ -269,6 +347,10 @@ async function submitVideo(params: GenerateVideoParams): Promise<number> {
       referenceMode: params.referenceMode || 'reference',
       imageUrl: params.imageUrl,
       firstFrameUrl: params.firstFrameUrl,
+      openingReference: params.openingReference,
+      dialogueAudioVersion,
+      episodeAudioRevision,
+      multishot: params.multishot,
       lastFrameUrl: params.lastFrameUrl,
       referenceImageUrls: params.referenceImageUrls,
       referenceVideoUrls: params.referenceVideoUrls,
@@ -308,7 +390,7 @@ async function submitVideo(params: GenerateVideoParams): Promise<number> {
     })
     return id
   } finally {
-    if (storyboardId) videoSubmissions.delete(storyboardId)
+    for (const id of shotIds) videoSubmissions.delete(id)
   }
 }
 
@@ -391,6 +473,7 @@ async function processTask(id: number, config: AIConfig) {
         const podUrl = await getOrProvisionComfyUIPod(config.apiKey, {
           expectedInstanceId: params.vastInstanceId,
           offerId: params.vastOfferId,
+          preset: params.workflowPreset === PI_H3_PRESET ? PI_H3_PRESET : undefined,
         })
         effectiveConfig = { ...config, baseUrl: podUrl, apiKey: '' }
         logTaskProgress(label, 'vastai-auto-rent-ready', { id, podUrl })
@@ -734,6 +817,7 @@ async function handleVideoComplete(record: SysTaskRecord, videoUrl: string, dura
       if (record.storyboardId && !newer) tx.update(schema.storyboards)
         .set({ videoUrl: localPath, updatedAt: now(),
           composedVideoUrl: sql`CASE WHEN ${schema.storyboards.videoUrl} IS ${localPath} THEN ${schema.storyboards.composedVideoUrl} ELSE NULL END`,
+          lipSyncVideoUrl: sql`CASE WHEN ${schema.storyboards.videoUrl} IS ${localPath} THEN ${schema.storyboards.lipSyncVideoUrl} ELSE NULL END`,
           lastFrameImage: sql`CASE WHEN ${schema.storyboards.videoUrl} IS ${localPath} THEN ${schema.storyboards.lastFrameImage} ELSE NULL END` })
         .where(eq(schema.storyboards.id, record.storyboardId)).run()
       tx.update(schema.sysTask).set({ localPath, status: 'completed', stage: 'completed', errorCode: null,
@@ -742,7 +826,6 @@ async function handleVideoComplete(record: SysTaskRecord, videoUrl: string, dura
     if (record.storyboardId) {
       const [shot] = await db.select().from(schema.storyboards).where(eq(schema.storyboards.id, record.storyboardId))
       if (shot) queueSceneAnchor(shot.episodeId, shot.id)
-      await prepareRenderedShotAudio(record.storyboardId, localPath)
     }
   } catch (error) {
     await failTask(record.id, safeTaskError(error), 'delivery_failed')
@@ -771,10 +854,18 @@ export async function recoverVideoTask(id: number): Promise<void> {
   if (activeTasks.has(id) || record.status === 'completed') return
   if (!record.resultUrl && !record.taskId) throw new Error('未保存上游任务编号，请先核对上游记录，勿重复生成')
   if (record.errorCode === 'generation_failed') throw new Error('上游已确认生成失败，无法恢复原任务')
+  const savedGroup = parseTaskParams(record.params).multishot as MultishotPlan | undefined
+  const shotIds = savedGroup?.shots.map(shot => shot.shotId) ?? (record.storyboardId ? [record.storyboardId] : [])
+  if (shotIds.length && (pendingVideoForShots(shotIds, id) || shotIds.some(shotId => videoSubmissions.has(shotId)))) {
+    throw new Error('Salah satu shot sedang dirender. Tunggu tugas yang berjalan.')
+  }
   // 在任何异步配置读取前获取锁，重复点击不会启动多个下载。
   activeTasks.add(id)
   try {
     const config = record.taskId && !record.resultUrl ? await recoveryConfig(record) : null
+    if (shotIds.length && (pendingVideoForShots(shotIds, id) || shotIds.some(shotId => videoSubmissions.has(shotId)))) {
+      throw new Error('Salah satu shot sedang dirender. Tunggu tugas yang berjalan.')
+    }
     const recovering = db.update(schema.sysTask).set({ status: 'processing', errorMsg: null, errorCode: null,
       stage: record.resultUrl ? 'downloading' : record.stage === 'transferring' || record.errorCode === 'delivery_failed' ? 'transferring' : 'polling', updatedAt: now() })
       .where(eq(schema.sysTask.id, id)).returning({ id: schema.sysTask.id }).get()
@@ -907,12 +998,18 @@ async function runComfyWorkflowTask(
   params: Record<string, any>,
 ): Promise<void> {
   const preset = (params.workflowPreset || (params.blenderSequenceDir ? 'controlnet_sequence' : 'h3_audio_driven')) as ComfyWorkflowPreset
+  const isH3 = isH3Workflow(preset)
   const chunkWorkDir = path.join(STORAGE_ROOT, 'temp', `comfy-task-${record.id}`)
   fs.mkdirSync(chunkWorkDir, { recursive: true })
 
-  const fullAudioAbs = params.drivenAudioUrl ? resolveMediaAbsPath(params.drivenAudioUrl.replace(/^\/static\//, 'static/')) : null
+  const multishot = params.multishot as MultishotPlan | undefined
+  const fullAudioAbs = multishot ? await prepareMultishotAudio(multishot, chunkWorkDir) :
+    params.drivenAudioUrl ? resolveMediaAbsPath(params.drivenAudioUrl.replace(/^\/static\//, 'static/')) : null
   if (fullAudioAbs && !fs.existsSync(fullAudioAbs)) {
     throw new Error('File audio penggerak shot tidak ditemukan')
+  }
+  if (preset === PI_H3_PRESET && !fullAudioAbs && Number(params.duration || 5) > 14) {
+    throw new Error('Shot pi-H3 tanpa audio penggerak maksimal 14 detik. Bagi shot yang lebih panjang.')
   }
   if (!fullAudioAbs && (preset === 'wan_s2v' || preset === 'lipsync_postpass')) {
     throw new Error(`Workflow ${preset} memerlukan audio penggerak shot`)
@@ -931,14 +1028,13 @@ async function runComfyWorkflowTask(
   }> = Array.isArray(params.chunks) ? params.chunks : []
 
   if (!chunks.length) {
-    if (preset === 'h3_audio_driven' || preset === 'wan_s2v') {
+    if (isH3 || preset === 'wan_s2v') {
       params.comfyVideoSize = getComfyVideoSize(params.resolution, params.aspectRatio)
     }
-    const isH3 = preset === 'h3_audio_driven'
     if (fullAudioAbs && preset !== 'lipsync_postpass') {
       chunks = (await splitAudioIntoChunks(fullAudioAbs, chunkWorkDir, {
         // Preserve audio timing while keeping long dialogue within the H3 render budget.
-        maxChunkSec: 14,
+        maxChunkSec: multishot ? MULTISHOT_MAX_FRAMES / MULTISHOT_FPS : 14,
         alignH3Frames: isH3,
         fps: 24,
       })).map(c => ({ ...c, status: 'pending' as const }))
@@ -966,7 +1062,7 @@ async function runComfyWorkflowTask(
   const adapter = getVideoAdapter(config.provider)
   const references: string[] = Array.isArray(params.referenceImageUrls) ? params.referenceImageUrls : []
   const firstFrame = params.firstFrameUrl || params.imageUrl
-  if (preset === 'h3_audio_driven' && references.length > 9) {
+  if (isH3 && references.length > 9) {
     throw new Error('Workflow ComfyUI H3 mendukung maksimal 9 gambar referensi per shot')
   }
   const uploadImage = async (image: string, label: string) => {
@@ -997,7 +1093,7 @@ async function runComfyWorkflowTask(
         if (!nodes.ok) throw new Error(`Pod ComfyUI belum memiliki node wajib untuk ${preset}: ${nodes.missing.join(', ')}`)
         checkedNodes = true
       }
-      if (preset === 'h3_audio_driven' && !uploadedReferences.length) {
+      if (isH3 && !uploadedReferences.length) {
         for (const [index, image] of references.entries()) {
           uploadedReferences.push(await uploadImage(image, `gambar referensi ${index + 1}`))
         }
@@ -1006,7 +1102,7 @@ async function runComfyWorkflowTask(
       const previousChunk = chunks[i - 1]
       let frame = previousChunk?.lastFramePath || firstFrame
       let openingImageIndex: number | undefined
-      if (preset === 'h3_audio_driven' && previousChunk) {
+      if (isH3 && previousChunk) {
         if (uploadedImages.length >= 9) {
           throw new Error('Segmen lanjutan H3 memerlukan satu slot gambar untuk frame batas')
         }
@@ -1021,7 +1117,7 @@ async function runComfyWorkflowTask(
           previousChunk.lastFramePath = frame
         }
       }
-      if (preset === 'h3_audio_driven' && frame) {
+      if (isH3 && frame) {
         const referenceIndex = references.indexOf(frame)
         if (referenceIndex >= 0) {
           openingImageIndex = referenceIndex
@@ -1057,10 +1153,16 @@ async function runComfyWorkflowTask(
         width: Math.ceil(requestedRenderSize.width / 32) * 32,
         height: Math.ceil(requestedRenderSize.height / 32) * 32,
       }
+      if (preset === PI_H3_PRESET && renderSize) {
+        const maxPixels = fullAudioAbs ? 600_000 : 1_500_000
+        const scale = Math.min(1, Math.sqrt(maxPixels / (renderSize.width * renderSize.height)))
+        renderSize.width = Math.floor(renderSize.width * scale / 32) * 32
+        renderSize.height = Math.floor(renderSize.height * scale / 32) * 32
+      }
       const prompt = [record.prompt, lipSync && shotLipSyncPrompt(lipSync.dialogue, { ...lipSync, segment: chunk })]
         .filter(Boolean).join('\n\n')
       const graph = await buildComfyWorkflowGraph(preset, {
-        prompt: preset === 'h3_audio_driven' ? prompt.replace(/@图片(\d+)/g, '<Picture $1>') : prompt,
+        prompt: isH3 ? prompt.replace(/@图片(\d+)/g, '<Picture $1>') : prompt,
         uploadedImages,
         openingImageIndex,
         uploadedAudio,
@@ -1068,7 +1170,7 @@ async function runComfyWorkflowTask(
         sequenceDir: params.blenderSequenceDir ? resolveMediaAbsPath(params.blenderSequenceDir) : undefined,
         frameCount: chunk.frameCount,
         ...renderSize,
-        seed: params.seed ? Number(params.seed) + i : undefined,
+        seed: params.seed != null ? Number(params.seed) + i : undefined,
         filenamePrefix: `huobao/task-${record.id}-c${i}`,
       })
 
@@ -1101,7 +1203,7 @@ async function runComfyWorkflowTask(
         () => pollComfyVideo(adapter, config, promptId, POLL_PROFILES.video, controller.signal))
     } catch (error) {
       controller.signal.throwIfAborted()
-      if (config.provider !== 'vastai' || preset !== 'h3_audio_driven' ||
+      if (config.provider !== 'vastai' || !isH3 ||
         !(error instanceof ComfyRenderError) || !/out of memory/i.test(error.message)) throw error
 
       if (chunks.length > 1) {
@@ -1136,7 +1238,7 @@ async function runComfyWorkflowTask(
 
     if (i + 1 < chunks.length) {
       const lastFrameAbs = path.join(chunkWorkDir, `chunk_${i}_last.png`)
-      const retainedDuration = fullAudioAbs && (preset === 'h3_audio_driven' || preset === 'wan_s2v')
+      const retainedDuration = fullAudioAbs && (isH3 || preset === 'wan_s2v')
         ? chunk.endSec - chunk.startSec : undefined
       await extractLastFrame(chunkLocalAbs, lastFrameAbs, retainedDuration).catch(() => {})
       chunk.lastFramePath = fs.existsSync(lastFrameAbs) ? lastFrameAbs : undefined
@@ -1154,7 +1256,7 @@ async function runComfyWorkflowTask(
   const finalAbs = path.join(videoDir, finalName)
   const chunkVideos = chunks.map(c => c.videoPath!).filter(Boolean)
 
-  const audioSegmentDurations = fullAudioAbs && (params.comfySplitAfterOom || preset === 'h3_audio_driven' || preset === 'wan_s2v')
+  const audioSegmentDurations = fullAudioAbs && (params.comfySplitAfterOom || isH3 || preset === 'wan_s2v')
     ? chunks.map(chunk => chunk.endSec - chunk.startSec)
     : undefined
   if (audioSegmentDurations) {
@@ -1168,18 +1270,34 @@ async function runComfyWorkflowTask(
   await concatAndRemuxComfyChunks(chunkVideos, fullAudioAbs, finalAbs, outputSize, audioSegmentDurations)
   const localRel = `static/videos/${finalName}`
   await extractVideoPoster(localRel)
+  if (multishot) {
+    const outputs = await splitMultishotVideo(finalAbs, multishot, path.basename(finalName, '.mp4'))
+    finishMultishot(record, multishot, localRel, params, outputs)
+    return
+  }
 
   const totalDur = Math.ceil((audioSegmentDurations || chunks.map(chunk => chunk.durationSec))
     .reduce((sum, duration) => sum + duration, 0))
   db.transaction(tx => {
-    if (record.storyboardId) {
+    const newer = record.storyboardId ? tx.select({ id: schema.sysTask.id }).from(schema.sysTask)
+      .where(and(eq(schema.sysTask.storyboardId, record.storyboardId), eq(schema.sysTask.type, 'video'), gt(schema.sysTask.id, record.id))).get() : null
+    const shot = record.storyboardId ? tx.select().from(schema.storyboards).where(eq(schema.storyboards.id, record.storyboardId)).get() : undefined
+    const activeRevision = shot && getEpisodeAudioRevision(shot.episodeId)
+    const lockedInput = activeRevision?.timeline.find(item => item.shotId === shot?.id)
+    const matchesLock = activeRevision
+      ? Boolean(shot && params.episodeAudioRevision && lockedInput?.audioUrl === params.drivenAudioUrl && matchesLockedShot(shot, lockedInput))
+      : !params.episodeAudioRevision
+    if (record.storyboardId && !newer && matchesLock) {
       if (preset === 'lipsync_postpass') {
-        tx.update(schema.storyboards).set({ composedVideoUrl: localRel, updatedAt: now(),
+        tx.update(schema.storyboards).set({ composedVideoUrl: localRel, lipSyncVideoUrl: localRel, updatedAt: now(),
           lastFrameImage: sql`CASE WHEN ${schema.storyboards.videoUrl} IS NOT NULL OR ${schema.storyboards.composedVideoUrl} IS ${localRel} THEN ${schema.storyboards.lastFrameImage} ELSE NULL END` })
-          .where(eq(schema.storyboards.id, record.storyboardId)).run()
+          .where(and(eq(schema.storyboards.id, record.storyboardId),
+            eq(schema.storyboards.videoUrl, params.referenceVideoUrls[0]),
+            eq(schema.storyboards.audioUrl, params.drivenAudioUrl))).run()
       } else {
         tx.update(schema.storyboards).set({ videoUrl: localRel, updatedAt: now(),
           composedVideoUrl: sql`CASE WHEN ${schema.storyboards.videoUrl} IS ${localRel} THEN ${schema.storyboards.composedVideoUrl} ELSE NULL END`,
+          lipSyncVideoUrl: sql`CASE WHEN ${schema.storyboards.videoUrl} IS ${localRel} THEN ${schema.storyboards.lipSyncVideoUrl} ELSE NULL END`,
           lastFrameImage: sql`CASE WHEN ${schema.storyboards.videoUrl} IS ${localRel} THEN ${schema.storyboards.lastFrameImage} ELSE NULL END` })
           .where(eq(schema.storyboards.id, record.storyboardId)).run()
       }
@@ -1199,7 +1317,11 @@ async function runComfyWorkflowTask(
   if (record.storyboardId) {
     const [shot] = await db.select().from(schema.storyboards).where(eq(schema.storyboards.id, record.storyboardId))
     if (shot) queueSceneAnchor(shot.episodeId, shot.id)
-    if (preset !== 'lipsync_postpass') await prepareRenderedShotAudio(record.storyboardId, localRel)
+    if (preset === 'lipsync_postpass' && shot?.lipSyncVideoUrl === localRel && shot.audioUrl) {
+      await muxShotAudio(record.storyboardId).catch(error => {
+        logTaskWarn('VideoTask', 'lip-sync-mux-failed', { id: record.id, error: safeTaskError(error) })
+      })
+    }
   }
 }
 

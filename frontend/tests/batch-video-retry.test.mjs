@@ -20,6 +20,7 @@ async function runBatch(scenarios) {
     batchVideoSubmitting: { value: false },
     selectedVideoConfig: { value: { provider: 'aliyun', id: 5 } },
     videoModel: { value: '' },
+    h3Workflow: { value: 'h3_audio_driven' },
     bareModelName: value => value,
     vastAutoConfigId: { value: null },
     isComfyPodVideo: { value: false },
@@ -38,7 +39,7 @@ async function runBatch(scenarios) {
     taskAPI: {
       get: async id => {
         const result = statuses.get(id).shift()
-        events.push(`task ${id} ${result.status}${result.sfxPending ? ' (SFX pending)' : ''}`)
+        events.push(`task ${id} ${result.status}`)
         return result
       },
       recover: async id => {
@@ -69,13 +70,13 @@ async function runBatch(scenarios) {
 const completed = { status: 'completed' }
 const failed = { status: 'failed', errorCode: 'generation_failed' }
 
-test('an episode waits for a shot and its SFX, then retries a failed shot before advancing', async () => {
+test('an episode waits for a shot, then retries a failed shot before advancing', async () => {
   const result = await runBatch([
-    [{ status: 'processing' }, { ...completed, sfxPending: true }, completed],
+    [{ status: 'processing' }, completed],
     [failed], [completed], [completed],
   ])
   assert.deepEqual(result.events, [
-    'submit 1', 'task 1 processing', 'task 1 completed (SFX pending)', 'task 1 completed',
+    'submit 1', 'task 1 processing', 'task 1 completed',
     'submit 2', 'task 2 failed', 'submit 2', 'task 3 completed', 'submit 3', 'task 4 completed',
   ])
   assert.equal(result.notifications.length, 0)

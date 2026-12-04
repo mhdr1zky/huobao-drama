@@ -1,0 +1,405 @@
+<template>
+  <section class="audio-master" aria-labelledby="audio-master-title">
+    <h3 id="audio-master-title">{{ t('title') }} <span v-if="state?.revision">· {{ t(state.stale ? 'stale' : 'locked') }}</span></h3>
+    <p v-if="error" role="alert">{{ error }}</p>
+    <p v-if="message" role="status">{{ message }}</p>
+    <p v-if="!state && busy" role="status">{{ t('loading') }}</p>
+    <button v-if="error" class="btn btn-xs" type="button" :disabled="busy" @click="load">{{ t('retry') }}</button>
+    <p v-if="state && !state.shots.length">{{ t('needsStoryboard') }}</p>
+    <p v-if="state?.stale" role="status">{{ t('staleHelp') }}</p>
+    <p v-else-if="state?.revision && !message">{{ t('readyHelp') }}</p>
+    <div v-if="state?.shots.length && !state.revision" class="audio-master-ai">
+      <button type="button" class="btn btn-sm btn-primary" :disabled="busy || generating" @click="generateAi">
+        {{ generating ? t('generatingShort') : t('generateAi') }}
+      </button>
+      <p class="dim">{{ t('generateAiHelp') }}</p>
+      <label class="audio-master-sfx-toggle">
+        <input v-model="includeSfx" type="checkbox" /> {{ t('includeSfx') }}
+      </label>
+    </div>
+    <Teleport to="body">
+      <div v-if="generating" class="am-overlay" role="status" aria-live="polite">
+        <div class="am-card">
+          <div class="am-spinner" aria-hidden="true"></div>
+          <strong>{{ t('generatingTitle') }}</strong>
+          <p class="am-sub dim">{{ t('genSub', { n: dialogueShotCount }) }}</p>
+          <div class="am-dots" aria-hidden="true"><span></span><span></span><span></span></div>
+        </div>
+      </div>
+    </Teleport>
+    <p v-if="audioUrl && audioUrl !== state?.revision?.audioUrl">{{ t('draftRecording') }}</p>
+    <audio v-if="audioUrl" ref="player" :src="`/${audioUrl}`" controls @loadedmetadata="readDuration" />
+    <div v-if="state?.revision && !state.stale && dialogueShotCount" class="audio-master-range">
+      <button v-if="!hasWordTiming" class="btn btn-sm" type="button" :disabled="busy" @click="verifyTiming">
+        {{ verifying ? t('verifying') : t('verifyTiming') }}
+      </button>
+      <span v-if="!hasWordTiming" class="dim">{{ t('verifyHelp') }}</span>
+      <button v-else class="btn btn-sm" type="button" :disabled="busy" @click="downloadTimeline">{{ t('downloadTimeline') }}</button>
+    </div>
+    <details v-if="state?.revision && !state.stale" class="audio-master-shot">
+      <summary>{{ t('previewShots') }}</summary>
+      <label>
+        {{ t('chooseShot') }}
+        <select v-model="previewShotId">
+          <option :value="null" disabled>{{ t('chooseShot') }}</option>
+          <option v-for="shot in state.shots" :key="shot.id" :value="shot.id">
+            {{ t('shot', { number: shot.number }) }}{{ shot.title ? ` · ${shot.title}` : '' }}
+          </option>
+        </select>
+      </label>
+      <template v-if="previewShot">
+        <audio :key="previewShot.audioUrl" :src="`/${previewShot.audioUrl}`" controls preload="none" />
+        <a class="btn btn-xs" :href="`/${previewShot.audioUrl}`" :download="`audio-induk-${previewShot.storyboardNumber}.wav`">{{ t('download') }}</a>
+      </template>
+    </details>
+    <details v-if="state?.shots.length || state?.revision" :key="state.revision?.id ?? 'unlocked'"
+      :open="state.stale" class="audio-master-shot">
+      <summary>{{ t(state.revision ? 'edit' : 'uploadOwn') }}</summary>
+      <p>{{ t('help') }}</p>
+      <form @submit.prevent="save">
+        <fieldset :disabled="busy || generating">
+          <label>{{ t('wav') }} <input type="file" accept=".wav,audio/wav,audio/x-wav" @change="upload" /></label>
+          <span v-if="audioName">{{ audioName }}</span>
+          <template v-if="durationMs">
+            <label>{{ t('import') }} <input type="file" accept=".json,application/json" @change="importTimeline" /></label>
+            <p>{{ t('boundaries') }}</p>
+            <details v-for="(shot, index) in state.shots" :key="shot.id" class="audio-master-shot" :open="index === 0">
+              <summary>{{ t('shot', { number: shot.number }) }}<template v-if="shot.title"> · {{ shot.title }}</template></summary>
+              <p>{{ t('startsAt', { time: index ? draft[index - 1].endSec ?? '–' : 0 }) }}</p>
+              <div v-if="index < state.shots.length - 1" class="audio-master-range">
+                <label>{{ t('clipEnd') }} <input v-model.number="draft[index].endSec" type="number" min="0" :max="durationMs / 1000" step="0.001" /></label>
+                <button class="btn btn-xs" type="button" @click="draft[index].endSec = playbackTime()">{{ t('mark') }}</button>
+              </div>
+              <p v-else>{{ t('endsAt', { time: durationMs / 1000 }) }}</p>
+              <div v-for="(line, lineIndex) in shot.lines" :key="lineIndex" class="audio-master-turn">
+                <p>{{ line }}</p>
+                <div v-for="field in fields" :key="field" class="audio-master-range">
+                  <label>{{ t(field) }}
+                    <input v-model.number="draft[index].turns[lineIndex][field]" type="number" min="0" :max="durationMs / 1000" step="0.001"
+                      @input="delete draft[index].turns[lineIndex].words" />
+                  </label>
+                  <button class="btn btn-xs" type="button" @click="markTurn(draft[index].turns[lineIndex], field)">{{ t('mark') }}</button>
+                </div>
+              </div>
+            </details>
+          </template>
+          <div class="audio-master-range">
+            <button class="btn btn-sm btn-primary" type="submit" :disabled="!durationMs || !state.shots.length">{{ t('lock') }}</button>
+            <button v-if="state.revision" class="btn btn-sm" type="button" @click="release">{{ t('release') }}</button>
+          </div>
+        </fieldset>
+      </form>
+    </details>
+  </section>
+</template>
+
+<script setup lang="ts">
+import { startAiFeedback } from '~/composables/useAiFeedback'
+import { computed, onMounted, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { episodeAPI, uploadAPI, type EpisodeAudioShot, type EpisodeAudioState, type EpisodeAudioTurn } from '~/composables/useApi'
+import { parseDialogueSpeaker } from '../../../shared/video-audio.mjs'
+
+const { t } = useI18n({ useScope: 'local', fallbackLocale: 'id', messages: {
+  id: {
+    title: 'Audio Induk', locked: 'Terkunci', stale: 'Perlu ditinjau', needsStoryboard: 'Buat storyboard untuk menentukan batas audio tiap shot.',
+    loading: 'Memuat Audio Induk…', retry: 'Muat ulang',
+    readyHelp: 'Dengarkan hasilnya, lalu lanjut ke Produksi Video. H3 otomatis memakai potongan untuk tiap shot.',
+    staleHelp: 'Storyboard atau audio per shot berubah. Periksa waktu dan kunci ulang sebelum merender.',
+    previewShots: 'Pratinjau audio per shot', chooseShot: 'Pilih shot', download: 'Unduh WAV',
+    verifyTiming: 'Verifikasi waktu per kata', verifying: 'Memeriksa rekaman…',
+    verifyHelp: 'Pakai kredit ElevenLabs untuk memeriksa WAV yang terkunci.',
+    verified: 'Waktu per kata diperiksa dan disimpan pada Audio Induk.',
+    downloadTimeline: 'Unduh jam-induk.json',
+    edit: 'Sesuaikan waktu atau lepas kunci', uploadOwn: 'Pakai rekaman WAV sendiri', draftRecording: 'Rekaman baru, belum dikunci',
+    help: 'Dengarkan satu take episode, isi batas shot dan waktu dialog, lalu kunci. Potongannya akan dipakai sebagai audio shot untuk render H3.',
+    wav: 'WAV episode', import: 'Impor jam-induk.json', boundaries: 'Gunakan waktu dari awal WAV. Letakkan batas shot di jeda dialog.',
+    shot: 'Shot {number}', startsAt: 'Awal klip {time} detik', endsAt: 'Akhir klip {time} detik', clipEnd: 'Akhir klip (detik)',
+    startSec: 'Awal ucapan (detik)', endSec: 'Akhir ucapan (detik)', mark: 'Pakai posisi pemutar',
+    lock: 'Kunci dan pakai untuk render', release: 'Lepas kunci', invalidWav: 'Pilih file WAV episode.',
+    invalidImport: 'Impor gagal. Pastikan giliran dan nama tokoh di jam-induk.json mengikuti dialog storyboard.',
+    imported: 'Waktu dialog diimpor. Periksa waktu dan batas shot sebelum mengunci.',
+    incomplete: 'Isi semua batas klip dan awal serta akhir setiap ucapan.',
+    saved: 'Audio Induk terkunci. Potongan WAV sekarang tersedia di setiap shot.',
+    released: 'Kunci dilepas. Potongan WAV masih tersedia dan audio tiap shot bisa diedit kembali.', failed: 'Audio Induk tidak dapat dimuat.',
+    generateAi: 'Buat Audio Induk dengan AI', generatingShort: 'Membuat…', generatingTitle: 'Membuat Audio Induk dengan AI',
+    generateAiHelp: 'ElevenLabs membuat satu take dan memeriksa waktu kata pada take serta WAV akhir sebelum audio dikunci. Proses memakai kredit ElevenLabs.',
+    includeSfx: 'Sertakan efek suara',
+    genSub: '{n} shot berdialog', generated: 'Audio Induk terkunci. Dengarkan hasilnya, lalu lanjut ke Produksi Video.',
+  },
+  en: {
+    title: 'Master audio', locked: 'Locked', stale: 'Needs review', needsStoryboard: 'Create a storyboard to set the audio boundaries for each shot.',
+    loading: 'Loading master audio…', retry: 'Reload',
+    readyHelp: 'Listen, then continue to Video Production. H3 automatically uses the audio slice for each shot.',
+    staleHelp: 'The storyboard or shot audio changed. Review the timing and lock it again before rendering.',
+    previewShots: 'Preview shot audio', chooseShot: 'Choose a shot', download: 'Download WAV',
+    verifyTiming: 'Verify word timing', verifying: 'Checking recording…',
+    verifyHelp: 'Uses ElevenLabs credits to check the locked WAV.',
+    verified: 'Word timing was checked and saved with the master audio.',
+    downloadTimeline: 'Download jam-induk.json',
+    edit: 'Adjust timing or release lock', uploadOwn: 'Use your own WAV recording', draftRecording: 'New recording, not yet locked',
+    help: 'Play one episode take, mark shot boundaries and dialogue times, then lock it. H3 uses the resulting WAV slices as shot audio.',
+    wav: 'Episode WAV', import: 'Import jam-induk.json', boundaries: 'Enter times from the start of the WAV. Place cuts in dialogue pauses.',
+    shot: 'Shot {number}', startsAt: 'Clip starts at {time} seconds', endsAt: 'Clip ends at {time} seconds', clipEnd: 'Clip end (seconds)',
+    startSec: 'Speech start (seconds)', endSec: 'Speech end (seconds)', mark: 'Use playback position',
+    lock: 'Lock for rendering', release: 'Release lock', invalidWav: 'Choose an episode WAV file.',
+    invalidImport: 'Import failed. Check that jam-induk.json matches the storyboard speaker names and turn order.',
+    imported: 'Dialogue times imported. Review the timing and shot boundaries before locking.',
+    incomplete: 'Fill in each clip boundary and each speech start and end.',
+    saved: 'Master audio locked. The WAV slices are now available on each shot.',
+    released: 'Lock released. The WAV slices remain available and shot audio is editable again.', failed: 'Could not load master audio.',
+    generateAi: 'Generate master audio with AI', generatingShort: 'Generating…', generatingTitle: 'Generating master audio with AI',
+    generateAiHelp: 'ElevenLabs generates one take and checks word timing in the take and the final WAV before locking. This uses ElevenLabs credits.',
+    includeSfx: 'Include sound effects',
+    genSub: '{n} shots with dialogue', generated: 'Master audio locked. Listen, then continue to Video Production.',
+  },
+} })
+
+const props = defineProps<{ episodeId: number }>()
+const emit = defineEmits<{ saved: []; loaded: [status: 'unlocked' | 'locked' | 'stale'] }>()
+const fields = ['startSec', 'endSec'] as const
+type DraftTurn = { startSec?: number | ''; endSec?: number | ''; words?: EpisodeAudioTurn['words'] }
+const state = ref<EpisodeAudioState>()
+const draft = ref<Array<{ endSec?: number | ''; turns: DraftTurn[] }>>([])
+const player = ref<HTMLAudioElement>()
+const audioUrl = ref('')
+const audioName = ref('')
+const durationMs = ref(0)
+const busy = ref(false)
+const error = ref('')
+const message = ref('')
+const generating = ref(false)
+const verifying = ref(false)
+const includeSfx = ref(true)
+const previewShotId = ref<number | null>(null)
+const previewShot = computed(() => state.value?.revision?.timeline.find(shot => shot.shotId === previewShotId.value))
+
+const dialogueShotCount = computed(() => state.value?.shots.filter(shot => shot.lines.length).length ?? 0)
+const timelineEntries = computed(() => state.value?.revision?.timeline.flatMap(shot => {
+  const lines = shot.dialogue.split(/\r?\n/).map(line => line.trim()).filter(Boolean)
+  return shot.turns.map((turn, index) => ({
+    siapa: parseDialogueSpeaker(lines[index]?.split(/[:：]/, 1)[0] ?? '').speaker,
+    mulai: turn.startMs / 1000,
+    selesai: turn.endMs / 1000,
+    kata: turn.words?.map(word => [word.text, word.startMs / 1000, word.endMs / 1000]),
+  }))
+}) ?? [])
+const hasWordTiming = computed(() => timelineEntries.value.length > 0 && timelineEntries.value.every(entry => entry.kata?.length))
+
+function downloadTimeline() {
+  const entries = timelineEntries.value.map((entry, giliran) => ({ giliran, ...entry }))
+  const url = URL.createObjectURL(new Blob([JSON.stringify(entries, null, 2)], { type: 'application/json' }))
+  const link = document.createElement('a')
+  link.href = url
+  link.download = 'jam-induk.json'
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+function verifyTiming() {
+  return perform(async () => {
+    if (!state.value?.revision) return
+    verifying.value = true
+    try {
+      apply(await episodeAPI.verifyAudioMaster(props.episodeId, state.value.version))
+      message.value = t('verified')
+      emit('saved')
+    } finally {
+      verifying.value = false
+    }
+  })
+}
+
+async function generateAi() {
+  if (busy.value || generating.value) return
+  generating.value = true
+  error.value = ''
+  message.value = ''
+  const feedback = startAiFeedback('audio')
+  try {
+    const result = await episodeAPI.generateAudioMaster(props.episodeId, { include_sfx: includeSfx.value })
+    apply(result)
+    message.value = t('generated')
+    feedback.success()
+    emit('saved')
+  } catch (cause) {
+    error.value = cause instanceof Error ? cause.message : t('failed')
+    feedback.failure(cause)
+  } finally {
+    generating.value = false
+  }
+}
+
+function apply(next: EpisodeAudioState) {
+  state.value = next
+  previewShotId.value = null
+  audioUrl.value = next.revision?.audioUrl ?? ''
+  audioName.value = next.revision?.audioName ?? ''
+  durationMs.value = next.revision?.durationMs ?? 0
+  const previous = new Map(next.revision?.timeline.map(shot => [shot.shotId, shot]))
+  draft.value = next.shots.map(shot => {
+    const last = previous.get(shot.id)
+    const oldDialogue = last?.dialogue.split(/\r?\n/).map(line => line.trim()).filter(Boolean)
+    const matches = JSON.stringify(oldDialogue) === JSON.stringify(shot.lines)
+    return { endSec: last && last.endMs / 1000, turns: matches && last ? last.turns.map(turn => ({
+      startSec: turn.startMs / 1000, endSec: turn.endMs / 1000, words: turn.words,
+    })) : shot.lines.map(() => ({})) }
+  })
+  emit('loaded', next.stale ? 'stale' : next.revision ? 'locked' : 'unlocked')
+}
+
+async function perform(job: () => Promise<void>) {
+  if (busy.value) return
+  busy.value = true
+  error.value = ''
+  message.value = ''
+  try { await job() }
+  catch (cause) { error.value = cause instanceof Error ? cause.message : t('failed') }
+  finally { busy.value = false }
+}
+
+const load = () => perform(async () => apply(await episodeAPI.audioMaster(props.episodeId)))
+onMounted(load)
+
+function readDuration() {
+  if (player.value && Number.isFinite(player.value.duration) && audioUrl.value !== state.value?.revision?.audioUrl) {
+    durationMs.value = Math.floor(player.value.duration * 1000 + 0.001)
+  }
+}
+
+function selectedFile(event: Event) {
+  const input = event.currentTarget as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  return file
+}
+
+function upload(event: Event) {
+  const file = selectedFile(event)
+  if (!file) return
+  return perform(async () => {
+    if (!/\.wav$/i.test(file.name)) throw new Error(t('invalidWav'))
+    const uploaded = await uploadAPI.audio(file)
+    durationMs.value = 0
+    audioUrl.value = uploaded.path
+    audioName.value = file.name
+    draft.value = state.value?.shots.map(shot => ({ turns: shot.lines.map(() => ({})) })) ?? []
+  })
+}
+
+function playbackTime() { return player.value ? Math.round(player.value.currentTime * 1000) / 1000 : undefined }
+function markTurn(turn: DraftTurn, field: typeof fields[number]) {
+  turn[field] = playbackTime()
+  delete turn.words
+}
+
+function importTimeline(event: Event) {
+  const file = selectedFile(event)
+  if (!file || !state.value) return
+  return perform(async () => {
+    const normalize = (name: string) => name.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase()
+    const entries: unknown = await file.text().then(text => JSON.parse(text)).catch(() => null)
+    const lines = state.value!.shots.flatMap(shot => shot.lines)
+    if (!Array.isArray(entries) || entries.length !== lines.length) throw new Error(t('invalidImport'))
+    const turns = entries.map((entry, index): DraftTurn => {
+      const label = lines[index].match(/^([^:：]+)[:：]/)?.[1]
+      if (!entry || entry.giliran !== index || !label || typeof entry.siapa !== 'string' ||
+        normalize(parseDialogueSpeaker(label).speaker) !== normalize(entry.siapa) ||
+        !Number.isFinite(entry.mulai) || !Number.isFinite(entry.selesai) || entry.selesai <= entry.mulai) throw new Error(t('invalidImport'))
+      const words = Array.isArray(entry.kata) ? entry.kata.map((word: unknown) => {
+        if (!Array.isArray(word) || typeof word[0] !== 'string' || !Number.isFinite(word[1]) || !Number.isFinite(word[2])) throw new Error(t('invalidImport'))
+        return { text: word[0], startMs: Math.round(word[1] * 1000), endMs: Math.round(word[2] * 1000) }
+      }) : undefined
+      return { startSec: entry.mulai, endSec: entry.selesai, words }
+    })
+    let firstTurn = 0
+    state.value!.shots.forEach((shot, index) => {
+      draft.value[index].turns = turns.slice(firstTurn, firstTurn + shot.lines.length)
+      firstTurn += shot.lines.length
+      const end = draft.value[index].turns.at(-1)?.endSec
+      const following = turns[firstTurn]?.startSec
+      if (typeof end === 'number' && typeof following === 'number' && state.value!.shots[index + 1]?.lines.length && draft.value[index].endSec == null) {
+        draft.value[index].endSec = Math.round((end + following) * 500) / 1000
+      }
+    })
+    message.value = t('imported')
+  })
+}
+
+const ms = (seconds: number | '' | undefined) => typeof seconds === 'number' && Number.isFinite(seconds) ? Math.round(seconds * 1000) : undefined
+
+function save() {
+  return perform(async () => {
+    const current = state.value
+    if (!current) return
+    const shots = current.shots.map((shot, index): EpisodeAudioShot => {
+      const startMs = index ? ms(draft.value[index - 1].endSec) : 0
+      const endMs = index === current.shots.length - 1 ? durationMs.value : ms(draft.value[index].endSec)
+      if (startMs === undefined || endMs === undefined) throw new Error(t('incomplete'))
+      const turns = draft.value[index].turns.map(turn => {
+        const start = ms(turn.startSec)
+        const end = ms(turn.endSec)
+        if (start === undefined || end === undefined) throw new Error(t('incomplete'))
+        return { startMs: start, endMs: end, words: turn.words }
+      })
+      return { shotId: shot.id, startMs, endMs, turns }
+    })
+    apply(await episodeAPI.lockAudioMaster(props.episodeId, { version: current.version, audioUrl: audioUrl.value, audioName: audioName.value, shots }))
+    message.value = t('saved')
+    emit('saved')
+  })
+}
+
+function release() {
+  return perform(async () => {
+    if (!state.value) return
+    apply(await episodeAPI.releaseAudioMaster(props.episodeId, state.value.version))
+    message.value = t('released')
+    emit('saved')
+  })
+}
+</script>
+
+<style scoped>
+.audio-master { border: 1px solid var(--border); border-radius: 8px; padding: 12px; }
+summary { cursor: pointer; font-weight: 650; }
+fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+audio { display: block; max-width: 100%; margin: 8px 0; }
+.audio-master-shot { margin: 8px 0; padding: 8px; border: 1px solid var(--border); border-radius: 6px; }
+.audio-master-turn { margin: 6px 0; padding: 4px 0; border-top: 1px solid var(--border); }
+.audio-master-range { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 6px 0; }
+.audio-master-range input { width: 7rem; }
+
+.audio-master-ai { margin: 10px 0; padding: 10px; border: 1px dashed var(--border); border-radius: 8px; background: var(--bg-soft, #fafafa); }
+.audio-master-ai .btn { gap: 6px; }
+.audio-master-ai .dim { margin: 6px 0 0; font-size: 12px; }
+.audio-master-sfx-toggle { display: flex; align-items: center; gap: 6px; font-size: 12px; margin-bottom: 8px; cursor: pointer; }
+.audio-master-sfx-toggle input { cursor: pointer; }
+
+.am-overlay {
+  position: fixed; inset: 0; z-index: 9999; display: flex; align-items: center; justify-content: center;
+  background: rgba(10, 12, 18, 0.55); backdrop-filter: blur(3px); animation: am-fade 0.18s ease;
+}
+.am-card {
+  min-width: 320px; max-width: 90vw; padding: 28px 32px; border-radius: 14px; text-align: center;
+  background: var(--bg, #111318); border: 1px solid var(--border); box-shadow: 0 18px 50px rgba(0,0,0,0.45);
+  animation: am-pop 0.22s cubic-bezier(0.2, 0.8, 0.3, 1.1);
+}
+.am-card strong { display: block; margin-top: 16px; font-size: 15px; }
+.am-sub { margin: 0; font-size: 12px; }
+
+.am-spinner {
+  width: 46px; height: 46px; margin: 0 auto; border-radius: 50%;
+  border: 3px solid var(--border); border-top-color: var(--accent, #4f8cff);
+  animation: am-spin 0.8s linear infinite;
+}
+.am-dots { display: flex; gap: 6px; justify-content: center; margin-top: 16px; }
+.am-dots span { width: 7px; height: 7px; border-radius: 50%; background: var(--accent, #4f8cff); opacity: 0.25; animation: am-bounce 1.2s infinite; }
+.am-dots span:nth-child(2) { animation-delay: 0.15s; }
+.am-dots span:nth-child(3) { animation-delay: 0.3s; }
+
+@keyframes am-spin { to { transform: rotate(360deg); } }
+@keyframes am-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes am-pop { from { opacity: 0; transform: scale(0.94) translateY(6px); } to { opacity: 1; transform: scale(1) translateY(0); } }
+@keyframes am-bounce { 0%, 60%, 100% { transform: translateY(0); opacity: 0.25; } 30% { transform: translateY(-5px); opacity: 1; } }
+</style>

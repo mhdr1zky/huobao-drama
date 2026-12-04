@@ -33,7 +33,8 @@ const unbound = createCharacter('未出场')
 const deleted = createCharacter('已删除')
 db.update(schema.characters).set({ deletedAt: ts }).where(eq(schema.characters.id, deleted.id)).run()
 const sb = db.insert(schema.storyboards).values({ episodeId: ep.id, storyboardNumber: 1,
-  description: '【镜头1】林小雨说：「早上好。」陈默点头。', atmosphere: '晨光', duration: 6, videoPrompt: '原提示词', ...timestamps }).returning().get()
+  description: '【镜头1】林小雨说：「早上好。」陈默点头。', atmosphere: '晨光', duration: 6, videoPrompt: '原提示词',
+  soundEffect: '0–6s: quiet indoor ambience', ...timestamps }).returning().get()
 for (const c of [speaker, silent, noVoice, deleted]) db.insert(schema.storyboardCharacters).values({ storyboardId: sb.id, characterId: c.id }).run()
 const requestContext = buildAgentRequestContext({ dramaId: drama.id, episodeId: ep.id })
 const call = (name: keyof typeof storyboardTools, input: any) => (storyboardTools[name].execute as any)(input, { requestContext })
@@ -47,6 +48,7 @@ test('prompt context exposes exact voice tokens and scopes each shot to bound, l
   assert.equal(context.characters.some((c: any) => c.id === deleted.id), false)
   assert.equal(context.characters.some((c: any) => c.id === unbound.id), true)
   const voices = context.existing_storyboards[0].available_voice_references
+  assert.equal(context.existing_storyboards[0].sound_effect, '0–6s: quiet indoor ambience')
   assert.deepEqual(voices, [
     { character_id: speaker.id, name: speaker.name, voice_reference: '#林小雨' },
     { character_id: silent.id, name: silent.name, voice_reference: '#陈默' },
@@ -70,15 +72,20 @@ test('single, batch and initial-breakdown agents get voice rules in every conten
 })
 
 test('custom and missing prompt templates retain the runtime voice rules', async () => {
+  const rc = buildAgentRequestContext({ dramaId: drama.id, episodeId: ep.id, language: 'zh' })
   const file = path.join(process.env.WORKSPACE_PATH!, 'prompts/prompt_generator.md')
   const original = await fs.readFile(file, 'utf8')
   try {
     await fs.writeFile(file, '---\nname: Custom\nmodel: ""\n---\nCustom prompt sentinel.')
-    const custom = String(await agentRegistry.prompt_generator.getInstructions({ requestContext }))
+    const custom = String(await agentRegistry.prompt_generator.getInstructions({ requestContext: rc }))
     assert.match(custom, /Custom prompt sentinel/)
     assert.match(custom, /available_voice_references/)
+    assert.match(custom, /sound_effect/)
+    for (const skill of ['character-prompt', 'scene-prompt', 'prop-prompt', 'video-prompt']) {
+      assert.ok(custom.includes(`## Skill: prompt-generator/${skill}`), skill)
+    }
     await fs.rm(file)
-    const fallback = String(await agentRegistry.prompt_generator.getInstructions({ requestContext }))
+    const fallback = String(await agentRegistry.prompt_generator.getInstructions({ requestContext: rc }))
     assert.match(fallback, /available_voice_references/)
   } finally { await fs.writeFile(file, original) }
 })

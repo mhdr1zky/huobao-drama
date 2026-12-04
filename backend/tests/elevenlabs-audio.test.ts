@@ -31,6 +31,26 @@ const episode = db.insert(schema.episodes).values({ dramaId: drama.id, episodeNu
 const actor = db.insert(schema.characters).values({ dramaId: drama.id, name: 'Rani', createdAt: ts, updatedAt: ts }).returning().get()
 db.insert(schema.episodeCharacters).values({ episodeId: episode.id, characterId: actor.id, createdAt: ts }).run()
 const shot = () => db.insert(schema.storyboards).values({ episodeId: episode.id, storyboardNumber: 1, dialogue: 'Rani: [calm] Halo.', duration: 1, createdAt: ts, updatedAt: ts }).returning().get()
+
+test('off-screen speech uses the same voice without lip movement and NO_MUSIC leaves SFX active', () => {
+  const dialogue = 'Rani (O.S.): "Tunggu."\nRani: "Halo."'
+  const characters = [{ id: 1, name: 'Rani', voiceId: 'voice-rani', voiceDirection: 'Tenang' }]
+  assert.deepEqual(buildShotDialogPayload(dialogue, characters, 'id').inputs, [
+    { voice_id: 'voice-rani', text: 'Tunggu.' },
+    { voice_id: 'voice-rani', text: 'Halo.' },
+  ])
+  const lipSync = shotLipSyncPrompt(dialogue, {
+    timings: [{ startSec: 0, endSec: 1 }, { startSec: 2, endSec: 3 }],
+    segment: { startSec: 0, endSec: 3 },
+  })
+  assert.match(lipSync, /0\.00–1\.00s: Off-screen narration \(Rani\); no visible mouth movement/)
+  assert.match(lipSync, /2\.00–3\.00s: Rani speaks/)
+  const prompt = nativeAudioPrompt({ dialogue, bgmPrompt: 'NO_MUSIC', soundEffect: 'Hujan tipis' }, characters)
+  assert.match(prompt, /Off-screen dialogue turns: 1\./)
+  assert.match(prompt, /Rani: Tenang/)
+  assert.match(prompt, /SFX: Hujan tipis/)
+  assert.match(prompt, /MUSIC: no score/)
+})
 const read = (id: number) => db.select().from(schema.storyboards).where(eq(schema.storyboards.id, id)).get()!
 const json = async (url: string, method: string, body: object) => app.request(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
 
@@ -148,6 +168,25 @@ test('audio generation distinguishes restricted voices, credit limits, and rate 
     globalThis.fetch = async () => new Response('provider-only detail', { status: 402 })
     await assert.rejects(callTextToDialogue({}, 'test-only-key'), /pembatasan paket atau kredit/)
   } finally { globalThis.fetch = original }
+})
+
+test('sound effects keep prompts and durations within provider limits', async () => {
+  const { callSoundEffects } = await import('../src/services/elevenlabs.ts')
+  const original = globalThis.fetch
+  const payloads: Array<{ text: string; duration_seconds: number }> = []
+  globalThis.fetch = async (_input, init) => {
+    payloads.push(JSON.parse(init!.body as string))
+    return new Response(audioSample(), { headers: { 'content-type': 'audio/mpeg' } })
+  }
+  try {
+    await callSoundEffects(`Creak of wood. ${'Distant city traffic and soft rain. '.repeat(40)}`, 67, 'test-only-key')
+    await callSoundEffects('A single soft footstep.', 0.1, 'test-only-key')
+  } finally { globalThis.fetch = original }
+  assert.equal(payloads[0].duration_seconds, 30)
+  assert.ok(payloads[0].text.length <= 450)
+  assert.equal(payloads[0].text, payloads[0].text.trim())
+  assert.equal(payloads[1].duration_seconds, 0.5)
+  assert.equal(payloads[1].text, 'A single soft footstep.')
 })
 
 test('automatic casting uses explicit traits, retains saved mappings and separates voices when possible', () => {
@@ -356,9 +395,9 @@ test('invalid dialogue makes no API call; concurrent requests and reset during g
 })
 
 test('economy mode persists, blocks ElevenLabs and builds the same audio directions for video and PDF', async () => {
-  assert.equal((await json(`/episodes/${episode.id}`, 'PUT', { audio_mode: 'native', voice_audio_url: 'static/manual.wav', voice_audio_name: 'manual.wav' })).status, 200)
+  assert.equal((await json(`/episodes/${episode.id}`, 'PUT', { audio_mode: 'native' })).status, 200)
   const ep = db.select().from(schema.episodes).where(eq(schema.episodes.id, episode.id)).get()!
-  assert.equal(ep.audioMode, 'native'); assert.equal(ep.voiceAudioUrl, 'static/manual.wav')
+  assert.equal(ep.audioMode, 'native')
   const sb = shot()
   assert.equal((await json(`/storyboards/${sb.id}/generate-audio`, 'POST', { replace: false })).status, 400)
   const prompt = nativeAudioPrompt(sb, [{ name: 'Rani', voiceDirection: 'Hangat dan lembut.' }], 'id')

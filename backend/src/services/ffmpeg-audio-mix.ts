@@ -1,5 +1,5 @@
 /**
- * FFmpeg Audio Muxing & Mixing — menggabungkan audio dialog, SFX, dan BGM ke video per-shot & episode.
+ * FFmpeg Audio Muxing & Mixing — menggabungkan audio dialog ke video per-shot.
  */
 import fs from 'fs'
 import path from 'path'
@@ -15,6 +15,8 @@ import { logTaskError, logTaskStart, logTaskSuccess } from '../utils/task-logger
 export interface MediaProbeInfo {
   duration: number
   videoDuration?: number
+  videoStartSec?: number
+  audioStartSec?: number
   hasVideo: boolean
   hasAudio: boolean
   width?: number
@@ -25,8 +27,6 @@ export interface ShotMuxOptions {
   keepVideoAudio?: boolean
   videoAudioVolume?: number
   dialogueVolume?: number
-  sfxVolume?: number
-  autoDucking?: boolean
 }
 
 export interface ShotMuxPlan {
@@ -57,9 +57,13 @@ export function probeMedia(filePath: string): Promise<MediaProbeInfo> {
       const audioStream = streams.find(s => s.codec_type === 'audio')
       const duration = Number(metadata?.format?.duration || videoStream?.duration || audioStream?.duration || 0)
       const videoDuration = Number(videoStream?.duration)
+      const videoStartSec = Number(videoStream?.start_time)
+      const audioStartSec = Number(audioStream?.start_time)
       resolve({
         duration: Number.isFinite(duration) && duration > 0 ? duration : 0,
         videoDuration: videoDuration > 0 && Number.isFinite(videoDuration) ? videoDuration : undefined,
+        videoStartSec: Number.isFinite(videoStartSec) ? videoStartSec : undefined,
+        audioStartSec: Number.isFinite(audioStartSec) ? audioStartSec : undefined,
         hasVideo: Boolean(videoStream),
         hasAudio: Boolean(audioStream),
         width: videoStream?.width,
@@ -78,20 +82,15 @@ export function buildShotMuxPlan(params: {
   videoInfo: MediaProbeInfo
   dialoguePath?: string | null
   dialogueInfo?: MediaProbeInfo | null
-  sfxPath?: string | null
-  sfxInfo?: MediaProbeInfo | null
   options?: ShotMuxOptions
 }): ShotMuxPlan {
   const opts = params.options || {}
   const keepVideoAudio = opts.keepVideoAudio ?? false
   const videoAudioVol = opts.videoAudioVolume ?? 0.25
   const dialogueVol = opts.dialogueVolume ?? 1.0
-  const sfxVol = opts.sfxVolume ?? 0.45
-  const autoDucking = opts.autoDucking ?? true
 
   const videoDur = params.videoInfo.videoDuration ?? params.videoInfo.duration
   const dlgDur = params.dialogueInfo?.hasAudio ? (params.dialogueInfo.duration || 0) : 0
-  const sfxDur = params.sfxInfo?.hasAudio ? (params.sfxInfo.duration || 0) : 0
   const targetDuration = Math.max(videoDur, dlgDur, 0.1)
   const padVideoSeconds = dlgDur > videoDur + 0.05 ? Number((dlgDur - videoDur).toFixed(3)) : 0
 
@@ -104,7 +103,6 @@ export function buildShotMuxPlan(params: {
   }
 
   let hasDialogue = false
-  let hasSfx = false
 
   if (keepVideoAudio && params.videoInfo.hasAudio) {
     filters.push(
@@ -122,23 +120,7 @@ export function buildShotMuxPlan(params: {
     )
   }
 
-  if (params.sfxPath && params.sfxInfo?.hasAudio && sfxDur >= 0) {
-    const idx = inputFiles.length
-    inputFiles.push(params.sfxPath)
-    hasSfx = true
-    filters.push(
-      `[${idx}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,apad=whole_dur=${targetDuration.toFixed(3)},atrim=0:${targetDuration.toFixed(3)},volume=${sfxVol}[sfx]`,
-    )
-  }
-
-  if (hasDialogue && hasSfx && autoDucking) {
-    filters.push('[dlg]asplit=2[dlg_main][dlg_sc]')
-    filters.push('[sfx][dlg_sc]sidechaincompress=threshold=0.03:ratio=4:attack=120:release=400[sfx_ducked]')
-    audioLabels.push('[dlg_main]', '[sfx_ducked]')
-  } else {
-    if (hasDialogue) audioLabels.push('[dlg]')
-    if (hasSfx) audioLabels.push('[sfx]')
-  }
+  if (hasDialogue) audioLabels.push('[dlg]')
 
   let audioFilter: string | null = null
   if (audioLabels.length === 1) {
@@ -163,18 +145,18 @@ export function buildShotMuxPlan(params: {
 }
 
 /**
- * Menggabungkan audio dialog (sb.audioUrl) & SFX (sb.sfxAudioUrl) ke video shot (sb.videoUrl),
- * lalu menyimpan hasilnya ke sb.composedVideoUrl secara non-destruktif.
+ * Mix dialogue into the corrected video when a lip-sync pass is available.
+ * Keep both video sources so the mix can be rebuilt when the audio changes.
  */
 export async function muxShotAudio(
   storyboardId: number,
   options: ShotMuxOptions = {},
-): Promise<{ composed_video_url: string; duration: number; has_dialogue: boolean; has_sfx: boolean }> {
+): Promise<{ composed_video_url: string; duration: number; has_dialogue: boolean }> {
   const [sb] = await db.select().from(schema.storyboards).where(eq(schema.storyboards.id, storyboardId))
   if (!sb) throw new Error('Storyboard tidak ditemukan')
   if (!sb.videoUrl) throw new Error('Shot ini belum memiliki video untuk digabungkan dengan audio')
 
-  const videoAbs = resolveMediaAbsPath(sb.videoUrl)
+  const videoAbs = resolveMediaAbsPath(sb.lipSyncVideoUrl || sb.videoUrl)
   if (!fs.existsSync(videoAbs)) {
     throw new Error('File video shot tidak ditemukan di disk')
   }
@@ -185,20 +167,17 @@ export async function muxShotAudio(
   }
 
   const dialogueAbs = sb.audioUrl ? resolveMediaAbsPath(sb.audioUrl) : null
-  const sfxAbs = sb.sfxAudioUrl ? resolveMediaAbsPath(sb.sfxAudioUrl) : null
   const validDialogue = dialogueAbs && fs.existsSync(dialogueAbs) ? dialogueAbs : null
-  const validSfx = sfxAbs && fs.existsSync(sfxAbs) ? sfxAbs : null
 
-  if (!validDialogue && !validSfx) {
-    throw new Error('Shot ini belum memiliki file audio dialog maupun SFX yang valid')
+  if (!validDialogue) {
+    throw new Error('Shot ini belum memiliki file audio dialog yang valid')
   }
 
-  logTaskStart('AudioMux', 'shot-mux', { storyboardId, hasDialogue: Boolean(validDialogue), hasSfx: Boolean(validSfx) })
+  logTaskStart('AudioMux', 'shot-mux', { storyboardId, hasDialogue: Boolean(validDialogue) })
 
-  const [videoInfo, dialogueInfo, sfxInfo] = await Promise.all([
+  const [videoInfo, dialogueInfo] = await Promise.all([
     probeMedia(videoAbs),
     validDialogue ? probeMedia(validDialogue) : Promise.resolve(null),
-    validSfx ? probeMedia(validSfx) : Promise.resolve(null),
   ])
 
   const plan = buildShotMuxPlan({
@@ -206,8 +185,6 @@ export async function muxShotAudio(
     videoInfo,
     dialoguePath: validDialogue,
     dialogueInfo,
-    sfxPath: validSfx,
-    sfxInfo,
     options,
   })
 
@@ -259,8 +236,8 @@ export async function muxShotAudio(
     })
     .where(and(eq(schema.storyboards.id, storyboardId),
       eq(schema.storyboards.videoUrl, sb.videoUrl),
+      sql`${schema.storyboards.lipSyncVideoUrl} IS ${sb.lipSyncVideoUrl}`,
       sql`${schema.storyboards.audioUrl} IS ${sb.audioUrl}`,
-      sql`${schema.storyboards.sfxAudioUrl} IS ${sb.sfxAudioUrl}`,
       sql`${schema.storyboards.composedVideoUrl} IS ${sb.composedVideoUrl}`,
     )).returning({ id: schema.storyboards.id }).get()
   if (!saved) {
@@ -279,6 +256,5 @@ export async function muxShotAudio(
     composed_video_url: composedRelative,
     duration: finalDuration,
     has_dialogue: Boolean(validDialogue),
-    has_sfx: Boolean(validSfx),
   }
 }

@@ -70,3 +70,5 @@ Write one line per sub-shot. Pace each time range for its action, dialogue, and 
 ## 저장
 
 `update_storyboard` 를 호출해 해당 스토리보드 구간의 `video_prompt` 필드만 갱신합니다. 다른 필드를 변경하지 말고, 전체 화를 다시 분할하지 마세요.
+
+- 음향 큐는 sound_effect에 기록한다. video_prompt에는 해당 시간대의 행동과 반응을 쓴다. 앱이 큐를 네이티브 또는 분리 오디오 생성에 전달한다.

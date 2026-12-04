@@ -20,6 +20,7 @@ export interface RawStoryboardInput {
   location?: string
   time?: string
   description?: string
+  dialogue?: string
   result?: string
   atmosphere?: string
   image_prompt?: string
@@ -192,6 +193,9 @@ export async function importStoryboardsForEpisode(
       angle,
       movement,
       description,
+      dialogue: typeof raw.dialogue === 'string' ? raw.dialogue.trim() : undefined,
+      soundEffect: typeof raw.sound_effect === 'string' ? raw.sound_effect.trim() : undefined,
+      bgmPrompt: typeof raw.bgm_prompt === 'string' ? raw.bgm_prompt.trim() : undefined,
       atmosphere,
       result,
       imagePrompt,

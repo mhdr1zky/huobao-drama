@@ -8,6 +8,10 @@ import sys
 import bpy
 from mathutils import Vector
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.dont_write_bytecode = True
+from blocking_layout import arrange_scene
+
 argv = sys.argv
 cfg_path = argv[argv.index("--") + 1]
 with open(cfg_path, "r", encoding="utf-8") as f:
@@ -22,9 +26,7 @@ fps = int(cfg.get("fps", 24))
 duration_sec = float(cfg.get("duration_sec", 4.0))
 total_frames = max(2, int(round(fps * duration_sec)))
 lens_mm = float(cfg.get("lens_mm", 35))
-pose = cfg.get("pose", "standing")
-distance_m = float(cfg.get("distance_m", 0.85))
-cam_move_z = float(cfg.get("cam_dolly_y", -0.4))
+cam_dolly = float(cfg.get("cam_dolly_y", -0.4))
 samples = int(cfg.get("samples", 8))
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -89,11 +91,7 @@ def add_person(x, y, yaw, shirt_rgb, sitting):
     return root
 
 
-sitting = pose == "sitting"
-if sitting:
-    add_box(-1.6, -0.35, 0.42, 1.6, 0.05, 0.47, make_mat((0.12, 0.12, 0.12), 0.35))
-p1 = add_person(distance_m / 2, 0 if sitting else 0.6, 15, [0.60, 0.42, 0.25], sitting)
-p2 = add_person(-distance_m / 2, 0 if sitting else 0.6, -15, [0.20, 0.25, 0.16], sitting)
+start_cam, focus = arrange_scene(cfg, add_person, add_box, make_mat)
 
 bpy.ops.object.light_add(type="AREA", location=(0, 1.5, 2.6))
 bpy.context.object.data.energy = 300
@@ -102,9 +100,9 @@ sc.world = bpy.data.worlds.new("w")
 sc.world.use_nodes = True
 sc.world.node_tree.nodes["Background"].inputs["Strength"].default_value = 0.35
 
-start_cam = (0.0, 2.8, 1.2 if sitting else 1.45)
-end_cam = (0.0, 2.8 + cam_move_z, 1.2 if sitting else 1.45)
-look_at = Vector((0.0, -0.1 if sitting else 0.6, 0.85 if sitting else 1.15))
+look_at = Vector(focus)
+ground_direction = Vector((start_cam[0] - focus[0], start_cam[1] - focus[1], 0)).normalized()
+end_cam = Vector(start_cam) + ground_direction * cam_dolly
 
 bpy.ops.object.camera_add(location=start_cam)
 cam = bpy.context.object

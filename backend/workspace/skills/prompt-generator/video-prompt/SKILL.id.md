@@ -70,3 +70,7 @@ Organize each segment's content in this order (items with no content may be omit
 ## Saving
 
 Call `update_storyboard` to update only this storyboard segment's `video_prompt` field; do not modify any other field, and do not re-breakdown the whole episode.
+
+- Simpan cue suara di sound_effect. Tempatkan aksi dan reaksi yang terlihat pada rentang waktu yang sesuai di video_prompt. Aplikasi meneruskan cue ke generator audio native atau terpisah.
+- Samakan posisi pembuka, arah layar, garis pandang, cahaya, identitas wajah, dan kostum dengan keadaan terakhir yang terlihat. Saat sudut berubah, gunakan komposisi baru yang masih menghubungkan aksi atau reaksi yang sama.
+- Jika `dialogue_timing` tersedia, cocokkan setiap giliran dengan rentang waktunya. Pertahankan jeda dan bibir pendengar yang diam. Penanda `(O.S.)` berarti ucapan terdengar tanpa gerak bibir yang terlihat.

@@ -6,6 +6,28 @@ import { parseDialogueLine } from './elevenlabs-dialogue.js'
 export interface DialogueTiming {
   startSec: number
   endSec: number
+  words?: Array<{ text: string; startSec: number; endSec: number }>
+}
+
+export function validDialogueTimings(value: unknown, dialogue: string, duration = Infinity): value is DialogueTiming[] {
+  const lines = dialogueLines(dialogue)
+  return lines.length > 0 && Array.isArray(value) && value.length === lines.length &&
+    value.every((time, index) => Number.isFinite(time?.startSec) && Number.isFinite(time?.endSec) &&
+      time.startSec >= 0 && time.endSec > time.startSec && time.endSec <= duration &&
+      (!index || time.startSec >= value[index - 1].startSec))
+}
+
+export async function shotDialogueTiming(audioUrl: string, dialogue: string, manual?: string | null) {
+  if (manual) {
+    try {
+      const saved = JSON.parse(manual)
+      if (saved.audioUrl === audioUrl && saved.dialogue === dialogue && validDialogueTimings(saved.timings, dialogue)) {
+        return { source: 'manual' as const, timings: saved.timings }
+      }
+    } catch {}
+  }
+  const timings = await readDialogueTimings(audioUrl, dialogue)
+  return timings ? { source: 'generated' as const, timings } : null
 }
 
 export function dialogueTimings(segments: unknown, inputs: { voice_id: string }[], duration: number): DialogueTiming[] | undefined {
@@ -33,14 +55,11 @@ export async function readDialogueTimings(audioUrl: string, dialogue: string): P
   if (!file) return
   try {
     const data = JSON.parse(await fs.readFile(path.join(STORAGE_ROOT, 'audio', `${file}.timing.json`), 'utf8'))
-    if (data.dialogue === dialogue && Array.isArray(data.timings) && data.timings.length === dialogueLines(dialogue).length &&
-      data.timings.every((time: DialogueTiming) => Number.isFinite(time?.startSec) && Number.isFinite(time.endSec) &&
-        time.startSec >= 0 && time.endSec > time.startSec)) return data.timings
+    if (data.dialogue === dialogue && validDialogueTimings(data.timings, dialogue)) return data.timings
   } catch { /* Existing and manually uploaded tracks can lack timing metadata. */ }
 }
 
-const dialogueLines = (dialogue: string) => dialogue.split(/\r?\n/).map(line => line.trim()).filter(Boolean)
-const offscreen = /^(?:narator|narrator|voice[ -]?over|旁白|画外音|ナレーション|내레이션)$/iu
+export const dialogueLines = (dialogue: string) => dialogue.split(/\r?\n/).map(line => line.trim()).filter(Boolean)
 
 export function shotLipSyncPrompt(dialogue: string, options: {
   timings?: DialogueTiming[]
@@ -60,15 +79,21 @@ export function shotLipSyncPrompt(dialogue: string, options: {
       if (end <= start) return []
       const turn = parseDialogueLine(line)
       if (!turn) return []
-      const speaker = offscreen.test(turn.speaker) ? `Off-screen narration (${turn.speaker}); no visible mouth movement` : `${turn.speaker} speaks`
-      return [`${(start - segment.startSec).toFixed(2)}–${(end - segment.startSec).toFixed(2)}s: ${speaker}.`]
+      const speaker = turn.offscreen ? `Off-screen narration (${turn.speaker}); no visible mouth movement` : `${turn.speaker} speaks`
+      const words = time.words?.filter(word => word.startSec < segment.endSec && word.endSec > segment.startSec)
+        .map(word => `${word.text} [${(Math.max(word.startSec, segment.startSec) - segment.startSec).toFixed(3)}–${(Math.min(word.endSec, segment.endSec) - segment.startSec).toFixed(3)}s]`)
+      const precision = words?.length ? 3 : 2
+      return [
+        `${(start - segment.startSec).toFixed(precision)}–${(end - segment.startSec).toFixed(precision)}s: ${speaker}.`,
+        ...(words?.length ? [`Word timing: ${words.join(', ')}`] : []),
+      ]
     })
     return [rule, cues.length ? `Speaker timing relative to this segment:\n${cues.join('\n')}` : 'This segment contains no speaking turns. Keep mouths at rest.'].join('\n')
   }
   const cast = lines.map(line => {
     const turn = parseDialogueLine(line)
     if (!turn?.speaker || !turn.text) return line
-    return offscreen.test(turn.speaker) ? `Off-screen narration (${turn.speaker}): ${turn.text}` : `${turn.speaker}: ${turn.text}`
+    return turn.offscreen ? `Off-screen narration (${turn.speaker}): ${turn.text}` : `${turn.speaker}: ${turn.text}`
   })
   return [rule, cast.length ? `Speaker and transcript reference. Animate only the turns heard in the supplied audio; never replay a turn from another segment:\n${cast.join('\n')}` : 'Follow the supplied audio for speech and pauses.'].join('\n')
 }

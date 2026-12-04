@@ -66,7 +66,7 @@ export default defineNuxtPlugin(() => {
       await Promise.all([...pending].map(async ([id, message]) => {
         const task = await taskAPI.get(id).catch(() => undefined)
         if (task === undefined || pending.get(id) !== message) return
-        const completed = task?.status === 'completed' && !task.sfxPending
+        const completed = task?.status === 'completed'
         if (task?.status && !completed && !['failed', 'cancelled'].includes(task.status)) return
         pending.delete(id)
         savePending()

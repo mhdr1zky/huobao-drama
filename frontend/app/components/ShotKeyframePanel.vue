@@ -1,157 +1,218 @@
 <template>
-  <details ref="panel" class="keyframe-panel" @toggle="expanded = $event.target.open">
-    <summary class="video-inspector-label">Keyframe</summary>
-    <p>Buat gambar pembuka dengan model gambar aplikasi atau impor hasil Chat AI.</p>
-    <section class="opening-source">
-      <strong>Sumber frame pembuka</strong>
-      <p>{{ activeFrame ? 'Keyframe manual' : 'Ikuti jangkar otomatis' }}</p>
-      <p v-if="activeFrame && incomingAnchor && activeFrame !== incomingAnchor">
-        Keyframe ini berbeda dari akhir shot sebelumnya. Pakai untuk pergantian sudut yang disengaja.
-      </p>
-      <p v-if="!activeFrame && !incomingAnchor">Jangkar akan tersedia setelah frame akhir shot sebelumnya ada.</p>
-      <div v-if="incomingAnchor || activeFrame" class="comparison">
-        <figure v-if="incomingAnchor">
-          <figcaption>Frame akhir shot sebelumnya</figcaption>
-          <img :src="incomingAnchor" alt="Jangkar dari shot sebelumnya" loading="lazy" />
-        </figure>
-        <figure v-if="activeFrame">
-          <figcaption>Keyframe manual aktif</figcaption>
-          <img :src="activeFrame" alt="Keyframe manual aktif" loading="lazy" />
-        </figure>
-      </div>
-      <button v-if="activeFrame" type="button" class="btn btn-xs" :disabled="saving || renderPending" @click="useAutomaticAnchor">
-        Ikuti jangkar otomatis
-      </button>
-      <p v-if="renderPending">Perubahan sumber pembuka tersedia setelah render berjalan selesai.</p>
-    </section>
-    <label class="field facial-continuity">
-      Kondisi wajah di shot ini
-      <textarea :value="facialContinuity" maxlength="500" rows="2"
-        placeholder="Contoh: Sun Jiao kembali ke warna kulit netral setelah sempat memerah."
-        @input="$emit('update:facial-continuity', $event.target.value)" />
-    </label>
-    <button type="button" class="btn btn-xs" :disabled="savingFacialContinuity || !facialContinuityDirty"
-      @click="$emit('save-facial-continuity')">
-      {{ savingFacialContinuity ? 'Menyimpan…' : 'Simpan kondisi wajah' }}
-    </button>
-    <section v-if="videoReferences.length">
-      <strong>Referensi video sebelum render</strong>
-      <p>Gunakan @NamaKarakter di prompt agar nomor gambar disesuaikan saat render.</p>
-      <ol class="references">
-        <li v-for="(reference, index) in videoReferences" :key="reference.url">
-          <a :href="reference.url" target="_blank" rel="noopener">
-            <img :src="reference.url" alt="" loading="lazy" />
-            Gambar {{ index + 1 }} · {{ referenceRole[reference.role] }}{{ reference.label ? ` · ${reference.label}` : '' }}
-          </a>
-        </li>
-      </ol>
-    </section>
-    <details class="blocking-layout">
-      <summary>Denah 3D (Blender)</summary>
-      <form @submit.prevent="renderBlocking">
-        <label class="field">
-          Posisi dua tokoh
-          <select v-model="blockingPose" :disabled="renderingBlocking">
-            <option value="standing">Berdiri berdampingan</option>
-            <option value="sitting">Duduk berdampingan</option>
-            <option value="facing">Berdiri berhadapan</option>
-          </select>
-        </label>
-        <label class="field">
-          Jarak antartokoh (m)
-          <input v-model.number="blockingDistance" type="number" min="0.2" max="5" step="0.01" required :disabled="renderingBlocking" />
-        </label>
-        <button type="submit" class="btn btn-xs" :disabled="renderingBlocking || generating">
-          {{ renderingBlocking ? 'Merender denah...' : 'Buat denah untuk keyframe' }}
+  <details class="keyframe-panel">
+    <summary>
+      <strong>{{ t('videoWorkspace.opening.title') }}</strong>
+      <span class="opening-status">{{ t(activeFrame ? 'videoWorkspace.opening.custom' : 'videoWorkspace.opening.auto') }}</span>
+    </summary>
+    <div class="opening-body">
+      <p v-if="!activeFrame">{{ t(incomingAnchor ? 'videoWorkspace.opening.previousHelp' : 'videoWorkspace.opening.autoHelp') }}</p>
+      <figure v-if="activeFrame || incomingAnchor" class="current-opening">
+        <img :src="activeFrame || incomingAnchor" :alt="t('videoWorkspace.opening.activeImage')" loading="lazy" />
+      </figure>
+      <div class="keyframe-actions">
+        <button type="button" class="btn btn-sm btn-primary"
+          :disabled="generating || renderingBlocking || !draftPrompt.trim()" @click="generateKeyframe">
+          {{ t(generating ? 'videoWorkspace.opening.generating' : 'videoWorkspace.opening.generate') }}
         </button>
-      </form>
-    </details>
-    <label class="keyframe-source-choice">
-      <input type="checkbox" :checked="keyframeFromCharacter" :disabled="generating || renderingBlocking"
-        @change="changeKeyframeSource($event.target.checked)" />
-      Buat ulang frame pembuka dari referensi karakter
-    </label>
-    <ol v-if="references.length" class="references">
-      <li v-for="(reference, index) in references" :key="reference.url">
-        <a :href="reference.url" target="_blank" rel="noopener">
-          <img :src="reference.url" alt="" loading="lazy" />
-          Gambar {{ index + 1 }} · {{ reference.label }}
-        </a>
-      </li>
-    </ol>
-    <label class="field">
-      Prompt final gambar
-      <textarea v-model="draftPrompt" rows="6" />
-    </label>
-    <div class="keyframe-actions">
-      <button type="button" class="btn btn-xs btn-primary" :disabled="generating || renderingBlocking || !draftPrompt.trim()" @click="generateKeyframe">
-        {{ generating ? 'Membuat keyframe...' : 'Generate Keyframe' }}
-      </button>
-      <button type="button" class="btn btn-xs" @click="copyPrompt">Salin prompt</button>
-    </div>
-    <p v-if="generationTask?.status === 'failed'" role="status">
-      {{ generationTask.error_msg || 'Generate keyframe gagal.' }}
-    </p>
-    <figure v-if="generatedUrl">
-      <figcaption>Hasil generate otomatis</figcaption>
-      <img :src="generatedUrl" alt="Hasil generate keyframe" />
-      <button type="button" class="btn btn-xs" :disabled="saving || reviewing" @click="reviewGenerated">
-        Tinjau dan gunakan hasil
-      </button>
-    </figure>
-
-    <label class="field import-field" @dragover.prevent @drop.prevent="readImage($event.dataTransfer.files[0])">
-      Impor gambar dari Chat AI
-      <input type="file" accept="image/png,image/jpeg,image/webp" :disabled="saving" @change="chooseImage" />
-    </label>
-    <template v-if="preview">
-      <div class="preview" :style="{ aspectRatio: ratio }">
-        <img :src="preview" alt="Preview keyframe yang akan disimpan" :style="{ objectFit: crop ? 'cover' : 'contain' }" />
+        <button v-if="activeFrame" type="button" class="btn btn-sm" :disabled="saving || renderPending" @click="useAutomaticAnchor">
+          {{ t('videoWorkspace.opening.useAutomatic') }}
+        </button>
       </div>
-      <div>{{ width }} × {{ height }}</div>
-      <label v-if="ratioMismatch">
-        <input v-model="crop" type="checkbox" :disabled="saving" />
-        Pangkas bagian tengah ke {{ aspectRatio }}
+      <label class="field import-field" @dragover.prevent @drop.prevent="readImage($event.dataTransfer.files[0])">
+        {{ t('videoWorkspace.opening.upload') }}
+        <input type="file" accept="image/png,image/jpeg,image/webp" :disabled="saving" @change="chooseImage" />
       </label>
-      <button type="button" class="btn btn-xs btn-primary" :disabled="saving || renderPending" @click="saveImage">
-        Pakai sebagai First Frame
-      </button>
-    </template>
-    <p v-if="message" role="status">{{ message }}</p>
-
-    <section v-if="expanded && renderedVideo">
-      <p v-if="staleRenderedKeyframe" role="status">Video ini memakai frame pembuka berbeda dari sumber yang aktif sekarang.</p>
-      <div class="comparison">
-        <figure v-if="renderedKeyframe">
-          <figcaption>Keyframe pada tugas render ini</figcaption>
-          <img :src="renderedKeyframe" alt="Gambar acuan yang tercatat pada tugas render" />
-        </figure>
-        <figure>
-          <figcaption>Hasil render</figcaption>
-          <video ref="reviewVideo" :key="renderedVideo" :src="renderedVideo" controls playsinline preload="metadata" />
-        </figure>
-      </div>
-      <div class="frame-review">
-        <button v-for="(sample, index) in reviewSamples" :key="sample.label" type="button" class="btn btn-xs"
-          @click="seekReviewFrame(sample.fraction)">
-          <img v-if="reviewFrames[index]" :src="reviewFrames[index]" alt="" />
-          {{ sample.label }}
+      <p v-if="generationTask?.status === 'failed'" role="status">
+        {{ generationTask.error_msg || t('videoWorkspace.opening.generationFailed') }}
+      </p>
+      <figure v-if="generatedUrl && generatedUrl !== activeFrame && !preview && !generating" class="current-opening">
+        <figcaption>{{ t('videoWorkspace.opening.generated') }}</figcaption>
+        <img :src="generatedUrl" :alt="t('videoWorkspace.opening.generated')" />
+        <button type="button" class="btn btn-sm" :disabled="saving || reviewing" @click="reviewGenerated">
+          {{ t('videoWorkspace.opening.review') }}
         </button>
+      </figure>
+
+      <div v-if="preview" class="opening-preview">
+        <div class="preview" :style="{ aspectRatio: ratio }">
+          <img :src="preview" :alt="t('videoWorkspace.opening.preview')" :style="{ objectFit: crop ? 'cover' : 'contain' }" />
+        </div>
+        <label v-if="ratioMismatch">
+          <input v-model="crop" type="checkbox" :disabled="saving" />
+          {{ t('videoWorkspace.opening.crop', { ratio: aspectRatio }) }}
+        </label>
+        <div class="keyframe-actions">
+          <button type="button" class="btn btn-sm btn-primary" :disabled="saving || renderPending" @click="saveImage">
+            {{ t('videoWorkspace.opening.useImage') }}
+          </button>
+          <button type="button" class="btn btn-sm" :disabled="saving" @click="clearPreview">
+            {{ t('videoWorkspace.opening.discardPreview') }}
+          </button>
+        </div>
       </div>
-      <ol v-if="renderedReferences.length" class="references">
-        <li v-for="(url, index) in renderedReferences" :key="url">
-          <a :href="url" target="_blank" rel="noopener">
-            <img :src="url" alt="" loading="lazy" />
-            Referensi pada render {{ index + 1 }}
-          </a>
-        </li>
-      </ol>
-    </section>
+      <p v-if="renderPending">{{ t('videoWorkspace.opening.waitForVideo') }}</p>
+      <p v-if="message" role="status">{{ message }}</p>
+
+      <details class="opening-options">
+        <summary>{{ t('videoWorkspace.opening.options') }}</summary>
+        <figure v-if="activeFrame && incomingAnchor && activeFrame !== incomingAnchor" class="current-opening">
+          <figcaption>{{ t('videoWorkspace.opening.previousImage') }}</figcaption>
+          <img :src="incomingAnchor" :alt="t('videoWorkspace.opening.previousImage')" loading="lazy" />
+        </figure>
+        <label class="keyframe-source-choice">
+          <input type="checkbox" :checked="keyframeFromCharacter" :disabled="generating || renderingBlocking"
+            @change="changeKeyframeSource($event.target.checked)" />
+          Gunakan foto karakter sebagai acuan utama
+        </label>
+        <ol v-if="references.length" class="references">
+          <li v-for="(reference, index) in references" :key="reference.url">
+            <a :href="reference.url" target="_blank" rel="noopener">
+              <img :src="reference.url" alt="" loading="lazy" />
+              Gambar {{ index + 1 }} · {{ reference.label }}
+            </a>
+          </li>
+        </ol>
+        <label class="field">
+          Instruksi gambar untuk AI
+          <textarea v-model="draftPrompt" class="textarea" rows="6" />
+        </label>
+        <button type="button" class="btn btn-xs" @click="copyPrompt">{{ t('videoWorkspace.opening.copyPrompt') }}</button>
+        <details class="blocking-layout" @toggle="loadBlocking($event.target.open)">
+          <summary>Posisi tokoh dan kamera (Blender)</summary>
+          <p v-if="loadingBlocking" role="status">Memuat denah…</p>
+          <div v-else-if="blockingError">
+            <p role="alert">{{ blockingError }}</p>
+            <button type="button" class="btn btn-xs" @click="loadBlocking(true)">Coba lagi</button>
+          </div>
+          <form v-else-if="blockingLayout" @submit.prevent="renderBlocking">
+            <template v-if="blockingLayout.cast.length">
+              <button v-if="blockingLayout.previous" type="button" class="btn btn-xs"
+                :disabled="renderingBlocking" @click="copyPreviousBlocking">
+                Salin posisi dari shot {{ blockingLayout.previous.shot_number }}{{ blockingLayout.previous.from_previous_episode ? ' episode sebelumnya' : '' }}
+              </button>
+              <div class="blocking-map" aria-hidden="true">
+                <span v-for="(actor, index) in blockingActors" :key="actor.character_id" class="blocking-marker"
+                  :style="{ left: `${(actor.x_m + 2.5) * 18 + 5}%`, top: `${actor.y_m * 32 + 10}%` }">
+                  <i :style="{ transform: `rotate(${actor.yaw_deg + 180}deg)` }" />
+                  {{ index + 1 }}
+                </span>
+              </div>
+              <fieldset v-for="(actor, index) in blockingActors" :key="actor.character_id" :disabled="renderingBlocking">
+                <legend>{{ index + 1 }}. {{ blockingLayout.cast.find(item => item.id === actor.character_id)?.name }}</legend>
+                <div class="blocking-fields">
+                  <label class="field">X kiri/kanan (m)
+                    <input v-model.number="actor.x_m" type="number" min="-2.5" max="2.5" step="0.01" required />
+                  </label>
+                  <label class="field">Y kedalaman (m)
+                    <input v-model.number="actor.y_m" type="number" min="0" max="2.5" step="0.01" required />
+                  </label>
+                  <label class="field">Arah hadap (°)
+                    <input v-model.number="actor.yaw_deg" type="number" min="-180" max="180" step="1" required />
+                  </label>
+                  <label class="field">Pose
+                    <select v-model="actor.pose"><option value="standing">Berdiri</option><option value="sitting">Duduk</option></select>
+                  </label>
+                </div>
+                <button v-if="blockingActors.length > 1" type="button" class="btn btn-xs btn-ghost"
+                  @click="blockingActors.splice(index, 1)">Keluarkan dari denah</button>
+              </fieldset>
+              <label v-if="availableBlockingCast.length && blockingActors.length < 8" class="field">
+                Tambah karakter
+                <select :value="''" :disabled="renderingBlocking" @change="addBlockingActor($event)">
+                  <option value="" disabled>Pilih karakter</option>
+                  <option v-for="actor in availableBlockingCast" :key="actor.id" :value="actor.id">{{ actor.name }}</option>
+                </select>
+              </label>
+            </template>
+            <template v-else>
+              <label class="field">
+                Posisi dua tokoh
+                <select v-model="blockingPose" :disabled="renderingBlocking">
+                  <option value="standing">Berdiri berdampingan</option>
+                  <option value="sitting">Duduk berdampingan</option>
+                  <option value="facing">Berdiri berhadapan</option>
+                </select>
+              </label>
+              <label class="field">
+                Jarak antartokoh (m)
+                <input v-model.number="blockingDistance" type="number" min="0.2" max="5" step="0.01" required :disabled="renderingBlocking" />
+              </label>
+            </template>
+            <div class="blocking-fields">
+              <label class="field">Kamera kiri/kanan (°)
+                <input v-model.number="blockingAzimuth" type="number" min="-80" max="80" step="1" required :disabled="renderingBlocking" />
+              </label>
+              <label class="field">Tinggi kamera
+                <select v-model="blockingAngle" :disabled="renderingBlocking">
+                  <option value="">Ikuti storyboard</option>
+                  <option value="eye-level">Sejajar mata</option>
+                  <option value="low-angle">Rendah</option>
+                  <option value="high-angle">Tinggi</option>
+                </select>
+              </label>
+            </div>
+            <button type="submit" class="btn btn-xs" :disabled="renderingBlocking || generating">
+              {{ renderingBlocking ? 'Merender denah...' : 'Buat denah untuk gambar pembuka' }}
+            </button>
+          </form>
+        </details>
+        <label class="field facial-continuity">
+          Kondisi wajah di adegan ini
+          <textarea :value="facialContinuity" maxlength="500" rows="2"
+            placeholder="Contoh: Sun Jiao kembali ke warna kulit netral setelah sempat memerah."
+            @input="$emit('update:facial-continuity', $event.target.value)" />
+        </label>
+        <button type="button" class="btn btn-xs" :disabled="savingFacialContinuity || !facialContinuityDirty"
+          @click="$emit('save-facial-continuity')">
+          {{ savingFacialContinuity ? 'Menyimpan…' : 'Simpan kondisi wajah' }}
+        </button>
+        <section v-if="videoReferences.length">
+          <strong>Referensi video sebelum render</strong>
+          <p>Gunakan @NamaKarakter di prompt agar nomor gambar disesuaikan saat render.</p>
+          <ol class="references">
+            <li v-for="(reference, index) in videoReferences" :key="reference.url">
+              <a :href="reference.url" target="_blank" rel="noopener">
+                <img :src="reference.url" alt="" loading="lazy" />
+                Gambar {{ index + 1 }} · {{ referenceRole[reference.role] }}{{ reference.label ? ` · ${reference.label}` : '' }}
+              </a>
+            </li>
+          </ol>
+        </section>
+        <details v-if="renderedVideo" @toggle="reviewExpanded = $event.currentTarget.open">
+          <summary>Periksa gambar pada video jadi</summary>
+          <p v-if="staleRenderedKeyframe" role="status">Video ini memakai frame pembuka berbeda dari sumber yang aktif sekarang.</p>
+          <div class="comparison">
+            <figure v-if="renderedKeyframe">
+              <figcaption>Gambar pembuka yang dipakai pada video ini</figcaption>
+              <img :src="renderedKeyframe" alt="Gambar acuan yang tercatat pada tugas render" />
+            </figure>
+          </div>
+          <p>Pilih bagian untuk melihatnya di pemutar video adegan.</p>
+          <div class="frame-review">
+            <button v-for="(sample, index) in reviewSamples" :key="sample.label" type="button" class="btn btn-xs"
+              @click="seekReviewFrame(sample.fraction)">
+              <img v-if="reviewFrames[index]" :src="reviewFrames[index]" alt="" />
+              {{ sample.label }}
+            </button>
+          </div>
+          <ol v-if="renderedReferences.length" class="references">
+            <li v-for="(url, index) in renderedReferences" :key="url">
+              <a :href="url" target="_blank" rel="noopener">
+                <img :src="url" alt="" loading="lazy" />
+                Referensi pada render {{ index + 1 }}
+              </a>
+            </li>
+          </ol>
+        </details>
+      </details>
+    </div>
   </details>
 </template>
 
 <script setup>
-import { uploadAPI, storyboardAPI } from '~/composables/useApi'
+import { startAiFeedback, waitForAiTask, reportAiTask } from '~/composables/useAiFeedback'
+import { useI18n } from 'vue-i18n'
+import { blenderAPI, uploadAPI, storyboardAPI } from '~/composables/useApi'
 
 const props = defineProps({
   shotId: { type: Number, required: true },
@@ -173,8 +234,10 @@ const props = defineProps({
   staleRenderedKeyframe: Boolean,
   renderedReferences: { type: Array, default: () => [] },
   renderedVideo: { type: String, default: '' },
+  reviewPlayer: { type: Object, default: null },
 })
 const emit = defineEmits(['saved', 'update:keyframe-from-character', 'update:facial-continuity', 'save-facial-continuity'])
+const { t } = useI18n()
 const draftPrompt = ref(props.prompt)
 watch(() => props.prompt, (next, previous) => {
   if (draftPrompt.value === previous) draftPrompt.value = next
@@ -195,7 +258,6 @@ const reviewSamples = [
   { label: 'Tengah', fraction: 0.5 },
   { label: 'Akhir', fraction: 1 },
 ]
-const reviewVideo = ref(null)
 const reviewFrames = ref([])
 
 function frameTime(duration, fraction) {
@@ -203,18 +265,21 @@ function frameTime(duration, fraction) {
 }
 
 function seekReviewFrame(fraction) {
-  const video = reviewVideo.value
+  const video = props.reviewPlayer
   if (video && Number.isFinite(video.duration)) {
     video.pause()
     video.currentTime = frameTime(video.duration, fraction)
+    video.scrollIntoView({ block: 'nearest' })
+    video.focus({ preventScroll: true })
   }
 }
 const preview = ref('')
 const width = ref(0)
 const height = ref(0)
-const expanded = ref(false)
-watch([expanded, () => props.renderedVideo], async ([isOpen, url], _, onCleanup) => {
+const reviewExpanded = ref(false)
+watch([reviewExpanded, () => props.renderedVideo], async ([isOpen, url], _, onCleanup) => {
   reviewFrames.value = []
+  if (!url) reviewExpanded.value = false
   if (!isOpen || !url) return
   const controller = new AbortController()
   const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(12000)])
@@ -265,14 +330,6 @@ watch([expanded, () => props.renderedVideo], async ([isOpen, url], _, onCleanup)
     video.load()
   }
 })
-const panel = ref(null)
-defineExpose({
-  show() {
-    if (!panel.value) return
-    panel.value.open = true
-    panel.value.scrollIntoView({ block: 'start' })
-  },
-})
 const crop = ref(false)
 const message = ref('')
 const saving = ref(false)
@@ -280,6 +337,14 @@ const submitting = ref(false)
 const renderingBlocking = ref(false)
 const blockingPose = ref('standing')
 const blockingDistance = ref(0.85)
+const blockingAzimuth = ref(0)
+const blockingAngle = ref('')
+const blockingLayout = ref(null)
+const blockingActors = ref([])
+const loadingBlocking = ref(false)
+const blockingError = ref('')
+const availableBlockingCast = computed(() => (blockingLayout.value?.cast ?? [])
+  .filter(actor => !blockingActors.value.some(entry => entry.character_id === actor.id)))
 const reviewing = ref(false)
 const generating = computed(() => submitting.value
   || ['pending', 'queued', 'processing', 'running'].includes(props.generationTask?.status))
@@ -302,13 +367,55 @@ onBeforeUnmount(() => {
   if (preview.value) URL.revokeObjectURL(preview.value)
 })
 
+async function loadBlocking(open) {
+  if (!open || blockingLayout.value || loadingBlocking.value) return
+  loadingBlocking.value = true
+  blockingError.value = ''
+  try {
+    const layout = await blenderAPI.layout(props.shotId)
+    blockingActors.value = layout.actors
+    blockingPose.value = layout.pose ?? 'standing'
+    blockingDistance.value = layout.distance_m ?? 0.85
+    blockingAzimuth.value = layout.camera_azimuth_deg ?? 0
+    blockingAngle.value = layout.camera_angle ?? ''
+    blockingLayout.value = layout
+  } catch (error) {
+    blockingError.value = error.message || 'Denah Blender gagal dimuat.'
+  } finally {
+    loadingBlocking.value = false
+  }
+}
+
+function addBlockingActor(event) {
+  const character_id = Number(event.target.value)
+  if (!availableBlockingCast.value.some(actor => actor.id === character_id) || blockingActors.value.length >= 8) return
+  blockingActors.value.push({ character_id, x_m: 0, y_m: 0.6, yaw_deg: 0, pose: 'standing' })
+  event.target.value = ''
+}
+
+function copyPreviousBlocking() {
+  const previous = new Map(blockingLayout.value.previous.actors.map(actor => [actor.character_id, actor]))
+  blockingActors.value = blockingActors.value.map(actor => ({ ...(previous.get(actor.character_id) ?? actor) }))
+  for (const actor of previous.values()) {
+    if (blockingActors.value.length >= 8) break
+    if (availableBlockingCast.value.some(character => character.id === actor.character_id)) blockingActors.value.push({ ...actor })
+  }
+}
+
 async function renderBlocking() {
   if (renderingBlocking.value || generating.value) return
   const previousPrompt = props.prompt
   renderingBlocking.value = true
   message.value = ''
   try {
-    await props.generateBlocking(props.shotId, { pose: blockingPose.value, distance_m: blockingDistance.value })
+    const positioning = blockingActors.value.length
+      ? { actors: blockingActors.value }
+      : { pose: blockingPose.value, distance_m: blockingDistance.value }
+    await props.generateBlocking(props.shotId, {
+      ...positioning,
+      camera_angle: blockingAngle.value || undefined,
+      camera_azimuth_deg: blockingAzimuth.value,
+    })
     await nextTick()
     if (draftPrompt.value !== props.prompt && draftPrompt.value !== previousPrompt) {
       const currentReferenceLines = props.references.map((item, i) => `Gambar ${i + 1} = ${item.label}`)
@@ -327,9 +434,12 @@ async function generateKeyframe() {
   if (generating.value || renderingBlocking.value || !draftPrompt.value.trim()) return
   submitting.value = true
   message.value = ''
+  const feedback = startAiFeedback('opening')
   try {
-    await props.generate(props.shotId, draftPrompt.value.trim(), props.references.map(item => item.url), props.aspectRatio)
+    const id = await props.generate(props.shotId, draftPrompt.value.trim(), props.references.map(item => item.url), props.aspectRatio)
+    void waitForAiTask(id).then(task => reportAiTask(task, feedback))
   } catch (error) {
+    feedback.failure(error)
     message.value = error.message || 'Generate keyframe gagal.'
   } finally {
     submitting.value = false
@@ -368,6 +478,15 @@ function chooseImage(event) {
   event.target.value = ''
 }
 
+function clearPreview() {
+  loadVersion++
+  if (preview.value) URL.revokeObjectURL(preview.value)
+  preview.value = ''
+  sourceFile = undefined
+  sourceImage = undefined
+  sourcePath = ''
+}
+
 async function readImage(file, savedPath = '') {
   if (!file || saving.value) return
   const version = ++loadVersion
@@ -404,7 +523,7 @@ async function useAutomaticAnchor() {
   try {
     await storyboardAPI.update(props.shotId, { first_frame_image: null })
     emit('saved')
-    message.value = 'Render berikutnya mengikuti jangkar otomatis yang tersedia saat tugas dikirim.'
+    message.value = t('videoWorkspace.opening.autoSaved')
   } catch (error) {
     message.value = error.message || 'Gagal mengaktifkan jangkar otomatis.'
   } finally {
@@ -435,7 +554,8 @@ async function saveImage() {
     if (!path) path = (await uploadAPI.image(file)).url
     await storyboardAPI.update(props.shotId, { first_frame_image: path.replace(/^\/+/, '') })
     emit('saved')
-    message.value = 'Keyframe aktif diperbarui.'
+    clearPreview()
+    message.value = t('videoWorkspace.opening.saved')
   } catch (error) {
     message.value = error.message || 'Gagal menyimpan keyframe.'
   } finally {
@@ -445,25 +565,67 @@ async function saveImage() {
 </script>
 
 <style scoped>
-.keyframe-panel { display: grid; gap: 8px; padding-block: 8px; }
-.keyframe-panel > * { margin-block: 6px; }
+.keyframe-panel { border: 1px solid var(--surface-outline); border-radius: var(--radius); background: var(--surface-raised); }
+.keyframe-panel > summary { padding: 10px 12px; }
+.opening-status { margin-inline-start: 8px; color: var(--text-2); font-size: 12px; }
+.opening-body, .opening-preview { display: grid; gap: 10px; min-width: 0; }
+.opening-body { padding: 0 12px 12px; }
+.opening-body p { margin: 0; }
+.opening-options { border-top: 1px solid var(--surface-outline); padding-top: 10px; }
+.opening-options > :not(summary) { margin-block: 8px; }
+.current-opening, .opening-preview { width: min(100%, 420px); }
+.current-opening img { max-height: 220px; object-fit: contain; object-position: center; background: var(--bg-2); }
+.current-opening button { margin-top: 6px; }
 .keyframe-source-choice { display:flex; align-items:center; gap:6px; }
 .frame-review { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:6px; margin:8px 0; }
 .frame-review button { display:grid; justify-items:center; gap:4px; }
 .frame-review img { display:block; width:100%; height:auto; }
 summary { cursor: pointer; }
-.opening-source { display: grid; gap: 6px; }
-.opening-source p { margin: 0; }
 .blocking-layout form { display: grid; gap: 6px; margin-top: 6px; }
+.blocking-layout fieldset { min-width: 0; margin: 0; border: 1px solid var(--border, #464650); border-radius: 6px; }
+.blocking-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); gap: 6px; }
+.blocking-fields input, .blocking-fields select { width: 100%; min-width: 0; }
+.blocking-map {
+  position: relative;
+  min-height: 104px;
+  border: 1px solid var(--border, #464650);
+  border-radius: 6px;
+  background-image: linear-gradient(90deg, #8883 1px, transparent 1px), linear-gradient(#8883 1px, transparent 1px);
+  background-size: 18% 32%;
+  background-position: 5% 10%;
+}
+.blocking-marker {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  isolation: isolate;
+  background: var(--accent, #6254a6);
+  color: white;
+  font-size: 11px;
+}
+.blocking-marker i { position: absolute; inset: -4px; z-index: -1; }
+.blocking-marker i::before {
+  content: '';
+  position: absolute;
+  top: -4px;
+  left: calc(50% - 4px);
+  border-inline: 4px solid transparent;
+  border-bottom: 6px solid var(--accent, #6254a6);
+}
 .keyframe-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .field { display: grid; gap: 4px; }
 textarea { width: 100%; resize: vertical; }
-.import-field { border: 1px dashed currentColor; padding: 8px; }
+.import-field { width: fit-content; max-width: 100%; }
+.import-field input { max-width: 100%; }
 .references, figure { margin: 0; }
 .references { padding-left: 18px; }
 .references img { width: 32px; height: 24px; object-fit: cover; vertical-align: middle; }
 .preview { width: 100%; overflow: hidden; }
 .preview img { width: 100%; height: 100%; }
-figure img, figure video { display: block; width: 100%; }
-.comparison { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+figure img { display: block; width: 100%; }
+.comparison { max-width: 220px; margin-block: 8px; }
 </style>

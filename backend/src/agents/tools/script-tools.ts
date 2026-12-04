@@ -62,7 +62,8 @@ const rewriteToScreenplay = createTool({
 - 场景头：## S编号 | 内景/外景 · 地点 | 时间段
 - 动作描写：自然段落，不包含镜头语言
 - 对白：角色名：（状态/表情）台词内容
-- 每个场景 30-60 秒内容
+- 音效：在动作、停顿或环境声变化处单独写 [SFX]，按需注明声源、触发点和听感
+- 场景时长以动作、对白和停顿的自然节奏为准
 
 ${instructions || ''}`,
     }
@@ -78,6 +79,7 @@ const saveScript = createTool({
   execute: async ({ content }, context) => {
     const episodeId = getEpisodeId(context?.requestContext)
     if (!episodeId) return { error: 'Missing episodeId in request context' }
+    if (!content.trim()) return { error: 'The screenplay is empty. Send the complete draft to save_script.' }
     // 屏蔽词兜底：有替换词的自动替换；仍残留无替换词的屏蔽词则拒绝保存，让 Agent 改写后重试
     const checked = applyBannedWords(content)
     if (checked.remaining.length) {
@@ -85,9 +87,11 @@ const saveScript = createTool({
         error: `剧本中仍包含屏蔽词：${checked.remaining.join('、')}。请把这些词换成不含它们的说法（保持剧情不变）后重新调用 save_script。`,
       }
     }
-    await db.update(schema.episodes)
+    const saved = db.update(schema.episodes)
       .set({ scriptContent: checked.text, updatedAt: now() })
       .where(eq(schema.episodes.id, episodeId))
+      .returning({ id: schema.episodes.id }).get()
+    if (!saved) return { error: 'Episode not found' }
 
     return {
       message: `Script saved`,

@@ -52,6 +52,19 @@ export const sqliteSchemaStatements = [
     deleted_at TEXT
   )`,
 
+  `CREATE TABLE IF NOT EXISTS episode_audio_revisions (
+    id TEXT PRIMARY KEY NOT NULL,
+    episode_id INTEGER NOT NULL REFERENCES episodes(id),
+    audio_url TEXT NOT NULL,
+    audio_name TEXT NOT NULL,
+    duration_ms INTEGER NOT NULL,
+    timeline TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    released_at TEXT
+  )`,
+
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_episode_audio_active ON episode_audio_revisions (episode_id) WHERE released_at IS NULL`,
+
   `CREATE TABLE IF NOT EXISTS characters (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     drama_id INTEGER NOT NULL,
@@ -112,6 +125,7 @@ export const sqliteSchemaStatements = [
     bgm_prompt TEXT,
     sound_effect TEXT,
     dialogue TEXT,
+    dialogue_timing TEXT,
     description TEXT,
     duration INTEGER DEFAULT 0,
     composed_image TEXT,
@@ -125,10 +139,42 @@ export const sqliteSchemaStatements = [
     sfx_audio_name TEXT,
     subtitle_url TEXT,
     composed_video_url TEXT,
+    lip_sync_video_url TEXT,
     status TEXT DEFAULT 'pending',
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     deleted_at TEXT
+  )`,
+
+  `CREATE TABLE IF NOT EXISTS shot_reviews (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    storyboard_id INTEGER NOT NULL REFERENCES storyboards(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL CHECK (kind IN ('note', 'analysis')),
+    category TEXT CHECK (category IN ('visual', 'audio', 'continuity', 'workflow', 'other')),
+    content TEXT NOT NULL,
+    source_note_count INTEGER,
+    through_note_id INTEGER,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_shot_reviews_storyboard_kind_id ON shot_reviews (storyboard_id, kind, id)`,
+
+  `CREATE TABLE IF NOT EXISTS episode_reviews (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    episode_id INTEGER NOT NULL REFERENCES episodes(id) ON DELETE CASCADE,
+    content TEXT NOT NULL,
+    through_note_id INTEGER NOT NULL,
+    total_note_count INTEGER NOT NULL,
+    source_note_count INTEGER NOT NULL,
+    source_shot_count INTEGER NOT NULL,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_episode_reviews_episode_id ON episode_reviews (episode_id, id)`,
+
+  `CREATE TABLE IF NOT EXISTS archived_render_inputs (
+    storyboard_id INTEGER NOT NULL REFERENCES storyboards(id) ON DELETE CASCADE,
+    video_url TEXT NOT NULL,
+    inputs TEXT NOT NULL,
+    PRIMARY KEY (storyboard_id, video_url)
   )`,
 
   `CREATE TABLE IF NOT EXISTS episode_characters (
@@ -450,8 +496,22 @@ export function initSqliteSchema(sqlite: Database.Database) {
   }
   // 分镜镜头对白音频与 Lip-Sync 音轨及 SFX 音效；旧库补充可空字段
   const storyboardColumns = new Set((sqlite.prepare('PRAGMA table_info(storyboards)').all() as { name: string }[]).map(c => c.name))
-  for (const name of ['dialogue', 'audio_url', 'audio_name', 'sfx_audio_url', 'sfx_audio_name', 'blender_blocking_url', 'blender_params', 'facial_continuity']) {
+  for (const name of ['dialogue', 'dialogue_timing', 'audio_url', 'audio_name', 'sfx_audio_url', 'sfx_audio_name', 'blender_blocking_url', 'blender_params', 'facial_continuity']) {
     if (!storyboardColumns.has(name)) sqlite.exec(`ALTER TABLE storyboards ADD COLUMN ${name} TEXT`)
+  }
+  if (!storyboardColumns.has('lip_sync_video_url')) {
+    sqlite.exec(`ALTER TABLE storyboards ADD COLUMN lip_sync_video_url TEXT;
+      UPDATE storyboards AS shot SET lip_sync_video_url = composed_video_url
+      WHERE composed_video_url IS NOT NULL AND EXISTS (
+        SELECT 1 FROM sys_task AS task
+        WHERE task.storyboard_id = shot.id AND task.local_path = shot.composed_video_url
+          AND task.type = 'video' AND task.status = 'completed'
+          AND CASE WHEN json_valid(task.params) THEN
+            json_extract(task.params, '$.workflowPreset') = 'lipsync_postpass'
+            AND json_extract(task.params, '$.referenceVideoUrls[0]') = shot.video_url
+            AND json_extract(task.params, '$.drivenAudioUrl') = shot.audio_url
+          END
+      );`)
   }
   // 剧集背景音乐 (BGM) 与全集独立配音音轨
   const episodeColumns = new Set((sqlite.prepare('PRAGMA table_info(episodes)').all() as { name: string }[]).map(c => c.name))

@@ -13,7 +13,13 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const WORKFLOWS_DIR = process.env.HUOBAO_COMFY_WORKFLOWS_DIR
   || path.resolve(__dirname, '../../workspace/workflows')
 
-export type ComfyWorkflowPreset = 'h3_audio_driven' | 'wan_s2v' | 'lipsync_postpass' | 'controlnet_sequence'
+export const PI_H3_PRESET = 'pi_h3_2step'
+
+export type ComfyWorkflowPreset = 'h3_audio_driven' | typeof PI_H3_PRESET | 'wan_s2v' | 'lipsync_postpass' | 'controlnet_sequence'
+
+export function isH3Workflow(preset?: string) {
+  return preset === 'h3_audio_driven' || preset === PI_H3_PRESET
+}
 
 export interface ComfyUploadResult {
   name: string
@@ -21,8 +27,15 @@ export interface ComfyUploadResult {
   type?: string
 }
 
+const H3_NODES = ['LoadImage', 'LoadAudio', 'MolmoH3EncoderLoader', 'MolmoH3ReferenceToVideo',
+  'MiniMaxH3AudioLatentControlT8', 'MiniMaxH3SigmaShift', 'VHS_VideoCombine']
+const PI_H3_MODELS: Record<string, { input: string; filename: string }> = {
+  UNETLoader: { input: 'unet_name', filename: 'minimax_h3_ref2va_pruned_int8_convrot.safetensors' },
+  'Load LakonLab Adapter': { input: 'adapter_name', filename: 'pi_h3_2step_adapter.safetensors' },
+}
 const REQUIRED_NODES: Record<ComfyWorkflowPreset, string[]> = {
-  h3_audio_driven: ['LoadImage', 'LoadAudio', 'MolmoH3EncoderLoader', 'MolmoH3ReferenceToVideo', 'MiniMaxH3AudioLatentControlT8', 'MiniMaxH3SigmaShift', 'VHS_VideoCombine'],
+  h3_audio_driven: H3_NODES,
+  pi_h3_2step: [...H3_NODES, ...Object.keys(PI_H3_MODELS), 'pi-Flow Scheduler', 'ModelAttentionBackend'],
   wan_s2v: ['LoadImage', 'VHS_LoadAudio', 'WanSoundImageToVideo', 'VHS_VideoCombine'],
   lipsync_postpass: ['VHS_LoadVideo', 'VHS_LoadAudio', 'LatentSyncNode', 'VHS_VideoCombine'],
   controlnet_sequence: ['VHS_LoadImagesPath', 'ControlNetLoader', 'ControlNetApplyAdvanced', 'VHS_VideoCombine'],
@@ -164,7 +177,7 @@ async function uploadComfyInput(
   return uploaded.subfolder ? `${uploaded.subfolder}/${uploaded.name}` : uploaded.name
 }
 
-export async function submitH3Warmup(baseUrl: string, signal: AbortSignal): Promise<string> {
+export async function submitH3Warmup(baseUrl: string, signal: AbortSignal, preset: 'h3_audio_driven' | typeof PI_H3_PRESET = 'h3_audio_driven'): Promise<string> {
   // One second of silent mono PCM at 24 kHz, sufficient for the 22-frame H3 clip.
   const sampleRate = 24_000
   const wav = Buffer.alloc(44 + sampleRate * 2)
@@ -182,7 +195,7 @@ export async function submitH3Warmup(baseUrl: string, signal: AbortSignal): Prom
   wav.writeUInt32LE(wav.length - 44, 40)
 
   const audio = await uploadComfyInput(baseUrl, undefined, new Blob([wav], { type: 'audio/wav' }), 'h3-warmup.wav', signal)
-  const graph = await buildComfyWorkflowGraph('h3_audio_driven', {
+  const graph = await buildComfyWorkflowGraph(preset, {
     prompt: 'A still gray frame.',
     uploadedImages: ['warmup-placeholder'],
     uploadedAudio: audio,
@@ -219,20 +232,27 @@ export async function inspectComfyNodes(
   if (apiKey) headers['Authorization'] = `Bearer ${apiKey}`
 
   const required = (REQUIRED_NODES[preset] || []).filter(node =>
-    preset !== 'h3_audio_driven' || requiresAudio || !['LoadAudio', 'MiniMaxH3AudioLatentControlT8'].includes(node))
+    !isH3Workflow(preset) || requiresAudio || !['LoadAudio', 'MiniMaxH3AudioLatentControlT8'].includes(node))
   const checked = await Promise.all(required.map(async node => {
     const url = joinProviderUrl(baseUrl, '', `/object_info/${encodeURIComponent(node)}`)
     const fetchNode = async () => {
       const res = await fetch(url, { headers, signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]) })
       if (res.status === 404) return {}
       if (!res.ok) throw new Error(`ComfyUI /object_info/${node} gagal (${res.status})`)
-      return await res.json() as Record<string, { output_node?: boolean }>
+      return await res.json() as Record<string, { output_node?: boolean; input?: { required?: Record<string, unknown>; optional?: Record<string, unknown> } }>
     }
     const info = await fetchNode().catch(error => {
       if (signal.aborted || !(error instanceof TypeError || error.name === 'TimeoutError')) throw error
       return fetchNode()
     })
     if (!(node in info) || (node === 'VHS_VideoCombine' && info[node]?.output_node === false)) return node
+    const model = preset === PI_H3_PRESET ? PI_H3_MODELS[node] : undefined
+    if (model) {
+      const input = info[node]?.input
+      const field = input?.required?.[model.input] ?? input?.optional?.[model.input]
+      const choices = Array.isArray(field) ? field[0] === 'COMBO' ? field[1]?.options : field[0] : undefined
+      if (Array.isArray(choices) && !choices.includes(model.filename)) return model.filename
+    }
   }))
   const missing = checked.filter((node): node is string => node !== undefined)
   return { ok: missing.length === 0, missing }
@@ -268,7 +288,7 @@ export async function buildComfyWorkflowGraph(
   const graph = JSON.parse(raw) as Record<string, any>
   let prompt = inputs.prompt
 
-  if (preset === 'h3_audio_driven') {
+  if (isH3Workflow(preset)) {
     delete graph.img_0
     delete graph.ref_0.inputs['ref_images.ref_image_0']
     for (const [index, image] of (inputs.uploadedImages || []).entries()) {
@@ -291,12 +311,17 @@ export async function buildComfyWorkflowGraph(
     }
   }
 
+  if (preset === PI_H3_PRESET) {
+    const body = (prompt || '').replace(/^\s*r34l1sm\b\s*/i, '').trim()
+    prompt = ['r34l1sm', body].filter(Boolean).join('\n\n')
+  }
+
   const seed = inputs.seed ?? Math.floor(Math.random() * 1_000_000)
   const prefix = inputs.filenamePrefix || `huobao/${preset}-${Date.now()}`
 
   for (const node of Object.values(graph)) {
     if (!node || typeof node !== 'object' || !node.inputs) continue
-    if (preset !== 'h3_audio_driven' && node.class_type === 'LoadImage' && inputs.uploadedImages?.[0]) {
+    if (!isH3Workflow(preset) && node.class_type === 'LoadImage' && inputs.uploadedImages?.[0]) {
       node.inputs.image = inputs.uploadedImages[0]
     }
     if (inputs.uploadedAudio) {

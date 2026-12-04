@@ -6,8 +6,8 @@ import { cancelVideoTask, findVideoRequest, generateImage, generateVideo, recove
 import { safeTaskError } from '../services/video-download.js'
 import { getActiveConfig, getConfigById } from '../services/ai.js'
 import { resolveStoryboardVoiceReferences } from '../services/character-voice-references.js'
-import { incomingSceneAnchor } from '../services/scene-anchor.js'
-import { isRenderedShotAudioPending } from '../services/shot-sfx.js'
+import { incomingSceneAnchorSource, type OpeningReference } from '../services/scene-anchor.js'
+import { renderInputArchive } from '../services/render-input-review.js'
 import { nativeVisualPrompt } from '../../../shared/video-audio.mjs'
 import { logTaskError, logTaskPayload, logTaskStart, logTaskSuccess } from '../utils/task-logger.js'
 
@@ -178,6 +178,7 @@ app.post('/', async (c) => {
     let storyboardDramaId: number | undefined
     let videoShot: typeof schema.storyboards.$inferSelect | undefined
     let nativeAudio = false
+    let openingReference: OpeningReference | undefined
     if (body.storyboard_id) {
       const [sb] = await db.select().from(schema.storyboards).where(eq(schema.storyboards.id, Number(body.storyboard_id)))
       if (sb) {
@@ -209,7 +210,9 @@ app.post('/', async (c) => {
         const wanHasReferences = provider === 'aliyun' && (
           videoBody.reference_image_urls.length || videoBody.reference_video_urls.length ||
           videoBody.reference_audio_urls.length || videoBody.file_url || videoBody.link_url)
-        const anchor = videoShot.firstFrameImage || await incomingSceneAnchor(videoShot.episodeId, videoShot.id)
+        const source = !videoShot.firstFrameImage && !runpodServerless ? await incomingSceneAnchorSource(videoShot) : undefined
+        const anchor = videoShot.firstFrameImage || source?.frame
+        const reference = anchor ? { frame: anchor, source: source && { shotId: source.shotId, video: source.video } } : undefined
         if (anchor && !runpodServerless) {
           if (provider === 'volcengine' || wanHasReferences) {
             const limit = provider === 'aliyun' ? 10 : 9
@@ -217,18 +220,20 @@ app.post('/', async (c) => {
                 !videoBody.reference_image_urls.includes(anchor) && videoBody.reference_image_urls.length < limit) {
               videoBody.reference_image_urls = [...videoBody.reference_image_urls, anchor]
             }
-            if (Array.isArray(videoBody.reference_image_urls) && anchor !== videoShot.firstFrameImage) {
-              const index = videoBody.reference_image_urls.indexOf(anchor)
-              if (index >= 0) {
-                videoBody.prompt = [videoBody.prompt,
-                  `Use @图片${index + 1} as the visual continuity reference for the opening of this shot.`,
-                ].filter(Boolean).join('\n\n')
-              }
-            }
+            const index = videoBody.reference_image_urls.indexOf(anchor)
+            if (index < 0) return badRequest(c, 'Sisakan satu slot gambar untuk frame acuan kontinuitas.')
+            openingReference = reference
+            videoBody.prompt = [videoBody.prompt,
+              `Use @图片${index + 1} as the visual continuity reference for the opening of this shot.`,
+            ].filter(Boolean).join('\n\n')
           } else {
             videoBody.first_frame_url = anchor
+            openingReference = reference
           }
         }
+      }
+      if (!openingReference && videoShot?.firstFrameImage && videoBody.first_frame_url === videoShot.firstFrameImage) {
+        openingReference = { frame: videoShot.firstFrameImage }
       }
       const validationError = validateVideoRequest(videoBody, effectiveConfig?.provider)
       if (validationError) return badRequest(c, validationError)
@@ -274,6 +279,9 @@ app.post('/', async (c) => {
         referenceMode: 'reference',
         imageUrl: videoBody!.image_url,
         firstFrameUrl: videoBody!.first_frame_url,
+        openingReference,
+        expectedManualFrame: body.expected_manual_frame_url,
+        expectedDialogueAudio: body.expected_dialogue_audio_url,
         lastFrameUrl: videoBody!.last_frame_url,
         referenceImageUrls: videoBody!.reference_image_urls,
         referenceVideoUrls: videoBody!.reference_video_urls,
@@ -313,7 +321,6 @@ app.get('/:id', async (c) => {
     .where(eq(schema.sysTask.id, id))
   return success(c, row ? {
     ...row,
-    sfxPending: row.type === 'video' && isRenderedShotAudioPending(row.storyboardId, row.localPath),
   } : null)
 })
 
@@ -333,16 +340,26 @@ app.get('/', async (c) => {
 })
 
 // DELETE /tasks/:id
+function deleteTaskWithRenderInputs(task: typeof schema.sysTask.$inferSelect) {
+  db.transaction(tx => {
+    const archive = renderInputArchive(task)
+    if (archive && tx.select({ id: schema.storyboards.id }).from(schema.storyboards)
+      .where(eq(schema.storyboards.id, archive.storyboardId)).get()) {
+      tx.insert(schema.archivedRenderInputs).values(archive).onConflictDoNothing().run()
+    }
+    tx.delete(schema.sysTask).where(eq(schema.sysTask.id, task.id)).run()
+  })
+}
+
 app.delete('/:id', async (c) => {
   const id = Number(c.req.param('id'))
   if (c.req.query('video_history_only') === 'true') {
     const task = db.select().from(schema.sysTask).where(eq(schema.sysTask.id, id)).get()
     if (!task) return success(c)
-    if (task.type !== 'video' || !task.status || !['completed', 'failed', 'cancelled'].includes(task.status)
-      || isRenderedShotAudioPending(task.storyboardId, task.localPath)) {
+    if (task.type !== 'video' || !task.status || !['completed', 'failed', 'cancelled'].includes(task.status)) {
       return c.json({ code: 409, message: 'Catatan ini belum bisa dibersihkan dari riwayat video.' }, 409)
     }
-    db.delete(schema.sysTask).where(eq(schema.sysTask.id, id)).run()
+    deleteTaskWithRenderInputs(task)
     return success(c)
   }
   if (c.req.query('failed_only') === 'true') {
@@ -356,7 +373,7 @@ app.delete('/:id', async (c) => {
   }
   const [task] = await db.select().from(schema.sysTask).where(eq(schema.sysTask.id, id))
   if (task?.status === 'processing') return badRequest(c, '任务运行中，暂不能删除')
-  await db.delete(schema.sysTask).where(eq(schema.sysTask.id, id))
+  if (task) deleteTaskWithRenderInputs(task)
   return success(c)
 })
 

@@ -1,6 +1,6 @@
 ---
 name: scene-prompt
-description: Final scene prompt specification — a clear wide-angle establishing shot: fixed relative positions of foreground/midground/background/entrances/floor/walls/key set dressing; spatially continuous, self-consistent, reusable, no people
+description: "Final scene prompt specification — a clear wide-angle establishing shot: fixed relative positions of foreground/midground/background/entrances/floor/walls/key set dressing; spatially continuous, self-consistent, reusable, no people"
 ---
 
 # Final Scene Prompt (wide-angle establishing shot · empty scene with no people)

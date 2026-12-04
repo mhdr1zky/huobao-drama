@@ -90,6 +90,11 @@ test('persists the closing frame and sends it to the video generator for the con
       body: JSON.stringify({ type: 'video', storyboard_id: storyboardId, config_id: config.id, prompt: 'Continue the scene.' }),
     })
     assert.equal(generation.status, 201)
+    const { data: task } = await generation.json()
+    const used = JSON.parse(task.params).openingReference
+    assert.equal(used.frame, expectedFrame)
+    assert.equal(used.source.shotId, storyboardId === opener.id ? ending.id : opener.id)
+    assert.equal(used.source.video, storyboardId === opener.id ? 'static/blue.mp4' : 'static/red.mp4')
     const payload = await providerPayload
     const frame = payload.content.find(item => item.role === 'first_frame')
     assert.equal(frame?.image_url?.url, 'data:image/jpeg;base64,' + await fs.readFile(path.join(root, expectedFrame), 'base64'))
@@ -101,4 +106,24 @@ test('persists the closing frame and sends it to the video generator for the con
   assert.equal(opening.first_frame_image, 'static/manual.jpg')
   assert.equal(opening.continuity_first_frame_image, undefined)
   assert.equal(opening.previous_shot_anchor_image, replacement)
+  const staleRequest = await tasksRoute.request('/', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      type: 'video', storyboard_id: opener.id, config_id: config.id, prompt: 'Continue the scene.',
+      force_new: true, first_frame_url: 'static/outdated.jpg', expected_manual_frame_url: 'static/outdated.jpg',
+    }),
+  })
+  assert.equal(staleRequest.status, 400)
+  assert.match((await staleRequest.json()).message, /Frame pembuka berubah/)
+  db.update(schema.storyboards).set({ audioUrl: 'static/new-dialogue.mp3' })
+    .where(eq(schema.storyboards.id, opener.id)).run()
+  const staleAudio = await tasksRoute.request('/', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      type: 'video', storyboard_id: opener.id, config_id: config.id, prompt: 'Continue the scene.',
+      force_new: true, first_frame_url: opening.first_frame_image, expected_dialogue_audio_url: 'static/old-dialogue.mp3',
+    }),
+  })
+  assert.equal(staleAudio.status, 400)
+  assert.match((await staleAudio.json()).message, /Audio dialog berubah/)
 })

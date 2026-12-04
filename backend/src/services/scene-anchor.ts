@@ -7,6 +7,18 @@ import { ffmpeg } from '../utils/ffmpeg.js'
 import { STORAGE_ROOT } from '../utils/paths.js'
 
 const { episodes, storyboards } = schema
+type Shot = typeof storyboards.$inferSelect
+export interface OpeningReference {
+  frame: string
+  source?: { shotId: number; video: string | null }
+}
+
+export function canContinueScene(previous: Shot, next: Shot) {
+  if (previous.sceneId != null && next.sceneId != null) return previous.sceneId === next.sceneId
+  const different = (a: string | null, b: string | null) =>
+    Boolean(a?.trim() && b?.trim() && a.trim().toLowerCase() !== b.trim().toLowerCase())
+  return !different(previous.location, next.location) && !different(previous.time, next.time)
+}
 
 function episodeShot(episodeId: number, ending: boolean) {
   const order = ending ? desc : asc
@@ -70,29 +82,47 @@ export function resolveSceneAnchor(episodeId: number) {
   return resolveShotAnchor(episodeShot(episodeId, true))
 }
 
-export async function incomingSceneAnchor(episodeId: number, shotId: number) {
-  const episodeShots = and(eq(storyboards.episodeId, episodeId), isNull(storyboards.deletedAt))
-  const shot = db.select().from(storyboards).where(and(episodeShots, eq(storyboards.id, shotId))).get()
-  if (!shot) return undefined
-  const previousShot = () => db.select().from(storyboards).where(and(episodeShots, or(
-    lt(storyboards.storyboardNumber, shot.storyboardNumber),
-    and(eq(storyboards.storyboardNumber, shot.storyboardNumber), lt(storyboards.id, shotId)),
-  ))).orderBy(desc(storyboards.storyboardNumber), desc(storyboards.id)).get()
-  const predecessor = previousShot()
-  if (predecessor) {
-    const anchor = await resolveShotAnchor(predecessor)
-    return previousShot()?.id === predecessor.id ? anchor?.lastFrameImage || undefined : undefined
+export function previousEpisodeEndingShot(episode: typeof episodes.$inferSelect) {
+  const previous = adjacentEpisode(episode, -1)
+  return previous && episodeShot(previous.id, true)
+}
+
+export function previousSceneShot(shot: Shot) {
+  const previous = db.select().from(storyboards).where(and(
+    eq(storyboards.episodeId, shot.episodeId), isNull(storyboards.deletedAt), or(
+      lt(storyboards.storyboardNumber, shot.storyboardNumber),
+      and(eq(storyboards.storyboardNumber, shot.storyboardNumber), lt(storyboards.id, shot.id)),
+    ),
+  )).orderBy(desc(storyboards.storyboardNumber), desc(storyboards.id)).get()
+  if (previous) return canContinueScene(previous, shot) ? previous : undefined
+  const episode = db.select().from(episodes).where(eq(episodes.id, shot.episodeId)).get()
+  const ending = episode && previousEpisodeEndingShot(episode)
+  return ending && canContinueScene(ending, shot) ? ending : undefined
+}
+
+export async function incomingSceneAnchorSource(shot: Shot) {
+  const predecessor = previousSceneShot(shot)
+  if (!predecessor) return undefined
+  await resolveShotAnchor(predecessor)
+  const currentShot = db.select().from(storyboards)
+    .where(and(eq(storyboards.id, shot.id), isNull(storyboards.deletedAt))).get()
+  const source = currentShot && previousSceneShot(currentShot)
+  if (source?.id === predecessor.id && source.lastFrameImage) {
+    return { shotId: source.id, video: source.videoUrl || source.composedVideoUrl, frame: source.lastFrameImage }
   }
-  const episode = db.select().from(episodes).where(eq(episodes.id, episodeId)).get()
-  const previous = episode && adjacentEpisode(episode, -1)
-  if (!previous) return undefined
-  const anchor = await resolveSceneAnchor(previous.id)
-  if (episodeShot(episodeId, false)?.id === shotId) return anchor?.lastFrameImage || undefined
+}
+
+export async function incomingSceneAnchor(episodeId: number, shotId: number) {
+  const shot = db.select().from(storyboards).where(and(eq(storyboards.episodeId, episodeId),
+    eq(storyboards.id, shotId), isNull(storyboards.deletedAt))).get()
+  return shot ? (await incomingSceneAnchorSource(shot))?.frame : undefined
 }
 
 export function sceneAnchorTarget(episode: typeof episodes.$inferSelect) {
   const next = adjacentEpisode(episode, 1)
-  return next && episodeShot(next.id, false)
+  const ending = episodeShot(episode.id, true)
+  const opening = next && episodeShot(next.id, false)
+  return ending && opening && canContinueScene(ending, opening) ? opening : undefined
 }
 
 export function queueSceneAnchor(episodeId: number, shotId?: number) {

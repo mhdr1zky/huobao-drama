@@ -1,4 +1,79 @@
 {
+  "dialogueTiming": {
+    "title": "대사 타이밍",
+    "ready": "대사 타이밍 준비됨",
+    "missing": "대사 타이밍 없음",
+    "manual": "수동으로 설정한 타이밍입니다.",
+    "generated": "오디오 생성 시 기록한 타이밍입니다.",
+    "hint": "위 트랙을 재생하고 각 대사의 시작과 끝을 표시하세요.",
+    "start": "시작(초)",
+    "end": "끝(초)",
+    "markStart": "시작 표시",
+    "markEnd": "끝 표시",
+    "saved": "다음 렌더링에 사용할 대사 타이밍을 저장했습니다.",
+    "loadFailed": "대사 타이밍을 불러올 수 없습니다.",
+    "conflict": "샷 데이터가 바뀌었습니다. 저장하기 전에 타이밍을 다시 불러오세요.",
+    "saveFailed": "타이밍을 저장할 수 없습니다. 순서와 오디오 길이를 확인하세요."
+  },
+  "renderInputs": {
+    "review": "검토 필요",
+    "opening_changed": "렌더링 이후 첫 프레임 또는 참조 영상이 변경되었습니다.",
+    "dialogue_audio_changed": "렌더링 이후 대사 오디오가 변경되었습니다. 립싱크를 다시 확인하세요.",
+    "confirm": "기존 렌더링 영상을 내보냅니다. 다음 샷으로 계속하시겠습니까?",
+    "shotIssue": "샷 {n} — {reasons}"
+  },
+  "episodeReview": {
+    "title": "에피소드 제작 흐름 분석",
+    "noteCount": "이 에피소드의 샷 메모 {n}개",
+    "summarize": "에피소드 요약 만들기",
+    "resummarize": "에피소드 요약 업데이트",
+    "hint": "최대 {n}개 메모의 발췌와 렌더링 메타데이터에서 반복되는 문제를 하나의 요약으로 정리합니다.",
+    "empty": "이 에피소드의 샷에 문제 메모를 추가하면 분석할 수 있습니다.",
+    "changed": "마지막 분석 이후 에피소드의 메모가 변경되었습니다.",
+    "basis": "총 {total}개 메모 중 {shots}개 샷의 {used}개를 사용했습니다.",
+    "busy": "에피소드 분석이 이미 진행 중입니다.",
+    "batch": {
+      "start": "모든 샷을 개별 분석",
+      "hint": "각 결과는 해당 샷의 검토 메모에 저장됩니다.",
+      "progress": "샷 분석 중 · {total}개 중 {done}개 완료.",
+      "done": "샷 {total}개 중 {saved}개의 분석을 저장했습니다.",
+      "failedShots": "분석에 실패한 샷 {shots}.",
+      "error": "샷 분석을 시작하거나 상태를 불러오지 못했습니다. 다시 시도하세요."
+    }
+  },
+  "shotReview": {
+    "title": "샷 검토 메모",
+    "loading": "메모 불러오는 중…",
+    "retry": "다시 시도",
+    "category": "분류",
+    "note": "발견한 문제",
+    "placeholder": "예시 00:03에 카메라가 다가갈 때 인물의 시선이 갑자기 바뀝니다.",
+    "saving": "저장 중…",
+    "save": "메모 저장",
+    "analyzing": "분석 중…",
+    "analyze": "이 샷 분석",
+    "reanalyze": "이 샷 다시 분석",
+    "hint": "AI가 저장된 모든 메모와 샷 정보를 읽습니다.",
+    "saveBeforeAnalysis": "분석을 실행하기 전에 새 메모를 저장하세요.",
+    "newNotes": "최신 분석에 저장된 메모가 모두 포함되지 않았습니다.",
+    "analysis": "분석 결과",
+    "analysisBasis": "#{id}까지의 메모 {n}개를 바탕으로 분석했습니다.",
+    "history": "메모 기록",
+    "empty": "이 샷에 저장된 메모가 없습니다.",
+    "loadFailed": "메모를 불러올 수 없습니다.",
+    "saved": "메모를 저장했습니다.",
+    "saveFailed": "메모를 저장하지 못했습니다. 다시 시도하세요.",
+    "analysisSaved": "분석 결과를 저장했습니다.",
+    "analysisBusy": "이 샷은 이미 분석 중입니다.",
+    "analysisFailed": "분석에 실패했습니다. 텍스트 모델 설정을 확인한 후 다시 시도하세요.",
+    "categories": {
+      "visual": "영상",
+      "audio": "오디오",
+      "continuity": "연속성",
+      "workflow": "앱 작업 흐름",
+      "other": "기타"
+    }
+  },
   "productionDirection": {
     "edit": "스타일 및 분위기 편집",
     "title": "스타일 및 분위기",
@@ -605,7 +680,10 @@
       "viewFilm": "완성 영상 보기",
       "continue": "제작 계속",
       "start": "제작 시작",
-      "resolution": "해상도"
+      "resolution": "해상도",
+      "renderWorkflow": "렌더링 프리셋",
+      "prismSteps": "PRISM · 8단계",
+      "piH3Steps": "pi-H3 · 2단계"
     },
     "model": {
       "defaultWith": "기본 · {model}",
@@ -875,7 +953,6 @@
       "renderTimingLast": "최근 렌더링 {duration}",
       "renderTimingEstimate": "예상 {duration} ({count}건)",
       "renderTimingEmpty": "렌더링 시간 예상 정보 없음",
-      "processingSfx": "렌더링 완료 · 효과음 처리 중",
       "waitingForRenderOutput": "렌더링 결과 대기 중",
       "shotCount": "샷 {n}개",
       "doneCount": "{done}/{total} 생성됨",

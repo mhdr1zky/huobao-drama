@@ -9,6 +9,7 @@
  *   desktop/node_modules（与主应用同 ABI 的副本）
  */
 import { build } from 'esbuild'
+import fs from 'node:fs'
 import path from 'path'
 import { fileURLToPath } from 'url'
 
@@ -38,3 +39,12 @@ await build({
   },
   logLevel: 'info',
 })
+
+const blenderSource = path.resolve(__dirname, '../../backend/scripts/blender')
+const blenderOutput = path.resolve(__dirname, '../build/blender')
+fs.mkdirSync(blenderOutput, { recursive: true })
+for (const file of fs.readdirSync(blenderSource, { withFileTypes: true })) {
+  if (file.isFile() && file.name.endsWith('.py')) {
+    fs.copyFileSync(path.join(blenderSource, file.name), path.join(blenderOutput, file.name))
+  }
+}

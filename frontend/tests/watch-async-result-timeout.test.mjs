@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { runInNewContext } from 'node:vm'
 
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8')
 const src = read('../app/views/drama/episode.vue')
@@ -33,21 +34,37 @@ test('watchAsyncResult invokes onTimeout after attempts exhausted', () => {
   assert.match(src, /onTimeout\?\.\(\)/)
 })
 
-// 4) 以下 4 个 ID ref 都有清理
-test('each pending-Id ref is cleared by some onTimeout', () => {
-  // pendingCharImageIds 至少 2 处清理（单个 + 批量）
-  const charCleanup = (src.match(/pendingCharImageIds\.value = pendingCharImageIds\.value\.filter\(item => item !== id\)/g) || []).length
-  const charCleanupBatch = (src.match(/pendingCharImageIds\.value = pendingCharImageIds\.value\.filter\(item => !ids\.includes\(item\)\)/g) || []).length
-  assert.ok(charCleanup >= 1, 'pendingCharImageIds 应该有单个清理')
-  assert.ok(charCleanupBatch >= 1, 'pendingCharImageIds 应该有批量清理')
-  // pendingSceneImageIds / pendingPropImageIds 同理
-  assert.ok((src.match(/pendingSceneImageIds\.value = pendingSceneImageIds\.value\.filter\(item => item !== id\)/g) || []).length >= 1)
-  assert.ok((src.match(/pendingSceneImageIds\.value = pendingSceneImageIds\.value\.filter\(item => !ids\.includes\(item\)\)/g) || []).length >= 1)
-  assert.ok((src.match(/pendingPropImageIds\.value = pendingPropImageIds\.value\.filter\(item => item !== id\)/g) || []).length >= 1)
-  assert.ok((src.match(/pendingPropImageIds\.value = pendingPropImageIds\.value\.filter\(item => !ids\.includes\(item\)\)/g) || []).length >= 1)
-  // 单个视频按任务查询，批量视频使用后端任务列表同步。
-  assert.ok((src.match(/pendingVideoIds\.value = pendingVideoIds\.value\.filter\(item => item !== storyboardId\)/g) || []).length >= 1)
-  assert.ok((src.match(/pendingVideoIds\.value = pendingVideoIds\.value\.filter\(item => item !== sb\.id\)/g) || []).length >= 1)
+test('image jobs clear pending IDs on completion, failure, and timeout', async () => {
+  const fn = src.slice(src.indexOf('async function createAssetImages('), src.indexOf('function genCharImg('))
+  for (const outcomes of [
+    [{ status: 'completed' }, { status: 'completed' }],
+    [new Error('submission failed'), { status: 'failed' }],
+    [undefined, { status: 'completed' }],
+  ]) {
+    const pending = { value: [99] }
+    const results = []
+    const context = {
+      assetImageOptions: () => ({ pending, api: { generateImage: async id => {
+        if (outcomes[id - 1] instanceof Error) throw outcomes[id - 1]
+        return { image_generation_id: id }
+      } } }),
+      startAiFeedback: () => ({
+        success: () => results.push('success'), failure: () => results.push('failed'),
+        warning: () => results.push('unknown'),
+      }),
+      bareModelName: () => '', ownerConfigId: () => 0, imageModel: { value: '' }, imageModelOptions: { value: [] },
+      epId: { value: 1 }, chatModelOverride: () => '', chatConfigId: () => 0,
+      waitForAiTask: async id => outcomes[id - 1], refresh: async () => {},
+    }
+    await runInNewContext(`${fn}\ncreateAssetImages('scene', [1, 2])`, context)
+    assert.deepEqual([...pending.value], [99])
+    assert.deepEqual(results, [outcomes[0] instanceof Error ? 'failed' : outcomes[0] ? 'success' : 'unknown'])
+  }
+})
+
+test('video requests clear their pending IDs and track running tasks', () => {
+  assert.match(src, /pendingVideoIds\.value = pendingVideoIds\.value\.filter\(item => item !== storyboardId\)/)
+  assert.match(src, /pendingVideoIds\.value = pendingVideoIds\.value\.filter\(item => item !== sb\.id\)/)
   assert.match(src, /watch\(genTaskActiveCount,[\s\S]*?await refresh\(\)/)
 })
 

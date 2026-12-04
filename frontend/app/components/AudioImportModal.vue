@@ -9,9 +9,9 @@
               <FolderUp :size="20" class="text-primary" />
             </div>
             <div>
-              <h2 class="modal-title">Pusat Unggah Batch Audio (Voiceover, SFX, & BGM)</h2>
+              <h2 class="modal-title">Pusat Unggah Batch Audio (Voiceover & BGM)</h2>
               <p class="modal-subtitle">
-                Unggah banyak file audio sekaligus. Sistem otomatis mendeteksi apakah file tersebut dialog tokoh (Voiceover), efek suara (SFX), atau musik latar (BGM).
+                Unggah banyak file audio sekaligus. Sistem otomatis mendeteksi apakah file tersebut dialog tokoh (Voiceover) atau musik latar (BGM).
               </p>
             </div>
           </div>
@@ -57,10 +57,6 @@
               </div>
               <div class="guide-result">Dipetakan ke: <strong>Musik Latar Utama Episode</strong></div>
             </div>
-          </div>
-          <div class="aim-sfx-note">
-            <Sparkles :size="12" class="text-warning" />
-            <span><strong>Catatan Efek Suara (SFX):</strong> Efek suara (pintu, tamparan, langkah, dsb.) otomatis dihasilkan oleh model video AI saat pembuatan video, sehingga tidak perlu dibuat/diunggah satu per satu.</span>
           </div>
         </div>
 
@@ -118,7 +114,7 @@
                 <!-- Info File Asli -->
                 <div class="aim-file-info">
                   <span class="aim-type-pill" :class="item.type">
-                    {{ item.type === 'dialog' ? '🎙️ Dialog' : item.type === 'sfx' ? '💥 SFX' : item.type === 'bgm' ? '🎵 BGM' : '❓ Abaikan' }}
+                    {{ item.type === 'dialog' ? '🎙️ Dialog' : item.type === 'bgm' ? '🎵 BGM' : '❓ Abaikan' }}
                   </span>
                   <div class="aim-filename-group">
                     <strong class="aim-filename truncate" :title="item.file.name">{{ item.file.name }}</strong>
@@ -140,10 +136,6 @@
                       <option v-for="(sb, sIdx) in storyboards" :key="'d_' + sIdx" :value="'dialog:' + sIdx">
                         Shot #{{ sIdx + 1 }}: "{{ truncateText(sb.dialogue || sb.result || sb.description || `Shot ${sIdx + 1}`, 36) }}"
                       </option>
-                    </optgroup>
-                    <!-- Opsi Voiceover Utuh 1 Episode -->
-                    <optgroup label="🎙️ Voiceover Utuh 1 Episode (ElevenLabs)">
-                      <option value="voice:main">⭐ 1 File Voiceover Lengkap Seluruh Episode</option>
                     </optgroup>
                     <!-- Opsi BGM -->
                     <optgroup label="🎵 Musik Latar (BGM) Utama Episode">
@@ -173,7 +165,7 @@
           <div class="footer-stats">
             <span v-if="queuedItems.length" class="stats-text">
               Siap diunggah: <strong>{{ queuedItems.filter(i => i.targetKey !== 'ignore').length }}</strong> file
-              ({{ countByType('dialog') }} Dialog, {{ countByType('sfx') }} SFX, {{ countByType('bgm') }} BGM)
+              ({{ countByType('dialog') }} Dialog, {{ countByType('bgm') }} BGM)
             </span>
             <span v-else class="text-dim" style="font-size: 11.5px;">
               Silakan pilih atau tarik file audio dari ElevenLabs, Suno, atau folder komputer Anda.
@@ -212,8 +204,8 @@ import { uploadAPI, storyboardAPI, episodeAPI } from '~/composables/useApi'
 interface AudioQueueItem {
   file: File
   previewUrl: string
-  type: 'dialog' | 'bgm' | 'voice' | 'ignore'
-  targetKey: string // e.g. "dialog:0", "bgm:main", "voice:main", "ignore"
+  type: 'dialog' | 'bgm' | 'ignore'
+  targetKey: string // e.g. "dialog:0", "bgm:main", "ignore"
   targetIndex: number
 }
 
@@ -238,7 +230,7 @@ const validItemsCount = computed(() => {
   return queuedItems.value.filter(i => i.targetKey !== 'ignore').length
 })
 
-function countByType(type: 'dialog' | 'bgm' | 'voice') {
+function countByType(type: 'dialog' | 'bgm') {
   return queuedItems.value.filter(i => i.type === type && i.targetKey !== 'ignore').length
 }
 
@@ -249,7 +241,6 @@ function truncateText(text?: string, max = 35) {
 }
 
 function getSelectedDialogue(item: AudioQueueItem): string {
-  if (item.targetKey === 'voice:main') return '⭐ Voiceover Master: Naskah Lengkap Seluruh Episode'
   if (item.targetKey === 'bgm:main') return '🎵 BGM Instrumental Pengiring Seluruh Episode'
   if (item.type === 'dialog' && item.targetIndex >= 0) {
     const sb = props.storyboards[item.targetIndex]
@@ -319,15 +310,10 @@ function findBestShotMatchByText(filename: string): number {
   return maxMatches > 0 ? bestIndex : -1
 }
 
-function detectAudioTarget(filename: string, totalShots: number): { type: 'dialog' | 'bgm' | 'voice' | 'ignore'; targetKey: string; targetIndex: number } {
+function detectAudioTarget(filename: string, totalShots: number): { type: 'dialog' | 'bgm' | 'ignore'; targetKey: string; targetIndex: number } {
   const clean = filename.toLowerCase()
 
-  // 1. Deteksi Voiceover Utuh 1 Episode
-  if (/voiceover_full|naskah_lengkap|master_voice|episode_voice|full_audio|master_audio|audio_lengkap/i.test(clean)) {
-    return { type: 'voice', targetKey: 'voice:main', targetIndex: 0 }
-  }
-
-  // 2. Deteksi BGM
+  // 1. Deteksi BGM
   if (/bgm|soundtrack|music|musik|suno|theme|score/i.test(clean)) {
     return { type: 'bgm', targetKey: 'bgm:main', targetIndex: 0 }
   }
@@ -384,9 +370,6 @@ function onTargetChanged(item: AudioQueueItem) {
   } else if (item.targetKey === 'bgm:main') {
     item.type = 'bgm'
     item.targetIndex = 0
-  } else if (item.targetKey === 'voice:main') {
-    item.type = 'voice'
-    item.targetIndex = 0
   }
 }
 
@@ -430,12 +413,6 @@ async function applyAudioImport() {
         await episodeAPI.update(props.episodeId, {
           bgm_audio_url: cleanUrl,
           bgm_audio_name: item.file.name,
-        })
-        successCount++
-      } else if (item.type === 'voice' && props.episodeId) {
-        await episodeAPI.update(props.episodeId, {
-          voice_audio_url: cleanUrl,
-          voice_audio_name: item.file.name,
         })
         successCount++
       }
@@ -531,18 +508,6 @@ async function applyAudioImport() {
   grid-template-columns: 1fr 1fr;
   gap: 12px;
 }
-.aim-sfx-note {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  background: rgba(245, 158, 11, 0.08);
-  border: 1px solid rgba(245, 158, 11, 0.2);
-  border-radius: 6px;
-  padding: 6px 12px;
-  margin-top: 10px;
-  font-size: 11px;
-  color: #fde68a;
-}
 @media (max-width: 820px) {
   .guide-columns {
     grid-template-columns: 1fr;
@@ -559,9 +524,6 @@ async function applyAudioImport() {
 }
 .guide-col.dialog-guide {
   border-left: 3px solid #38bdf8;
-}
-.guide-col.sfx-guide {
-  border-left: 3px solid #f59e0b;
 }
 .guide-col.bgm-guide {
   border-left: 3px solid #a855f7;
@@ -591,9 +553,6 @@ async function applyAudioImport() {
   padding: 1px 5px;
   border-radius: 4px;
   font-size: 10px;
-}
-.sfx-guide .ex-chip {
-  color: #fde68a;
 }
 .bgm-guide .ex-chip {
   color: #e9d5ff;
@@ -701,17 +660,9 @@ async function applyAudioImport() {
   background: rgba(56, 189, 248, 0.15);
   color: #38bdf8;
 }
-.aim-type-pill.sfx {
-  background: rgba(245, 158, 11, 0.15);
-  color: #f59e0b;
-}
 .aim-type-pill.bgm {
   background: rgba(168, 85, 247, 0.15);
   color: #c084fc;
-}
-.aim-type-pill.voice {
-  background: rgba(52, 211, 153, 0.15);
-  color: #34d399;
 }
 .aim-type-pill.ignore {
   background: rgba(239, 68, 68, 0.15);

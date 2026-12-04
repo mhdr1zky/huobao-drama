@@ -59,6 +59,9 @@ test('Storyboard import service normalizes and inserts shots with character/scen
         movement: 'Slow zoom in',
         characters: ['Rangga'],
         description: 'Rangga melangkah masuk ke ruang tamu yang gelap gulita.',
+        dialogue: 'Rangga: "Ada orang?"',
+        sound_effect: '0–2 dtk: langkah sepatu di lantai kayu.',
+        bgm_prompt: 'NO_MUSIC',
         atmosphere: 'Dingin dan misterius',
         image_prompt: 'Cinematic film still, wide shot of handsome man stepping into dark modern room',
         video_prompt: 'Slow camera push in as man enters dark room, cinematic lighting',
@@ -98,6 +101,9 @@ test('Storyboard import service normalizes and inserts shots with character/scen
   assert.equal(shot1.title, 'Pembuka - Rangga Tiba')
   assert.equal(shot1.sceneId, sceneRuangTamu.id)
   assert.equal(shot1.duration, 4)
+  assert.equal(shot1.dialogue, 'Rangga: "Ada orang?"')
+  assert.equal(shot1.soundEffect, '0–2 dtk: langkah sepatu di lantai kayu.')
+  assert.equal(shot1.bgmPrompt, 'NO_MUSIC')
 
   // Verifikasi relasi karakter
   const shot1CharLinks = await db.select().from(schema.storyboardCharacters)

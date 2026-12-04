@@ -2,6 +2,7 @@
  * Blender Headless Render Service — renders 3D blocking stills & checkpointed frame sequences.
  */
 import { spawn } from 'child_process'
+import { createHash } from 'node:crypto'
 import fs from 'fs'
 import path from 'path'
 import { fileURLToPath } from 'url'
@@ -12,16 +13,19 @@ import { now } from '../utils/response.js'
 import { checkBlenderSuite } from '../utils/blender.js'
 import { STORAGE_ROOT } from '../utils/paths.js'
 import { logTaskError, logTaskStart, logTaskSuccess } from '../utils/task-logger.js'
+import { readBlockingShot, readSavedBlocking, savedBlockingActors, verifyBlockingCast, type BlockingActor } from './blender-layout.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
-const BLENDER_SCRIPTS_DIR = path.resolve(__dirname, '../../scripts/blender')
+const BLENDER_SCRIPTS_DIR = process.env.HUOBAO_BLENDER_SCRIPTS_DIR || path.resolve(__dirname, '../../scripts/blender')
 
 export interface BlenderBlockingParams {
+  actors?: BlockingActor[]
   pose?: 'standing' | 'sitting' | 'facing'
   distanceM?: number
   yawDeg?: number
   lensMm?: number
   cameraAngle?: 'eye-level' | 'low-angle' | 'high-angle'
+  cameraAzimuthDeg?: number
   aspectRatio?: string
   samples?: number
   includeDepth?: boolean
@@ -56,6 +60,12 @@ export function resolveDimensions(aspectRatio?: string | null): { width: number;
   return { width: 576, height: 1024 }
 }
 
+const actorColors = [
+  ['merah', [0.72, 0.06, 0.06]], ['biru', [0.04, 0.23, 0.82]], ['kuning', [0.91, 0.70, 0.06]],
+  ['hijau', [0.06, 0.55, 0.14]], ['ungu', [0.55, 0.08, 0.69]], ['jingga', [0.91, 0.31, 0.04]],
+  ['toska', [0.03, 0.64, 0.64]], ['merah muda', [0.84, 0.26, 0.50]],
+] as const
+
 export function buildBlenderStillConfig(
   sb: { shotType?: string | null; angle?: string | null },
   params: BlenderBlockingParams,
@@ -74,7 +84,9 @@ export function buildBlenderStillConfig(
     pose: params.pose ?? 'standing',
     distance_m: params.distanceM ?? 0.85,
     yaw_deg: params.yawDeg ?? 15,
+    actors: params.actors?.map((actor, index) => ({ ...actor, color: actorColors[index][1] })),
     camera_angle: params.cameraAngle ?? inferredAngle,
+    camera_azimuth_deg: params.cameraAzimuthDeg ?? 0,
     samples: params.samples ?? 16,
   }
 }
@@ -86,7 +98,7 @@ function runBlenderScript(binPath: string, scriptName: string, configPath: strin
   }
   return new Promise((resolve, reject) => {
     const child = spawn(binPath, ['-b', '--python-exit-code', '1', '-P', scriptPath, '--', configPath], {
-      stdio: ['ignore', 'pipe', 'pipe'],
+      stdio: ['ignore', 'ignore', 'pipe'],
       windowsHide: true,
     })
     let stderr = ''
@@ -121,11 +133,11 @@ export async function renderStoryboardBlocking(storyboardId: number, params: Ble
     throw new Error('Blender tidak terdeteksi di sistem. Instal Blender 4.x/5.x atau atur BLENDER_BIN di Pengaturan.')
   }
 
-  const [sb] = await db.select().from(schema.storyboards).where(eq(schema.storyboards.id, storyboardId))
-  if (!sb) throw new Error('Storyboard tidak ditemukan')
-
-  const [ep] = await db.select().from(schema.episodes).where(eq(schema.episodes.id, sb.episodeId))
-  const [drama] = ep ? await db.select().from(schema.dramas).where(eq(schema.dramas.id, ep.dramaId)) : [null]
+  const row = readBlockingShot(storyboardId)
+  if (!row) throw new Error('Storyboard tidak ditemukan')
+  const { shot: sb, episode } = row
+  if (params.actors) verifyBlockingCast(params.actors, storyboardId, episode.dramaId)
+  const [drama] = await db.select().from(schema.dramas).where(eq(schema.dramas.id, episode.dramaId))
 
   const mergedParams: BlenderBlockingParams = {
     ...params,
@@ -140,6 +152,12 @@ export async function renderStoryboardBlocking(storyboardId: number, params: Ble
 
   const cfgPath = path.join(outDir, `${baseName}_cfg.json`)
   const cfg = buildBlenderStillConfig(sb, mergedParams, outRgbAbs, outDepthAbs)
+  const savedParams = {
+    ...mergedParams,
+    resolvedLensMm: cfg.lens_mm,
+    resolvedCameraAngle: cfg.camera_angle,
+    actorMarkers: cfg.actors?.map((actor, index) => ({ character_id: actor.character_id, color: actorColors[index][0] })),
+  }
   fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, 2), 'utf-8')
 
   logTaskStart('Blender', 'blocking-still', { storyboardId, pose: cfg.pose, lensMm: cfg.lens_mm })
@@ -148,7 +166,7 @@ export async function renderStoryboardBlocking(storyboardId: number, params: Ble
     const relPath = `static/blender/${baseName}.png`
     const updates: Record<string, any> = {
       blenderBlockingUrl: relPath,
-      blenderParams: JSON.stringify(mergedParams),
+      blenderParams: JSON.stringify(savedParams),
       updatedAt: now(),
     }
     if (mergedParams.setAsFirstFrame) {
@@ -158,7 +176,7 @@ export async function renderStoryboardBlocking(storyboardId: number, params: Ble
     logTaskSuccess('Blender', 'blocking-still', { storyboardId, output: relPath })
     return {
       blender_blocking_url: relPath,
-      blender_params: mergedParams,
+      blender_params: savedParams,
       first_frame_image: mergedParams.setAsFirstFrame ? relPath : sb.firstFrameImage,
     }
   } catch (err: any) {
@@ -175,48 +193,65 @@ export async function renderStoryboardSequence(storyboardId: number, params: Ble
     throw new Error('Blender tidak terdeteksi di sistem. Instal Blender 4.x/5.x atau atur BLENDER_BIN di Pengaturan.')
   }
 
-  const [sb] = await db.select().from(schema.storyboards).where(eq(schema.storyboards.id, storyboardId))
-  if (!sb) throw new Error('Storyboard tidak ditemukan')
-
-  const [ep] = await db.select().from(schema.episodes).where(eq(schema.episodes.id, sb.episodeId))
-  const [drama] = ep ? await db.select().from(schema.dramas).where(eq(schema.dramas.id, ep.dramaId)) : [null]
-
-  const { width, height } = resolveDimensions(params.aspectRatio || drama?.aspectRatio || '9:16')
-  const seqDir = path.join(STORAGE_ROOT, 'blender', `seq-sb-${storyboardId}`)
-  fs.mkdirSync(seqDir, { recursive: true })
-
-  const existingBefore = fs.readdirSync(seqDir).filter(f => /^frame_\d+\.png$/i.test(f)).length
-  const cfgPath = path.join(seqDir, 'seq_cfg.json')
-  const cfg = {
-    output_dir: seqDir,
-    width,
-    height,
+  const row = readBlockingShot(storyboardId)
+  if (!row) throw new Error('Storyboard tidak ditemukan')
+  const { shot: sb, episode } = row
+  const [drama] = await db.select().from(schema.dramas).where(eq(schema.dramas.id, episode.dramaId))
+  const saved = readSavedBlocking(sb)
+  const actors = params.actors ?? (params.pose === undefined && params.distanceM === undefined ? savedBlockingActors(sb) : undefined)
+  if (actors) verifyBlockingCast(actors, storyboardId, episode.dramaId)
+  const cameraAngle = saved.resolvedCameraAngle ?? saved.cameraAngle
+  const {
+    output_rgb: _outputRgb, output_depth: _outputDepth, ...layout
+  } = buildBlenderStillConfig(sb, {
+    ...params,
+    actors,
+    pose: params.pose ?? (saved.pose === 'standing' || saved.pose === 'facing' || saved.pose === 'sitting' ? saved.pose : undefined),
+    distanceM: params.distanceM ?? (typeof saved.distanceM === 'number' ? saved.distanceM : undefined),
+    yawDeg: params.yawDeg ?? (typeof saved.yawDeg === 'number' ? saved.yawDeg : undefined),
+    lensMm: params.lensMm ?? (typeof saved.resolvedLensMm === 'number' ? saved.resolvedLensMm : typeof saved.lensMm === 'number' ? saved.lensMm : undefined),
+    cameraAngle: params.cameraAngle ?? (cameraAngle === 'low-angle' || cameraAngle === 'high-angle' || cameraAngle === 'eye-level' ? cameraAngle : undefined),
+    cameraAzimuthDeg: params.cameraAzimuthDeg ?? (typeof saved.cameraAzimuthDeg === 'number' ? saved.cameraAzimuthDeg : undefined),
+    aspectRatio: params.aspectRatio ?? (typeof saved.aspectRatio === 'string' ? saved.aspectRatio : drama?.aspectRatio || '9:16'),
+    samples: params.samples ?? 8,
+  }, '')
+  const sequenceParams = {
+    ...layout,
     fps: params.fps ?? 24,
     duration_sec: params.durationSec ?? Number(sb.duration || 4),
-    lens_mm: params.lensMm ?? mapShotTypeToLens(sb.shotType),
-    pose: params.pose ?? 'standing',
-    distance_m: params.distanceM ?? 0.85,
     cam_dolly_y: params.camDollyY ?? -0.4,
-    samples: params.samples ?? 8,
   }
-  fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, 2), 'utf-8')
-
-  logTaskStart('Blender', 'blocking-sequence', { storyboardId, existingBefore, durationSec: cfg.duration_sec })
-  try {
-    await enqueueBlender(() => runBlenderScript(suite.binPath!, 'blocking_sequence.py', cfgPath, 600_000))
-    const frames = fs.readdirSync(seqDir).filter(f => /^frame_\d+\.png$/i.test(f)).sort()
-    logTaskSuccess('Blender', 'blocking-sequence', { storyboardId, totalFrames: frames.length, resumedFrom: existingBefore })
-    return {
-      sequence_dir: `static/blender/seq-sb-${storyboardId}`,
-      frame_count: frames.length,
-      resumed_from_frame: existingBefore,
-      first_frame: frames[0] ? `static/blender/seq-sb-${storyboardId}/${frames[0]}` : null,
-      last_frame: frames.length ? `static/blender/seq-sb-${storyboardId}/${frames[frames.length - 1]}` : null,
+  const signature = createHash('sha256').update(JSON.stringify(sequenceParams))
+  for (const script of ['blocking_sequence.py', 'blocking_layout.py']) {
+    signature.update(fs.readFileSync(path.join(BLENDER_SCRIPTS_DIR, script)))
+  }
+  const hash = signature.digest('hex').slice(0, 16)
+  const name = `seq-sb-${storyboardId}-${hash}`
+  const seqDir = path.join(STORAGE_ROOT, 'blender', name)
+  const sequenceUrl = `static/blender/${name}`
+  return enqueueBlender(async () => {
+    fs.mkdirSync(seqDir, { recursive: true })
+    const readFrames = () => fs.readdirSync(seqDir).filter(f => /^frame_\d+\.png$/i.test(f)).sort()
+    const existingBefore = readFrames().length
+    const cfgPath = path.join(seqDir, 'seq_cfg.json')
+    try {
+      fs.writeFileSync(cfgPath, JSON.stringify({ ...sequenceParams, output_dir: seqDir }), 'utf-8')
+      logTaskStart('Blender', 'blocking-sequence', { storyboardId, existingBefore, durationSec: sequenceParams.duration_sec })
+      await runBlenderScript(suite.binPath!, 'blocking_sequence.py', cfgPath, 600_000)
+      const frames = readFrames()
+      logTaskSuccess('Blender', 'blocking-sequence', { storyboardId, totalFrames: frames.length, resumedFrom: existingBefore })
+      return {
+        sequence_dir: sequenceUrl,
+        frame_count: frames.length,
+        resumed_from_frame: existingBefore,
+        first_frame: frames[0] ? `${sequenceUrl}/${frames[0]}` : null,
+        last_frame: frames.length ? `${sequenceUrl}/${frames[frames.length - 1]}` : null,
+      }
+    } catch (err: any) {
+      logTaskError('Blender', 'blocking-sequence', { storyboardId, error: err?.message })
+      throw err
+    } finally {
+      fs.rmSync(cfgPath, { force: true })
     }
-  } catch (err: any) {
-    logTaskError('Blender', 'blocking-sequence', { storyboardId, error: err?.message })
-    throw err
-  } finally {
-    fs.rmSync(cfgPath, { force: true })
-  }
+  })
 }

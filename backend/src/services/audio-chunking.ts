@@ -72,12 +72,12 @@ export function computeChunkSplitPoints(
   return segments
 }
 
-export function detectSilences(audioAbs: string): Promise<AudioSilenceInterval[]> {
+export function detectSilences(audioAbs: string, minimumSeconds = 0.25): Promise<AudioSilenceInterval[]> {
   return new Promise((resolve) => {
     let stderr = ''
     // Use fluent-ffmpeg's resolved binary via ffmpeg()._getArguments or spawn directly
     const cmd = ffmpeg(audioAbs)
-      .audioFilters('silencedetect=noise=-35dB:d=0.25')
+      .audioFilters(`silencedetect=noise=-35dB:d=${minimumSeconds}`)
       .format('null')
       .output('-')
       .on('stderr', (line: string) => { stderr += line + '\n' })

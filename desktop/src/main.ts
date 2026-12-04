@@ -208,6 +208,9 @@ function startBackend(): void {
     SQLITE_PATH: path.join(currentDataDir, 'huobao.sqlite3'),
     WORKSPACE_PATH: currentWorkspaceDir,
     FRONTEND_DIST: currentFrontendDist,
+    HUOBAO_BLENDER_SCRIPTS_DIR: app.isPackaged
+      ? path.join(resources, 'app.asar.unpacked', 'build', 'blender')
+      : path.join(path.dirname(backendBundle), 'blender'),
   }
   if (app.isPackaged) {
     const exe = process.platform === 'win32' ? '.exe' : ''

@@ -55,7 +55,7 @@ test('the native read/save path preserves the original and saves the supplied sc
   const original = await scriptTools.readEpisodeScript.execute!({}, context)
   assert.ok('content' in original)
   assert.equal(original.content, source)
-  const screenplay = '## S01 | 外景 · 图书馆门口 | 清晨\n林禾看了一眼手表，快步走向大门。'
+  const screenplay = '## S01 | 外景 · 图书馆门口 | 清晨\n林禾看了一眼手表，快步走向大门。\n[SFX] 脚步急促地踏过石阶。'
   await scriptTools.saveScript.execute!({ content: screenplay }, context)
   const saved = db.select().from(schema.episodes).all().find(row => row.id === ep.id)!
   assert.equal(saved.content, source)
@@ -67,7 +67,34 @@ test('all localized skills use read, model rewrite, save without requesting a se
     const skill = readFileSync(new URL(`../workspace/skills/script-rewriter/${file}`, import.meta.url), 'utf8')
     assert.match(skill, /read_episode_script/, file)
     assert.match(skill, /save_script/, file)
+    assert.match(skill, /\[SFX\]/, file)
     assert.doesNotMatch(skill, /rewrite_to_screenplay/, file)
     assert.ok(skill.indexOf('read_episode_script') < skill.indexOf('save_script'), file)
   }
+})
+
+test('rewrite chat reports success only when a nonempty screenplay was saved', async t => {
+  const { ep, context } = episode('Rani mendorong laci.', 'Naskah lama')
+  const rejected = await scriptTools.saveScript.execute!({ content: '  \n' }, context)
+  assert.ok('error' in rejected)
+  assert.equal(db.select().from(schema.episodes).all().find(row => row.id === ep.id)?.scriptContent, 'Naskah lama')
+
+  const { mastra } = await import('../src/mastra/index.ts')
+  const { default: agentRoutes } = await import('../src/routes/agent.ts')
+  const agent = mastra.getAgent('script_rewriter')
+  let saveResult = rejected
+  t.mock.method(agent, 'generate', async () => ({
+    text: 'Naskah siap.',
+    steps: [{ toolResults: [{ payload: { toolName: 'saveScript', result: saveResult } }] }, { toolResults: [] }],
+  }))
+  const request = () => agentRoutes.request('/script_rewriter/chat', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ message: 'Tulis ulang', drama_id: drama.id, episode_id: ep.id }),
+  })
+  assert.equal((await request()).status, 400)
+  saveResult = await scriptTools.saveScript.execute!({
+    content: '## S01 | INT · Ruang Arsip | Malam\nRani mendorong laci.\n[SFX] Rel laci berderit.',
+  }, context)
+  assert.equal((await request()).status, 200)
 })

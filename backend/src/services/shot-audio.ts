@@ -11,6 +11,7 @@ import { assignAutomaticVoices } from './automatic-voices.js'
 import { dialogueTimings } from './shot-lip-sync.js'
 import { ffmpeg, checkFfmpegSuite } from '../utils/ffmpeg.js'
 import { STORAGE_ROOT } from '../utils/paths.js'
+import { getEpisodeAudioRevision } from './episode-audio.js'
 
 const active = new Set<number>()
 function context(id: number) {
@@ -74,6 +75,9 @@ export async function generateShotAudio(id: number, replace = false) {
   active.add(id)
   let file: string | undefined
   try {
+    if (getEpisodeAudioRevision(context(id).shot.episodeId)) {
+      throw new HTTPException(409, { message: 'Lepas kunci Audio Induk untuk membuat audio per shot.' })
+    }
     if (!getElevenLabsSettings().configured) throw new Error('Simpan API key ElevenLabs pada pengaturan suara terlebih dahulu.')
     const { shot, payload } = await planShotAudio(id)
     if (shot.audioUrl && !replace) throw new HTTPException(409, { message: 'Shot sudah memiliki audio. Pilih Buat Ulang untuk menggantinya.' })
@@ -89,10 +93,13 @@ export async function generateShotAudio(id: number, replace = false) {
     if (timings) await fs.writeFile(`${file}.timing.json`, JSON.stringify({ dialogue: shot.dialogue, timings }), { flag: 'wx' })
     // Never overwrite a reset, imported dialogue, uploaded replacement, or changed voice mapping.
     const current = await planShotAudio(id)
-    if (current.shot.updatedAt !== shot.updatedAt || JSON.stringify(current.payload) !== JSON.stringify(payload)) {
+    if (getEpisodeAudioRevision(current.shot.episodeId) || current.shot.updatedAt !== shot.updatedAt ||
+      JSON.stringify(current.payload) !== JSON.stringify(payload)) {
       throw new HTTPException(409, { message: 'Data shot berubah saat audio dibuat. Hasil tidak dipasang; periksa dialog sebelum mencoba lagi.' })
     }
     const saved = db.update(schema.storyboards).set({ audioUrl: `static/audio/${name}`, audioName: `shot-${shot.storyboardNumber}-elevenlabs.mp3`,
+      composedVideoUrl: shot.videoUrl ? null : undefined,
+      lipSyncVideoUrl: null,
       duration: Math.max(Number(shot.duration || 0), Math.ceil(duration)), updatedAt: new Date().toISOString() })
       .where(and(eq(schema.storyboards.id, id), eq(schema.storyboards.updatedAt, shot.updatedAt)))
       .returning({ audio_url: schema.storyboards.audioUrl, audio_name: schema.storyboards.audioName, duration: schema.storyboards.duration }).get()

@@ -1,0 +1,110 @@
+import assert from 'node:assert/strict'
+import fs from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import { test } from 'node:test'
+import { Hono } from 'hono'
+
+test('generates one take, measures the final WAV, and keeps a revision if verification fails', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'huobao-aligned-audio-'))
+  process.env.SQLITE_PATH = path.join(root, 'test.sqlite3')
+  process.env.STORAGE_PATH = path.join(root, 'static')
+  process.env.HUOBAO_DATA_DIR = root
+  process.env.MYSQL_AUTO_IMPORT = 'false'
+  let close: (() => void) | undefined
+  t.after(async () => {
+    close?.()
+    await fs.rm(root, { recursive: true, force: true })
+  })
+  const { checkFfmpegSuite, ffmpeg } = await import('../src/utils/ffmpeg.js')
+  const suite = await checkFfmpegSuite()
+  if (!suite.ffmpeg || !suite.ffprobe) return t.skip('FFmpeg and FFprobe are required')
+  const { db, schema } = await import('../src/db/index.js')
+  close = () => db.$client.close()
+  const { setElevenLabsPrimaryKey } = await import('../src/services/elevenlabs.js')
+  const { default: route } = await import('../src/routes/episode-audio.js')
+  const { localShotTimings } = await import('../src/services/episode-audio.js')
+  const { shotLipSyncPrompt } = await import('../src/services/shot-lip-sync.js')
+  const app = new Hono().route('/episodes/:id/audio-master', route)
+  const timestamp = new Date().toISOString()
+  const timestamps = { createdAt: timestamp, updatedAt: timestamp }
+  const episode = db.insert(schema.episodes).values({
+    ...timestamps, dramaId: 1, episodeNumber: 1, title: 'Test',
+  }).returning().get()
+  for (const name of ['A', 'B']) {
+    const actor = db.insert(schema.characters).values({ ...timestamps, dramaId: 1, name, voiceId: `voice-${name}` }).returning().get()
+    db.insert(schema.episodeCharacters).values({ episodeId: episode.id, characterId: actor.id, createdAt: timestamp }).run()
+  }
+  db.insert(schema.storyboards).values([
+    { ...timestamps, episodeId: episode.id, storyboardNumber: 1, dialogue: 'A: [calm] Halo.' },
+    { ...timestamps, episodeId: episode.id, storyboardNumber: 2, duration: 1 },
+    { ...timestamps, episodeId: episode.id, storyboardNumber: 3, dialogue: 'B: Selamat datang.' },
+  ]).run()
+  setElevenLabsPrimaryKey('fixture-api-key')
+
+  const take = path.join(root, 'take.wav')
+  await new Promise<void>((resolve, reject) => {
+    ffmpeg('sine=frequency=450:duration=3:sample_rate=48000').inputFormat('lavfi')
+      .audioFilters("volume=0:enable='between(t,1,2)'").audioCodec('pcm_s16le')
+      .output(take).on('end', () => resolve()).on('error', reject).run()
+  })
+  const audio = (await fs.readFile(take)).toString('base64')
+  let ttsCalls = 0
+  let scribeCalls = 0
+  let mismatched = false
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    if (url.includes('/text-to-dialogue/')) {
+      ttsCalls++
+      assert.deepEqual(JSON.parse(init.body as string).inputs.map((input: { voice_id: string }) => input.voice_id), ['voice-A', 'voice-B'])
+      return Response.json({ audio_base64: audio })
+    }
+    assert.match(url, /\/speech-to-text$/)
+    scribeCalls++
+    const form = init.body as FormData
+    assert.equal(form.get('model_id'), 'scribe_v2')
+    assert.equal(form.get('timestamps_granularity'), 'word')
+    assert.ok(form.get('file') instanceof Blob)
+    const offset = scribeCalls === 1 ? 0 : 1
+    return Response.json({ words: [
+      { type: 'word', text: 'Halo', start: 0.25, end: 0.65 },
+      { type: 'word', text: mismatched ? 'Salah' : 'Selamat', start: 2.12 + offset, end: 2.34 + offset },
+      { type: 'word', text: 'datang', start: 2.36 + offset, end: 2.6 + offset },
+    ] })
+  })
+
+  const base = `/episodes/${episode.id}/audio-master`
+  const send = (route: string, data: object) => app.request(base + route, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data),
+  })
+  const response = await send('/generate', { include_sfx: false })
+  const generated = await response.json()
+  assert.equal(response.status, 200, JSON.stringify(generated))
+  assert.equal(ttsCalls, 1)
+  assert.equal(scribeCalls, 2)
+  const state = generated.data
+  const [first, silent, third] = state.revision.timeline
+  assert.ok(first.endMs > 1000 && first.endMs < 2000)
+  assert.equal(silent.endMs - silent.startMs, 1000)
+  assert.deepEqual(third.turns[0].words.map((word: { startMs: number }) => word.startMs), [3120, 3360])
+  assert.match(shotLipSyncPrompt(third.dialogue, {
+    timings: localShotTimings(third), segment: { startSec: 0, endSec: 5 },
+  }), /Word timing: Selamat/)
+
+  mismatched = true
+  const rejected = await send('/verify', { version: state.version })
+  assert.equal(rejected.status, 400)
+  assert.equal((await (await app.request(base)).json()).data.revision.id, state.revision.id)
+  mismatched = false
+  const rechecked = await send('/verify', { version: state.version })
+  assert.equal(rechecked.status, 200)
+  assert.equal((await rechecked.json()).data.revision.audioUrl, state.revision.audioUrl)
+  assert.equal(ttsCalls, 1)
+
+  const current = (await (await app.request(base)).json()).data
+  assert.equal((await send('/release', { version: current.version })).status, 200)
+  scribeCalls = 0
+  mismatched = true
+  assert.equal((await send('/generate', { include_sfx: false })).status, 400)
+  assert.equal(scribeCalls, 1)
+  assert.equal((await (await app.request(base)).json()).data.revision, null)
+})

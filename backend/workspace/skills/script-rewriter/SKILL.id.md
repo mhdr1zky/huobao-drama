@@ -1,70 +1,31 @@
 ---
 name: script-rewriter
-description: Methodology and rules for rewriting a novel into a formatted script
+description: Panduan adaptasi cerita menjadi naskah produksi dengan cue suara per adegan
 ---
 
-# Script Rewriting Guide
+# Tulis Ulang Naskah
 
-## Gestur kecil dan dialog
+1. Panggil `read_episode_script` untuk membaca sumber episode satu kali.
+2. Susun naskah lengkap sesuai urutan peristiwa. Pertahankan pembicara, maksud dialog, hubungan tokoh, kejutan cerita, dan bagian akhir. Pertahankan bunyi dialog asli jika bahasanya sudah sesuai.
+3. Perjelas keadaan pembuka, posisi tokoh dan benda penting, aksi yang memicu reaksi, serta keadaan yang dibawa ke adegan berikutnya. Ubah perasaan batin menjadi perilaku yang bisa terlihat jika sesuai. Pertahankan batas gestur kecil yang penting, termasuk bagian tubuh, arah, frekuensi, dan jedanya.
+4. Gunakan heading `## S01 | INT · Lokasi | Waktu` atau `EXT` untuk luar ruang. Nomori adegan berurutan. Tulis aksi dalam paragraf alami dan satu giliran dialog per baris dalam format `Nama: (ekspresi singkat) Ucapan`. Gunakan durasi yang sesuai dengan aksi dan ucapan tanpa mengulang detail untuk mengisi waktu.
+5. Tempatkan `[SFX]` di baris tersendiri saat bunyi mulai, berubah, atau berhenti. Sebutkan sumber, pemicu, dan karakter bunyi yang membantu produksi, seperti intensitas, jarak, atau bahan. Jaga ambience konsisten selama cerita berada di ruang yang sama dan tetap pelan saat tokoh berbicara. Pertahankan jeda hening yang disengaja. Simpan dialog, narasi, dan musik di luar cue.
+6. Periksa kelengkapan adegan, urutan aksi dan dialog, kontinuitas, serta posisi cue suara. Panggil `save_script` dengan seluruh naskah dalam satu simpan dan konfirmasi setelah penyimpanan berhasil.
 
-- Pertahankan pembicara dan urutan dialog dari sumber. Tulis satu giliran bicara per baris. Letakkan aksi fisik sebelum, di sela, atau setelah dialog sesuai urutan kejadian.
-- Jelaskan batas gestur kecil yang penting dengan detail yang terlihat: bagian tubuh yang bergerak, seberapa jauh, berapa kali, dan kapan kembali ke posisi awal. Tempatkan gestur mulut di jeda dialog. Contoh: ujung lidah menyentuh bibir bawah sekali lalu langsung masuk kembali, dengan rahang nyaris tertutup. Setelah itu, karakter mulai bicara. Gunakan detail yang diperlukan untuk menjaga maksud sumber.
+Gunakan `[BGM]` untuk momen motif instrumental masuk, berlanjut, berubah, atau berhenti. Beri arahan instrumen dan intensitas sesuai kebutuhan adegan. Pertahankan ruang untuk dialog dan momen tanpa musik.
 
-Contoh penulisan dalam naskah
-
-```
-Sebelum bicara, Sun Jiao sedikit membuka mulut. Ujung lidahnya menyentuh bibir bawah sekali dan langsung masuk kembali. Ia menutup mulut sejenak sambil menatap Jiang Chen.
-
-Sun Jiao: Mari kita bicarakan bayaranku.
-Jiang Chen: Apa yang kau inginkan?
-```
-
-## Rewriting Principles
-
-1. **Preserve the core plot**: do not change the main storyline or character relationships
-2. **Strengthen visual quality**: turn narrative prose into visualizable scene descriptions
-3. **Dialogue-driven**: use dialogue to advance the plot and reduce narration
-4. **Pacing control**: keep each scene at 30-60 seconds, suitable for short video
-5. **No camera language**: no shot sizes, angles, or camera moves — those belong to the storyboard-breakdown step
-
-## Formatted-Script Format
+## Contoh
 
 ```
-## S01 | INT · Coffee Shop | Dusk
+## S01 | INT · Ruang Arsip | Malam
 
-Dusk light pours through the floor-to-ceiling windows into the coffee shop; steam rises from coffee cups on the counter.
+[SFX] Dengung kipas tua pelan dan stabil dari sudut ruangan.
 
-Xiaoming sits alone in a corner booth, head down over his phone, looking somewhat anxious.
+Rani berdiri di sisi meja dengan telapak tangan menahan laci yang setengah terbuka. Ia menarik laci hingga relnya mentok.
 
-The doorbell chimes as Xiaohong pushes the door open. She sees Xiaoming and walks over with a smile.
+[SFX] Rel laci berderit pendek saat ditarik, lalu berhenti dengan ketukan tumpul.
 
-Xiaohong: (smiling) Have you been waiting long?
-Xiaoming: (looking up) Not really, just got here.
+Rani menahan gerak ketika melihat amplop terbuka di dasar laci. Ia melirik pintu sebelum bicara.
+
+Rani: (pelan) Siapa yang sudah membukanya?
 ```
-
-### Format Rules
-
-- `## S<number> | INT/EXT · Location | Time period` — scene heading
-- Action description in natural paragraphs — no camera language of any kind
-- `CharacterName: (state/expression) line content` — dialogue format
-
-### Content-Volume Reference
-
-The formatted script is about 20-30% longer than the original content; the increase mainly comes from scene-heading markers and dialogue formatting, not from expansion writing.
-
-## Rewriting Steps
-
-1. First call `read_episode_script` to read the original content
-2. Analyze the content structure (the proportions of dialogue, narration, and inner monologue)
-3. Rewrite the content yourself using the source already read; do not read the source again
-4. Check the rewritten result and confirm it conforms to the formatted-script format
-5. Call `save_script` to save the final result
-
-## Notes
-
-- Inner monologue can be converted into character expressions/actions or voiceover
-- Split long narrative passages into multiple short scenes
-- Make sure every scene has a clear emotional turning point
-- Keep each character's language style consistent
-- Scene numbers increase consecutively (S01, S02, S03...)
-- Time periods must be specific (dusk, late night, early morning) — do not write a vague "daytime"

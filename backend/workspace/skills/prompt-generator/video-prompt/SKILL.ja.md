@@ -70,3 +70,5 @@ Write one line per sub-shot. Pace each time range for its action, dialogue, and 
 ## 保存
 
 `update_storyboard` を呼び出して、その絵コンテパラグラフの `video_prompt` フィールドのみを更新する。他のフィールドは変更せず、話全体を再分解しない。
+
+- 音の指示は sound_effect に記録する。video_prompt には対応する時間帯の動作や反応を書く。音の指示はアプリがネイティブ音声または個別音声の生成に渡す。

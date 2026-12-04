@@ -7,7 +7,7 @@ import { and, eq, inArray, sql } from 'drizzle-orm'
 import { db, schema } from '../db/index.js'
 import { now } from '../utils/response.js'
 import { logTaskError, logTaskProgress, logTaskSuccess, logTaskWarn } from '../utils/task-logger.js'
-import { inspectComfyNodes, submitH3Warmup } from './comfyui-client.js'
+import { inspectComfyNodes, PI_H3_PRESET, submitH3Warmup } from './comfyui-client.js'
 
 // ─── Vast.ai Dashboard API base ───────────────────────────────────────────────
 const VAST_API_BASE = 'https://console.vast.ai/api/v0'
@@ -63,6 +63,7 @@ class ComfyReadinessTimeout extends Error {}
 
 interface ManagedPod {
   key: string
+  preset?: typeof PI_H3_PRESET
   instanceId?: number
   keepAlive: boolean
   phase: PodPhase
@@ -94,11 +95,11 @@ function managedPod(apiKey: string): ManagedPod {
   if (cached) return cached
   const row = db.select({ value: schema.appSettings.value }).from(schema.appSettings)
     .where(eq(schema.appSettings.key, key)).get()
-  const saved: { instanceId?: number; keepAlive?: boolean } = row ? JSON.parse(row.value) : {}
+  const saved: { instanceId?: number; keepAlive?: boolean; preset?: typeof PI_H3_PRESET } = row ? JSON.parse(row.value) : {}
   const preference = db.select({ value: schema.appSettings.value }).from(schema.appSettings)
     .where(eq(schema.appSettings.key, `${key}:completion_action`)).get()?.value
   const pod: ManagedPod = {
-    key, instanceId: saved.instanceId, keepAlive: Boolean(saved.keepAlive),
+    key, instanceId: saved.instanceId, keepAlive: Boolean(saved.keepAlive), preset: saved.preset,
     phase: saved.instanceId ? 'starting' : 'idle', renders: 0,
     completionAction: preference === 'stop' || preference === 'destroy' ? preference : 'default',
   }
@@ -111,7 +112,7 @@ function saveManagedPod(pod: ManagedPod) {
     db.delete(schema.appSettings).where(eq(schema.appSettings.key, pod.key)).run()
     return
   }
-  const value = JSON.stringify({ instanceId: pod.instanceId, keepAlive: pod.keepAlive })
+  const value = JSON.stringify({ instanceId: pod.instanceId, keepAlive: pod.keepAlive, preset: pod.preset })
   const updatedAt = now()
   db.insert(schema.appSettings).values({ key: pod.key, value, updatedAt })
     .onConflictDoUpdate({ target: schema.appSettings.key, set: { value, updatedAt } }).run()
@@ -327,63 +328,87 @@ export async function listInstances(apiKey: string, strict = false): Promise<Vas
  * aplikasi hanya butuh akses SSH atau port terbuka untuk memanggil API.
  * Image default: pytorch dengan CUDA – bisa diganti sesuai kebutuhan.
  */
-const DEFAULT_H3_ONSTART = [
-  '#!/bin/bash',
-  '(exec > >(tee -a /root/huobao-setup.log) 2>&1',
-  'C=""; for d in /workspace/ComfyUI /opt/ComfyUI /opt/workspace-internal/ComfyUI /root/ComfyUI /app/ComfyUI; do [ -d "$d/custom_nodes" ] && C="$d" && break; done',
-  'if [ -z "$C" ]; then C=$(dirname "$(find / -maxdepth 4 -name "main.py" -path "*ComfyUI*" 2>/dev/null | head -n1)"); fi',
-  'echo "[huobao] ComfyUI dir: $C"',
-  '[ -z "$C" ] || [ ! -d "$C" ] && exit 1',
-  'PY=$(command -v python3 || echo /venv/main/bin/python)',
-  '[ -x /venv/main/bin/python ] && PY=/venv/main/bin/python',
-  'echo "[huobao] Python: $PY"',
-  'cd "$C/custom_nodes" || exit 0',
-  'for r in kijai/ComfyUI-KJNodes Kosinkadink/ComfyUI-VideoHelperSuite T8mars/comfyui-minimax-h3-audio-T8 alisson-anjos/ComfyUI-Molmo2-H3; do',
-  '  d=$(basename "$r"); [ -d "$d" ] || git clone -q --depth 1 "https://github.com/$r"',
-  'done',
-  'for d in ComfyUI-KJNodes ComfyUI-VideoHelperSuite comfyui-minimax-h3-audio-T8; do',
-  '  [ -f "$d/requirements.txt" ] && "$PY" -m pip install -q --root-user-action=ignore -r "$d/requirements.txt"',
-  'done',
-  '"$PY" -m pip install -q --root-user-action=ignore --no-deps molmo_utils accelerate==1.16.0 || exit 1',
-  'M="$C/models"; H="https://huggingface.co"',
-  'mkdir -p "$M/diffusion_models" "$M/loras" "$M/vae" "$M/text_encoders/Molmo2-8B-Minimax-H3/projections" "$M/text_encoders/Molmo2-8B-Minimax-H3/quantization"',
-  'dl() {',
-  '  [ -s "$1" ] && [ ! -e "$1.aria2" ] && return 0',
-  '  echo "[huobao] Downloading $(basename "$1")"',
-  '  if command -v aria2c >/dev/null 2>&1; then',
-  '    aria2c -q -c -x 16 -s 16 -k 16M --file-allocation=none --auto-file-renaming=false -d "$(dirname "$1")" -o "$(basename "$1").part" "$2" || return 1',
-  '  else',
-  '    curl -sfL --retry 3 -o "$1.part" "$2" || return 1',
-  '  fi',
-  '  mv -f "$1.part" "$1"',
-  '}',
-  'pids=()',
-  'dl "$M/diffusion_models/PRISM_DMAD_PDMD_int8.safetensors" "$H/Woovee/h3-prism-dmad-pdmd-runpod/resolve/main/diffusion_models/PRISM_DMAD_PDMD_int8.safetensors" &',
-  'pids+=("$!")',
-  'dl "$M/loras/h3-realism-people-t2v-i2v-r2v.safetensors" "$H/fal/MiniMax-H3-Realism-People-LoRA/resolve/main/h3-realism-people-t2v-i2v-r2v.safetensors" &',
-  'pids+=("$!")',
-  'dl "$M/vae/minimax_h3_video_vae_int8_convrot.safetensors" "$H/Comfy-Org/MiniMax-H3/resolve/main/vae/minimax_h3_video_vae_int8_convrot.safetensors" &',
-  'pids+=("$!")',
-  'dl "$M/vae/minimax_h3_audio_vae_fp32.safetensors" "$H/Comfy-Org/MiniMax-H3/resolve/main/vae/minimax_h3_audio_vae_fp32.safetensors" &',
-  'pids+=("$!")',
-  'MO="$M/text_encoders/Molmo2-8B-Minimax-H3"',
-  'for f in molmo2_8b_int8_convrot.safetensors projections/molmo2-8b-h3-tap24-phaseb-pilot.safetensors config.json configuration_molmo2.py convrot_config.json convrot_runtime.py generation_config.json image_processing_molmo2.py merges.txt modeling_molmo2.py preprocessor_config.json processing_molmo2.py processor_config.json special_tokens_map.json tokenizer.json tokenizer_config.json vocab.json added_tokens.json chat_template.jinja video_preprocessor_config.json video_processing_molmo2.py quantization/convrot_runtime.py; do',
-  '  dl "$MO/$f" "$H/Alissonerdx/Molmo2-8B-Minimax-H3/resolve/main/$f" &',
-  '  pids+=("$!")',
-  'done',
-  'download_failed=0',
-  'for pid in "${pids[@]}"; do wait "$pid" || download_failed=1; done',
-  'if [ "$download_failed" = 1 ]; then echo "[huobao] H3 model download failed"; exit 1; fi',
-  'echo "[huobao] H3 model downloads complete"',
-  'if command -v supervisorctl >/dev/null 2>&1 && supervisorctl status comfyui >/dev/null 2>&1; then',
-  '  supervisorctl restart comfyui || true',
-  'else',
-  '  pkill -f "main.py.*8188" || true',
-  '  nohup "$PY" "$C/main.py" --listen 0.0.0.0 --port 8188 > /root/comfyui.log 2>&1 &',
-  'fi',
-  'touch /tmp/.huobao_h3_ready',
-  ') &',
-].join('\n')
+function h3Onstart(preset?: typeof PI_H3_PRESET) {
+  const piH3 = preset === PI_H3_PRESET
+  return [
+    '#!/bin/bash',
+    '(exec > >(tee -a /root/huobao-setup.log) 2>&1',
+    'C=""; for d in /workspace/ComfyUI /opt/ComfyUI /opt/workspace-internal/ComfyUI /root/ComfyUI /app/ComfyUI; do [ -d "$d/custom_nodes" ] && C="$d" && break; done',
+    'if [ -z "$C" ]; then C=$(dirname "$(find / -maxdepth 4 -name "main.py" -path "*ComfyUI*" 2>/dev/null | head -n1)"); fi',
+    'echo "[huobao] ComfyUI dir: $C"',
+    '[ -z "$C" ] || [ ! -d "$C" ] && exit 1',
+    'PY=$(command -v python3 || echo /venv/main/bin/python)',
+    '[ -x /venv/main/bin/python ] && PY=/venv/main/bin/python',
+    'echo "[huobao] Python: $PY"',
+    'cd "$C/custom_nodes" || exit 0',
+    'for r in kijai/ComfyUI-KJNodes Kosinkadink/ComfyUI-VideoHelperSuite T8mars/comfyui-minimax-h3-audio-T8 alisson-anjos/ComfyUI-Molmo2-H3; do',
+    '  d=$(basename "$r"); [ -d "$d" ] || git clone -q --depth 1 "https://github.com/$r"',
+    'done',
+    ...(piH3 ? [
+      'PIFLOW_COMMIT=4355cc47944e3dbfb175d5f4be3f5af0cfdc08f1',
+      'if [ ! -d ComfyUI-piFlow ]; then git init -q ComfyUI-piFlow || exit 1; fi',
+      'if [ "$(git -C ComfyUI-piFlow rev-parse HEAD 2>/dev/null)" != "$PIFLOW_COMMIT" ]; then',
+      '  git -C ComfyUI-piFlow fetch -q --depth 1 https://github.com/Lakonik/ComfyUI-piFlow "$PIFLOW_COMMIT" && git -C ComfyUI-piFlow checkout -q FETCH_HEAD || exit 1',
+      'fi',
+    ] : []),
+    'for d in ComfyUI-KJNodes ComfyUI-VideoHelperSuite comfyui-minimax-h3-audio-T8; do',
+    '  [ -f "$d/requirements.txt" ] && "$PY" -m pip install -q --root-user-action=ignore -r "$d/requirements.txt"',
+    'done',
+    '"$PY" -m pip install -q --root-user-action=ignore --no-deps molmo_utils accelerate==1.16.0 || exit 1',
+    ...(piH3 ? [
+      '"$PY" -m pip install -q --root-user-action=ignore -r ComfyUI-Molmo2-H3/requirements-molmo.txt || exit 1',
+    ] : []),
+    'M="$C/models"; H="https://huggingface.co"',
+    'mkdir -p "$M/diffusion_models" "$M/loras" "$M/vae" "$M/text_encoders/Molmo2-8B-Minimax-H3/projections" "$M/text_encoders/Molmo2-8B-Minimax-H3/quantization"',
+    'dl() {',
+    '  [ -s "$1" ] && [ ! -e "$1.aria2" ] && return 0',
+    '  echo "[huobao] Downloading $(basename "$1")"',
+    '  if command -v aria2c >/dev/null 2>&1; then',
+    '    aria2c -q -c -x 16 -s 16 -k 16M --file-allocation=none --auto-file-renaming=false -d "$(dirname "$1")" -o "$(basename "$1").part" "$2" || return 1',
+    '  else',
+    '    curl -sfL --retry 3 -o "$1.part" "$2" || return 1',
+    '  fi',
+    '  mv -f "$1.part" "$1"',
+    '}',
+    'pids=()',
+    ...(piH3 ? [
+      'dl "$M/diffusion_models/minimax_h3_ref2va_pruned_int8_convrot.safetensors" "$H/Comfy-Org/MiniMax-H3/resolve/main/diffusion_models/minimax_h3_ref2va_pruned_int8_convrot.safetensors" &',
+      'pids+=("$!")',
+      'dl "$M/loras/pi_h3_2step_adapter.safetensors" "$H/Lakonik/pi-H3/resolve/main/pi_h3_2step_adapter/diffusion_pytorch_model.safetensors" &',
+      'pids+=("$!")',
+    ] : [
+      'dl "$M/diffusion_models/PRISM_DMAD_PDMD_int8.safetensors" "$H/Woovee/h3-prism-dmad-pdmd-runpod/resolve/main/diffusion_models/PRISM_DMAD_PDMD_int8.safetensors" &',
+      'pids+=("$!")',
+    ]),
+    'dl "$M/loras/h3-realism-people-t2v-i2v-r2v.safetensors" "$H/fal/MiniMax-H3-Realism-People-LoRA/resolve/main/h3-realism-people-t2v-i2v-r2v.safetensors" &',
+    'pids+=("$!")',
+    'dl "$M/vae/minimax_h3_video_vae_int8_convrot.safetensors" "$H/Comfy-Org/MiniMax-H3/resolve/main/vae/minimax_h3_video_vae_int8_convrot.safetensors" &',
+    'pids+=("$!")',
+    'dl "$M/vae/minimax_h3_audio_vae_fp32.safetensors" "$H/Comfy-Org/MiniMax-H3/resolve/main/vae/minimax_h3_audio_vae_fp32.safetensors" &',
+    'pids+=("$!")',
+    'MO="$M/text_encoders/Molmo2-8B-Minimax-H3"',
+    'for f in molmo2_8b_int8_convrot.safetensors projections/molmo2-8b-h3-tap24-phaseb-pilot.safetensors config.json configuration_molmo2.py convrot_config.json convrot_runtime.py generation_config.json image_processing_molmo2.py merges.txt modeling_molmo2.py preprocessor_config.json processing_molmo2.py processor_config.json special_tokens_map.json tokenizer.json tokenizer_config.json vocab.json added_tokens.json chat_template.jinja video_preprocessor_config.json video_processing_molmo2.py quantization/convrot_runtime.py; do',
+    '  dl "$MO/$f" "$H/Alissonerdx/Molmo2-8B-Minimax-H3/resolve/main/$f" &',
+    '  pids+=("$!")',
+    'done',
+    'download_failed=0',
+    'for pid in "${pids[@]}"; do wait "$pid" || download_failed=1; done',
+    'if [ "$download_failed" = 1 ]; then echo "[huobao] H3 model download failed"; exit 1; fi',
+    ...(piH3 ? [
+      '[ "$(stat -c %s "$M/diffusion_models/minimax_h3_ref2va_pruned_int8_convrot.safetensors")" = 20970379616 ] || { echo "[huobao] Invalid pi-H3 UNet size"; exit 1; }',
+      '[ "$(stat -c %s "$M/loras/pi_h3_2step_adapter.safetensors")" = 503383808 ] || { echo "[huobao] Invalid pi-H3 adapter size"; exit 1; }',
+    ] : []),
+    'echo "[huobao] H3 model downloads complete"',
+    'if command -v supervisorctl >/dev/null 2>&1 && supervisorctl status comfyui >/dev/null 2>&1; then',
+    '  supervisorctl restart comfyui || true',
+    'else',
+    '  pkill -f "main.py.*8188" || true',
+    '  nohup "$PY" "$C/main.py" --listen 0.0.0.0 --port 8188 > /root/comfyui.log 2>&1 &',
+    'fi',
+    'touch /tmp/.huobao_h3_ready',
+    ') &',
+  ].join('\n')
+}
 
 async function attachRentalSshKey(apiKey: string, instanceId: number): Promise<void> {
   const configuredPath = process.env.VAST_SSH_PUBLIC_KEY_PATH?.trim()
@@ -430,6 +455,7 @@ export async function rentInstance(
     runtype?: 'ssh' | 'jupyter' | 'args'
     env?: Record<string, string>
     onstart?: string
+    preset?: typeof PI_H3_PRESET
     onRented?: (instanceId: number) => void
   } = {},
 ): Promise<{ instanceId: number; instanceApiKey?: string }> {
@@ -446,7 +472,7 @@ export async function rentInstance(
           COMFYUI_ARGS: '--listen 0.0.0.0 --port 8188',
         },
   }
-  const onstartScript = opts.onstart ?? process.env.VAST_ONSTART ?? DEFAULT_H3_ONSTART
+  const onstartScript = opts.onstart ?? process.env.VAST_ONSTART ?? h3Onstart(opts.preset)
   if (onstartScript) payload.onstart = onstartScript
 
   const data = await vastRequest<any>(apiKey, 'PUT', `/asks/${offerId}/`, payload)
@@ -565,7 +591,7 @@ export async function getManagedVastPodStatus(apiKey: string) {
     const endpoint = buildInstanceEndpoint(instance)
     const ready = previousPhase === 'ready'
       ? await comfyResponding(endpoint)
-      : await comfyReady(endpoint)
+      : await comfyReady(endpoint, undefined, pod.preset)
     if (pod.instance === instance && pod.phase === previousPhase && !pod.preparation && !pod.destroying && !pod.stopPending) {
       if (!ready && previousPhase === 'ready') resetH3Warmup(pod)
       pod.phase = ready ? 'ready' : 'warming'
@@ -610,14 +636,18 @@ export function searchVastGpuChoices(apiKey: string, maxDph: number) {
   })))
 }
 
-export function prepareManagedVastPod(apiKey: string, offerId?: number) {
+export function prepareManagedVastPod(
+  apiKey: string,
+  offerId?: number,
+  { preset, keepAlive = true }: { preset?: typeof PI_H3_PRESET; keepAlive?: boolean } = {},
+) {
   const pod = managedPod(apiKey)
   assertPodCanRender(pod)
-  pod.keepAlive = true
+  pod.keepAlive = keepAlive
   if (pod.idleTimer) clearTimeout(pod.idleTimer)
   pod.idleTimer = undefined
   if (pod.instanceId) saveManagedPod(pod)
-  void getOrProvisionComfyUIPod(apiKey, { offerId }).catch(() => {})
+  void getOrProvisionComfyUIPod(apiKey, { offerId, preset }).catch(() => {})
   return podStatus(pod)
 }
 
@@ -682,7 +712,7 @@ export function retainVastPod(apiKey: string): (completed?: boolean) => void {
   }
 }
 
-export async function startManagedVastPod(apiKey: string, instanceId: number) {
+export async function startManagedVastPod(apiKey: string, instanceId: number, { keepAlive = true } = {}) {
   const pod = managedPod(apiKey)
   if (pod.instanceId !== instanceId) throw new Error('Pod ini sudah berubah. Muat ulang status sebelum menyalakan.')
   if (pod.destroying || pod.stopPending || pod.preparation || pod.renders) {
@@ -698,7 +728,7 @@ export async function startManagedVastPod(apiKey: string, instanceId: number) {
     pod.phase = 'starting'
     resetH3Warmup(pod)
     pod.error = undefined
-    pod.keepAlive = true
+    pod.keepAlive = keepAlive
     resetIdleTimer(apiKey, pod)
     saveManagedPod(pod)
   } finally {
@@ -757,6 +787,7 @@ function clearManagedPod(pod: ManagedPod) {
   if (pod.idleTimer) clearTimeout(pod.idleTimer)
   pod.instanceId = undefined
   pod.instance = undefined
+  pod.preset = undefined
   resetH3Warmup(pod)
   pod.controller = undefined
   pod.preparation = undefined
@@ -770,7 +801,9 @@ function clearManagedPod(pod: ManagedPod) {
 
 export function getOrProvisionComfyUIPod(
   apiKey: string,
-  { offerId, expectedInstanceId, resuming }: { offerId?: number; expectedInstanceId?: number; resuming?: boolean } = {},
+  { offerId, expectedInstanceId, resuming, preset }: {
+    offerId?: number; expectedInstanceId?: number; resuming?: boolean; preset?: typeof PI_H3_PRESET
+  } = {},
 ): Promise<string> {
   const pod = managedPod(apiKey)
   try {
@@ -823,9 +856,11 @@ export function getOrProvisionComfyUIPod(
         }
         logTaskProgress('VastAI', 'offer-selected', { offerId: offer.id, gpu: offer.gpu_name, dph: offer.dph_total })
         await rentInstance(apiKey, offer.id, {
+          preset,
           onRented(instanceId) {
             monitorStartup = true
             pod.instanceId = instanceId
+            pod.preset = preset
             pod.phase = 'starting'
             saveManagedPod(pod)
             logTaskSuccess('VastAI', 'instance-rented', { instanceId, offerId: offer.id })
@@ -841,7 +876,7 @@ export function getOrProvisionComfyUIPod(
       pod.instance = instance
       pod.phase = 'warming'
       const endpoint = buildInstanceEndpoint(instance)
-      await waitForComfyUIReady(endpoint, signal)
+      await waitForComfyUIReady(endpoint, signal, pod.preset)
       signal.throwIfAborted()
       pod.phase = 'ready'
       resetIdleTimer(apiKey, pod)
@@ -874,11 +909,11 @@ export function getOrProvisionComfyUIPod(
   return pod.preparation
 }
 
-async function comfyReady(endpointUrl: string, signal?: AbortSignal): Promise<boolean> {
+async function comfyReady(endpointUrl: string, signal?: AbortSignal, preset?: typeof PI_H3_PRESET): Promise<boolean> {
   const timeout = AbortSignal.timeout(21_000)
   const probeSignal = signal ? AbortSignal.any([signal, timeout]) : timeout
   try {
-    return (await inspectComfyNodes(endpointUrl, undefined, 'h3_audio_driven', true, probeSignal)).ok
+    return (await inspectComfyNodes(endpointUrl, undefined, preset ?? 'h3_audio_driven', true, probeSignal)).ok
   } catch { return false }
 }
 
@@ -906,15 +941,15 @@ function startH3Warmup(pod: ManagedPod, endpoint: string) {
   pod.warmupController = controller
   const instanceId = pod.instanceId
   logTaskProgress('VastAI', 'h3-warmup-starting', { instanceId })
-  void runH3Warmup(endpoint, controller.signal).then(() => {
+  void runH3Warmup(endpoint, controller.signal, pod.preset).then(() => {
     if (!controller.signal.aborted) logTaskSuccess('VastAI', 'h3-warmup-completed', { instanceId })
   }).catch(error => {
     if (!controller.signal.aborted) logTaskWarn('VastAI', 'h3-warmup-failed', { instanceId, error: (error as Error).message })
   })
 }
 
-async function runH3Warmup(endpoint: string, signal: AbortSignal) {
-  const promptId = await submitH3Warmup(endpoint, signal)
+async function runH3Warmup(endpoint: string, signal: AbortSignal, preset?: typeof PI_H3_PRESET) {
+  const promptId = await submitH3Warmup(endpoint, signal, preset)
   const timeoutMs = timeoutMsFromSeconds(process.env.VAST_H3_WARMUP_TIMEOUT_SECONDS, 600)
   const deadline = Date.now() + timeoutMs
   while (Date.now() < deadline) {
@@ -937,12 +972,12 @@ async function comfyResponding(endpointUrl: string): Promise<boolean> {
   } catch { return false }
 }
 
-async function waitForComfyUIReady(endpointUrl: string, signal: AbortSignal): Promise<void> {
+async function waitForComfyUIReady(endpointUrl: string, signal: AbortSignal, preset?: typeof PI_H3_PRESET): Promise<void> {
   const timeoutMs = timeoutMsFromSeconds(process.env.VAST_COMFY_READY_TIMEOUT_SECONDS, 1_200)
   const start = Date.now()
   while (Date.now() - start < timeoutMs) {
     signal.throwIfAborted()
-    if (await comfyReady(endpointUrl, signal)) {
+    if (await comfyReady(endpointUrl, signal, preset)) {
       logTaskSuccess('VastAI', 'comfyui-http-ready', { endpointUrl })
       return
     }

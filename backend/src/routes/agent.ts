@@ -23,8 +23,12 @@ function normalizeToolName(entry: any) {
     || null
 }
 
+function getToolResult(entry: any) {
+  return entry?.payload?.result ?? entry?.result ?? entry?.payload?.output ?? entry?.output ?? entry?.data ?? null
+}
+
 function normalizeToolResult(entry: any) {
-  const result = entry?.payload?.result ?? entry?.result ?? entry?.payload?.output ?? entry?.output ?? entry?.data ?? null
+  const result = getToolResult(entry)
   return typeof result === 'string' ? result : JSON.stringify(result)
 }
 
@@ -73,6 +77,16 @@ app.post('/:type/chat', async (c) => {
     )
 
     const elapsed = ((performance.now() - startTime) / 1000).toFixed(1)
+    if (agentType === 'script_rewriter') {
+      const results = result.steps?.flatMap(step => step.toolResults || []) ?? result.toolResults ?? []
+      const saved = results.some(entry =>
+        ['save_script', 'saveScript'].includes(normalizeToolName(entry))
+        && getToolResult(entry)?.message === 'Script saved')
+      if (!saved) {
+        logTaskError('Agent', agentType, { elapsedSeconds: elapsed, reason: 'no successful save_script' })
+        return badRequest(c, 'Naskah belum tersimpan. Jalankan ulang rewrite untuk menyimpan hasil lengkap.')
+      }
+    }
     logTaskSuccess('Agent', agentType, { elapsedSeconds: elapsed })
 
     // 收集所有 tool calls 和 results

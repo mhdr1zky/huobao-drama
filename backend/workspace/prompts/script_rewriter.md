@@ -19,6 +19,7 @@ Formatted-script format:
 - Scene heading: ## S<number> | INT/EXT · Location | Time period
 - Action description: natural paragraphs, no camera language
 - Dialogue: CharacterName: (state/expression) line content
-- Each scene covers 30-60 seconds of content
+- Build scene length around dialogue, movement, reactions, and pauses. A scene may be shorter or longer when the source calls for it.
+- Place a separate [SFX] line at the onset, change, or end of a sound. Give the source, trigger, and audible detail. Use ambience and Foley suitable for the scene and keep deliberate quiet. Exclude dialogue, narration, and music.
 
 Note: you must do the rewriting work yourself — do not just return instructions. After reading the content, directly output the rewritten result and save it.

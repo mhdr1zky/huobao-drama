@@ -51,6 +51,17 @@ export const episodes = sqliteTable('episodes', {
   deletedAt: text('deleted_at'),
 })
 
+export const episodeAudioRevisions = sqliteTable('episode_audio_revisions', {
+  id: text('id').primaryKey(),
+  episodeId: integer('episode_id').notNull().references(() => episodes.id),
+  audioUrl: text('audio_url').notNull(),
+  audioName: text('audio_name').notNull(),
+  durationMs: integer('duration_ms').notNull(),
+  timeline: text('timeline').notNull(),
+  createdAt: text('created_at').notNull(),
+  releasedAt: text('released_at'),
+})
+
 export const characters = sqliteTable('characters', {
   id: integer('id').primaryKey({ autoIncrement: true }),
   dramaId: integer('drama_id').notNull(),
@@ -137,6 +148,7 @@ export const storyboards = sqliteTable('storyboards', {
   bgmPrompt: text('bgm_prompt'),
   soundEffect: text('sound_effect'),
   dialogue: text('dialogue'),
+  dialogueTiming: text('dialogue_timing'),
   description: text('description'),
   duration: integer('duration').default(0),
   composedImage: text('composed_image'),
@@ -150,6 +162,7 @@ export const storyboards = sqliteTable('storyboards', {
   sfxAudioName: text('sfx_audio_name'),
   subtitleUrl: text('subtitle_url'),
   composedVideoUrl: text('composed_video_url'),
+  lipSyncVideoUrl: text('lip_sync_video_url'),
   blenderBlockingUrl: text('blender_blocking_url'),
   blenderParams: text('blender_params'),
   status: text('status').default('pending'),
@@ -157,6 +170,34 @@ export const storyboards = sqliteTable('storyboards', {
   updatedAt: text('updated_at').notNull(),
   deletedAt: text('deleted_at'),
 })
+
+export const shotReviews = sqliteTable('shot_reviews', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  storyboardId: integer('storyboard_id').notNull().references(() => storyboards.id, { onDelete: 'cascade' }),
+  kind: text('kind', { enum: ['note', 'analysis'] }).notNull(),
+  category: text('category', { enum: ['visual', 'audio', 'continuity', 'workflow', 'other'] }),
+  content: text('content').notNull(),
+  sourceNoteCount: integer('source_note_count'),
+  throughNoteId: integer('through_note_id'),
+  createdAt: text('created_at').notNull(),
+})
+
+export const episodeReviews = sqliteTable('episode_reviews', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  episodeId: integer('episode_id').notNull().references(() => episodes.id, { onDelete: 'cascade' }),
+  content: text('content').notNull(),
+  throughNoteId: integer('through_note_id').notNull(),
+  totalNoteCount: integer('total_note_count').notNull(),
+  sourceNoteCount: integer('source_note_count').notNull(),
+  sourceShotCount: integer('source_shot_count').notNull(),
+  createdAt: text('created_at').notNull(),
+})
+
+export const archivedRenderInputs = sqliteTable('archived_render_inputs', {
+  storyboardId: integer('storyboard_id').notNull().references(() => storyboards.id, { onDelete: 'cascade' }),
+  videoUrl: text('video_url').notNull(),
+  inputs: text('inputs').notNull(),
+}, table => [primaryKey({ columns: [table.storyboardId, table.videoUrl] })])
 
 export const storyboardCharacters = sqliteTable('storyboard_characters', {
   storyboardId: integer('storyboard_id').notNull(),

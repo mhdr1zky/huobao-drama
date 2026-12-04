@@ -66,5 +66,5 @@ Allow enough time for all dialogue and narration at a natural speaking pace, inc
 
 - `description` should be human-readable, describing sub-shot by sub-shot what the audience actually sees and hears; dialogue/narration is written directly inside the corresponding `【Shot N】`
 - `image_prompt` should highlight the single-frame composition, character appearance, environment, and lighting (corresponding to the segment's first sub-shot)
-- `bgm_prompt` and `sound_effect` may be concise phrases, but must not be as vague as just "tense" or "sad"
+- Map [SFX] cues to the matching action in sound_effect, with approximate seconds within the segment. Continue ambience across adjacent shots in the same space when appropriate. Keep speech and music separate. Use the literal SILENCE for an intentionally quiet segment.
 - To make adjustments, call `update_storyboard` to modify the specific segment

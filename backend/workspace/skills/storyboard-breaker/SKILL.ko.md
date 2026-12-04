@@ -66,5 +66,5 @@ Allow enough time for all dialogue and narration at a natural speaking pace, inc
 
 - `description` 은 사람이 읽기에 적합해야 하며, 서브 컷별로 관객이 실제로 보고 듣는 내용을 상세히 서술합니다; 대사/내레이션은 해당 `【샷N】` 안에 직접 씁니다
 - `image_prompt` 는 단일 프레임 구도, 캐릭터 외형, 환경과 조명을 부각해야 합니다(구간의 첫 번째 서브 컷에 대응)
-- `bgm_prompt` 와 `sound_effect` 는 간결한 구문으로 쓰되, "긴장" "슬픔"만으로 끝날 만큼 공허해서는 안 됩니다
+- [SFX]를 해당 행동과 맞춰 구간 시작 기준 초 단위로 sound_effect에 기록한다. 같은 공간의 배경음은 필요한 경우 다음 컷까지 유지한다. 대사와 음악은 별도로 다루고 의도적으로 조용한 구간은 SILENCE를 쓴다.
 - 조정이 필요하면 `update_storyboard` 를 호출해 특정 구간을 수정합니다

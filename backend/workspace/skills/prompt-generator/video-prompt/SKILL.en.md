@@ -70,3 +70,5 @@ Organize each segment's content in this order (items with no content may be omit
 ## Saving
 
 Call `update_storyboard` to update only this storyboard segment's `video_prompt` field; do not modify any other field, and do not re-breakdown the whole episode.
+
+- Keep sound cues in sound_effect. In video_prompt, show the corresponding visible actions and reactions in their matching time ranges. The app uses sound_effect separately for native and separate audio generation.

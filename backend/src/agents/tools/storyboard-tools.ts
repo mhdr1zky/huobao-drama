@@ -5,6 +5,9 @@
 import { createTool } from '@mastra/core/tools'
 import type { ToolExecutionContext } from '@mastra/core/tools'
 import { z } from 'zod'
+import { shotDialogueTiming } from '../../services/shot-lip-sync.js'
+import { previousEpisodeEndingShot } from '../../services/scene-anchor.js'
+import { savedBlockingActors } from '../../services/blender-layout.js'
 import { db, getInsertId, schema } from '../../db/index.js'
 import { and, asc, eq, isNull } from 'drizzle-orm'
 import { now } from '../../utils/response.js'
@@ -171,6 +174,7 @@ const readStoryboardContext = createTool({
         appearance: c.appearance || '',
         styling: c.styling || '',
         image_url: c.imageUrl || '',
+        has_face_reference: Boolean(c.faceImageUrl?.trim()),
         reference_images: c.referenceImages || '',
         has_voice: Boolean(c.voiceAudioUrl?.trim()),
         voice_reference: c.voiceAudioUrl?.trim() ? `#${c.name}` : null,
@@ -207,6 +211,10 @@ const readStoryboardContext = createTool({
           .where(eq(schema.storyboardCharacters.storyboardId, sb.id))
         const sbPropLinks = await db.select().from(schema.storyboardProps)
           .where(eq(schema.storyboardProps.storyboardId, sb.id))
+        const dialogue = sb.dialogue || ''
+        const timing = sb.audioUrl && dialogue
+          ? await shotDialogueTiming(sb.audioUrl, dialogue, sb.dialogueTiming)
+          : null
         return {
           id: sb.id,
           shot_number: sb.storyboardNumber,
@@ -220,13 +228,22 @@ const readStoryboardContext = createTool({
           shot_type: sb.shotType || '',
           duration: sb.duration || 0,
           description: sb.description || '',
-          dialogue: sb.dialogue || '',
+          dialogue,
+          dialogue_timing: timing ?? null,
+          sound_effect: sb.soundEffect || '',
+          bgm_prompt: sb.bgmPrompt || '',
+          facial_continuity: sb.facialContinuity || '',
+          blender_actors: savedBlockingActors(sb) ?? [],
           result: sb.result || '',
           atmosphere: sb.atmosphere || '',
           video_prompt: sb.videoPrompt || '',
         }
       }))
 
+    const ending = previousEpisodeEndingShot(ep)
+    const endingCast = ending ? db.select({ name: schema.characters.name }).from(schema.storyboardCharacters)
+      .innerJoin(schema.characters, eq(schema.storyboardCharacters.characterId, schema.characters.id))
+      .where(and(eq(schema.storyboardCharacters.storyboardId, ending.id), isNull(schema.characters.deletedAt))).all() : []
     const payload = {
       episode: {
         id: ep.id,
@@ -235,6 +252,21 @@ const readStoryboardContext = createTool({
         description: ep.description || '',
       },
       script,
+      previous_episode_ending: ending ? {
+        episode_number: ep.episodeNumber - 1,
+        shot_number: ending.storyboardNumber,
+        scene_id: ending.sceneId,
+        location: ending.location,
+        time: ending.time,
+        description: ending.description,
+        result: ending.result,
+        characters: endingCast.map(character => character.name),
+        facial_continuity: ending.facialContinuity,
+        sound_effect: ending.soundEffect,
+        bgm_prompt: ending.bgmPrompt,
+        has_ending_frame: Boolean(ending.lastFrameImage),
+        blender_actors: savedBlockingActors(ending) ?? [],
+      } : null,
       characters,
       scenes,
       props,
@@ -267,8 +299,8 @@ const storyboardFields = z.object({
   atmosphere: z.string().optional(),
   image_prompt: z.string().optional(),
   video_prompt: z.string().optional(),
-  bgm_prompt: z.string().optional(),
-  sound_effect: z.string().optional(),
+  bgm_prompt: z.string().optional().describe('Instrumental score cue including continuity, transitions and level under speech. Use NO_MUSIC when the full shot should have no score.'),
+  sound_effect: z.string().optional().describe('Shot-local timed ambience and Foley without speech or music. Use SILENCE for intentional quiet throughout the shot.'),
   duration: z.number().optional(),
   scene_id: z.number().nullable().optional(),
   character_ids: z.array(z.number()).optional(),

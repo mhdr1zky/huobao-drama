@@ -1,3 +1,5 @@
+import { parseDialogueSpeaker } from '../../../shared/video-audio.mjs'
+
 export interface VoiceCharacter { id: number; name: string; voiceId?: string | null }
 export class DialogueError extends Error {}
 const normalize = (value: string) => value.normalize('NFKC').trim().replace(/\s+/g, ' ').toLocaleLowerCase()
@@ -5,10 +7,10 @@ const normalize = (value: string) => value.normalize('NFKC').trim().replace(/\s+
 export function parseDialogueLine(line: string) {
   const match = line.match(/^([^:：]+)[:：]\s*(.+)$/)
   if (!match) return null
-  const speaker = match[1].trim().replace(/^@/, '').trim()
+  const label = parseDialogueSpeaker(match[1])
   let text = match[2].trim()
   if ((text.startsWith('"') && text.endsWith('"')) || (text.startsWith('“') && text.endsWith('”'))) text = text.slice(1, -1).trim()
-  return { speaker, text }
+  return { ...label, text }
 }
 
 /** Match exact speaker names; guessing can silently assign the wrong actor's voice. */

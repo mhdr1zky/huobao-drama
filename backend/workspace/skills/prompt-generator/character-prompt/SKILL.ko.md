@@ -1,6 +1,6 @@
 ---
 name: character-prompt
-description: 캐릭터 최종 프롬프트 규범 — 정면 얼굴 클로즈업 + 삼면도(character turnaround: 정면/90도 측면/후면). 이후 모든 생성의 이미지 앵커로 사용
+description: "캐릭터 최종 프롬프트 규범 — 정면 얼굴 클로즈업 + 삼면도(character turnaround: 정면/90도 측면/후면). 이후 모든 생성의 이미지 앵커로 사용"
 ---
 
 # 캐릭터 최종 프롬프트(좌측 정면 얼굴 클로즈업 + 우측 삼면도)

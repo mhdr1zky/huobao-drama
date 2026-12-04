@@ -1,17 +1,71 @@
 import { Hono } from 'hono'
-import { eq } from 'drizzle-orm'
+import { and, eq, isNull, sql } from 'drizzle-orm'
+import { z } from 'zod'
 import { db, getInsertId, schema } from '../db/index.js'
 import { success, created, now, badRequest } from '../utils/response.js'
 import { toSnakeCase } from '../utils/transform.js'
 import { logTaskPayload, logTaskStart, logTaskSuccess } from '../utils/task-logger.js'
 import { HTTPException } from 'hono/http-exception'
 import { generateShotAudio, planShotAudio } from '../services/shot-audio.js'
-import { muxShotAudio } from '../services/ffmpeg-audio-mix.js'
-import { prepareShotSfx } from '../services/shot-sfx.js'
+import { muxShotAudio, probeMedia, resolveMediaAbsPath } from '../services/ffmpeg-audio-mix.js'
+import { dialogueLines, shotDialogueTiming, validDialogueTimings } from '../services/shot-lip-sync.js'
 import { generateVideo } from '../services/generation.js'
 import { queueSceneAnchor } from '../services/scene-anchor.js'
+import { getEpisodeAudioRevision } from '../services/episode-audio.js'
+import shotReviews from './shot-reviews.js'
 
 const app = new Hono()
+app.route('/:id/reviews', shotReviews)
+
+function timingShot(id: number) {
+  const { storyboards, episodes } = schema
+  return db.select({ shot: storyboards }).from(storyboards)
+    .innerJoin(episodes, eq(storyboards.episodeId, episodes.id))
+    .where(and(eq(storyboards.id, id), isNull(storyboards.deletedAt), isNull(episodes.deletedAt))).get()?.shot
+}
+
+app.get('/:id/dialogue-timing', async c => {
+  const shot = timingShot(Number(c.req.param('id')))
+  if (!shot) return c.json({ code: 404, message: 'Shot tidak ditemukan.' }, 404)
+  const dialogue = shot.dialogue ?? ''
+  const timing = shot.audioUrl ? await shotDialogueTiming(shot.audioUrl, dialogue, shot.dialogueTiming) : null
+  return success(c, { lines: dialogueLines(dialogue), timing, version: shot.updatedAt })
+})
+
+const dialogueTimingInput = z.object({
+  version: z.string(),
+  timings: z.array(z.object({ startSec: z.number(), endSec: z.number() })),
+})
+
+app.put('/:id/dialogue-timing', async c => {
+  const input = dialogueTimingInput.safeParse(await c.req.json().catch(() => null))
+  if (!input.success) return badRequest(c, 'Isi awal dan akhir waktu untuk setiap giliran dialog.')
+  const shot = timingShot(Number(c.req.param('id')))
+  if (!shot) return c.json({ code: 404, message: 'Shot tidak ditemukan.' }, 404)
+  if (getEpisodeAudioRevision(shot.episodeId)) return badRequest(c, 'Ubah waktu dialog dari panel Audio Induk.')
+  const conflict = () => c.json({ code: 409, message: 'Data shot berubah. Muat ulang waktu dialog sebelum mencoba lagi.' }, 409)
+  if (input.data.version !== shot.updatedAt) return conflict()
+  const audioUrl = shot.audioUrl || ''
+  const parts = audioUrl.replace(/^\//, '').split('/')
+  if (parts[0] !== 'static' || parts.length < 2 ||
+    parts.some(part => !/^[\w.-]+$/.test(part) || part === '.' || part === '..')) {
+    return badRequest(c, 'Trek audio dialog lokal diperlukan.')
+  }
+  const audio = await probeMedia(resolveMediaAbsPath(audioUrl)).catch(() => null)
+  if (!audio?.hasAudio || !audio.duration) return badRequest(c, 'Trek audio dialog tidak dapat dibaca.')
+  const dialogue = shot.dialogue ?? ''
+  const { timings } = input.data
+  if (!validDialogueTimings(timings, dialogue, audio.duration)) {
+    return badRequest(c, 'Urutkan awal dialog dan pastikan semua rentang berada dalam durasi audio.')
+  }
+  const { storyboards } = schema
+  const version = now()
+  const saved = db.update(storyboards).set({ dialogueTiming: JSON.stringify({ audioUrl, dialogue, timings }), updatedAt: version })
+    .where(and(eq(storyboards.id, shot.id), eq(storyboards.updatedAt, shot.updatedAt), isNull(storyboards.deletedAt)))
+    .returning({ id: storyboards.id }).get()
+  if (!saved) return conflict()
+  return success(c, { lines: dialogueLines(dialogue), timing: { source: 'manual', timings }, version })
+})
 
 app.get('/:id/audio-plan', async c => {
   try {
@@ -32,11 +86,6 @@ app.post('/:id/generate-audio', async c => {
   }
 })
 
-app.post('/:id/generate-sfx', async c => {
-  try { return success(c, { generated: await prepareShotSfx(Number(c.req.param('id'))) }) }
-  catch (error) { return badRequest(c, (error as Error).message) }
-})
-
 app.post('/:id/mux-audio', async c => {
   const id = Number(c.req.param('id'))
   const body = await c.req.json().catch(() => ({}))
@@ -45,8 +94,6 @@ app.post('/:id/mux-audio', async c => {
       keepVideoAudio: body?.keep_video_audio !== undefined ? Boolean(body.keep_video_audio) : undefined,
       videoAudioVolume: typeof body?.video_audio_volume === 'number' ? body.video_audio_volume : undefined,
       dialogueVolume: typeof body?.dialogue_volume === 'number' ? body.dialogue_volume : undefined,
-      sfxVolume: typeof body?.sfx_volume === 'number' ? body.sfx_volume : undefined,
-      autoDucking: body?.auto_ducking !== undefined ? Boolean(body.auto_ducking) : undefined,
     })
     return success(c, result)
   } catch (error) {
@@ -209,7 +256,6 @@ app.put('/:id', async (c) => {
     dialogue: 'dialogue',
     bgm_prompt: 'bgmPrompt', sound_effect: 'soundEffect',
     video_url: 'videoUrl', audio_url: 'audioUrl', audio_name: 'audioName',
-    sfx_audio_url: 'sfxAudioUrl', sfx_audio_name: 'sfxAudioName',
     first_frame_image: 'firstFrameImage', last_frame_image: 'lastFrameImage',
   }
 
@@ -223,8 +269,16 @@ app.put('/:id', async (c) => {
   for (const [snakeKey, camelKey] of Object.entries(fieldMap)) {
     if (snakeKey in body) updates[camelKey] = body[snakeKey]
   }
-  if ('video_url' in body && body.video_url !== storyboard.videoUrl && !('last_frame_image' in body)) {
-    updates.lastFrameImage = null
+  const { videoUrl, audioUrl, lastFrameImage, composedVideoUrl, lipSyncVideoUrl } = schema.storyboards
+  if ('video_url' in body && !('last_frame_image' in body)) {
+    updates.lastFrameImage = sql`CASE WHEN ${videoUrl} IS ${body.video_url} THEN ${lastFrameImage} ELSE NULL END`
+  }
+  if ('video_url' in body || 'audio_url' in body) {
+    const videoChanged = 'video_url' in body ? sql`${videoUrl} IS NOT ${body.video_url}` : sql`0`
+    const audioChanged = 'audio_url' in body
+      ? sql`nullif(${videoUrl}, '') IS NOT NULL AND ${audioUrl} IS NOT ${body.audio_url}` : sql`0`
+    updates.composedVideoUrl = sql`CASE WHEN (${videoChanged}) OR (${audioChanged}) THEN NULL ELSE ${composedVideoUrl} END`
+    updates.lipSyncVideoUrl = sql`CASE WHEN (${videoChanged}) OR (${audioChanged}) THEN NULL ELSE ${lipSyncVideoUrl} END`
   }
 
   await validateStoryboardBindings(
@@ -234,6 +288,9 @@ app.put('/:id', async (c) => {
     'prop_ids' in body ? body.prop_ids : await getStoryboardPropIds(id),
   )
 
+  if ('audio_url' in body && getEpisodeAudioRevision(storyboard.episodeId)) {
+    return badRequest(c, 'Ganti WAV melalui panel Audio Induk atau lepas kuncinya untuk mengubah audio per shot.')
+  }
   await db.update(schema.storyboards).set(updates).where(eq(schema.storyboards.id, id))
   if ('video_url' in body || 'last_frame_image' in body) queueSceneAnchor(storyboard.episodeId, id)
   if ('character_ids' in body) await syncStoryboardCharacters(id, body.character_ids || [])

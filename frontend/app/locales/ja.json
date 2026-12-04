@@ -1,4 +1,79 @@
 {
+  "dialogueTiming": {
+    "title": "台詞のタイミング",
+    "ready": "台詞のタイミング設定済み",
+    "missing": "台詞のタイミング未設定",
+    "manual": "タイミングは手動で設定されています。",
+    "generated": "タイミングは音声生成時に取得しました。",
+    "hint": "上の音声を再生し、各発話の開始と終了を記録してください。",
+    "start": "開始（秒）",
+    "end": "終了（秒）",
+    "markStart": "開始を記録",
+    "markEnd": "終了を記録",
+    "saved": "次回のレンダリング用にタイミングを保存しました。",
+    "loadFailed": "タイミングを読み込めませんでした。",
+    "conflict": "ショットのデータが変更されました。保存前にタイミングを再読み込みしてください。",
+    "saveFailed": "タイミングを保存できませんでした。順序と音声の長さを確認してください。"
+  },
+  "renderInputs": {
+    "review": "要確認",
+    "opening_changed": "レンダリング後に開始フレームまたは参照動画が変更されました。",
+    "dialogue_audio_changed": "レンダリング後に台詞音声が変更されました。リップシンクを確認してください。",
+    "confirm": "書き出しには既存のレンダリング済み動画を使用します。次のショットで続行しますか？",
+    "shotIssue": "ショット {n} — {reasons}"
+  },
+  "episodeReview": {
+    "title": "エピソード制作フローの分析",
+    "noteCount": "このエピソードのショットメモ {n} 件",
+    "summarize": "エピソードの要約を作成",
+    "resummarize": "エピソードの要約を更新",
+    "hint": "最大 {n} 件のメモの抜粋とレンダリング情報から、繰り返し起きる問題を一つの要約にまとめます。",
+    "empty": "このエピソードのショットに問題のメモを追加してください。",
+    "changed": "前回の分析以降、エピソードのメモが変更されました。",
+    "basis": "全 {total} 件のうち、{shots} ショットの {used} 件を使用しました。",
+    "busy": "エピソードを分析中です。",
+    "batch": {
+      "start": "全ショットを個別に分析",
+      "hint": "各結果は対応するショットの修正メモに保存されます。",
+      "progress": "ショットを分析中 · {total} 件中 {done} 件完了。",
+      "done": "{total} 件中 {saved} 件の分析を保存しました。",
+      "failedShots": "分析できなかったショット {shots}。",
+      "error": "ショット分析を開始できないか、進行状況を取得できませんでした。再試行してください。"
+    }
+  },
+  "shotReview": {
+    "title": "ショットの修正メモ",
+    "loading": "メモを読み込み中…",
+    "retry": "再試行",
+    "category": "分類",
+    "note": "見つかった問題",
+    "placeholder": "例 00:03、カメラが近づくときに人物の視線が急に変わる。",
+    "saving": "保存中…",
+    "save": "メモを保存",
+    "analyzing": "分析中…",
+    "analyze": "このショットを分析",
+    "reanalyze": "このショットを再分析",
+    "hint": "AI は保存済みの全メモとショットの情報を読み取ります。",
+    "saveBeforeAnalysis": "分析を実行する前に新しいメモを保存してください。",
+    "newNotes": "最新の分析には、保存済みのメモがすべて含まれていません。",
+    "analysis": "分析結果",
+    "analysisBasis": "#{id} までのメモ {n} 件に基づく分析。",
+    "history": "メモ履歴",
+    "empty": "このショットにはまだメモがありません。",
+    "loadFailed": "メモを読み込めませんでした。",
+    "saved": "メモを保存しました。",
+    "saveFailed": "メモを保存できませんでした。再試行してください。",
+    "analysisSaved": "分析結果を保存しました。",
+    "analysisBusy": "このショットはすでに分析中です。",
+    "analysisFailed": "分析に失敗しました。テキストモデルの設定を確認して再試行してください。",
+    "categories": {
+      "visual": "映像",
+      "audio": "音声",
+      "continuity": "連続性",
+      "workflow": "アプリの操作手順",
+      "other": "その他"
+    }
+  },
   "productionDirection": {
     "edit": "スタイルと雰囲気を編集",
     "title": "スタイルと雰囲気",
@@ -605,7 +680,10 @@
       "viewFilm": "完成映像を見る",
       "continue": "制作を続ける",
       "start": "制作を開始",
-      "resolution": "解像度"
+      "resolution": "解像度",
+      "renderWorkflow": "レンダープリセット",
+      "prismSteps": "PRISM · 8 ステップ",
+      "piH3Steps": "pi-H3 · 2 ステップ"
     },
     "model": {
       "defaultWith": "デフォルト · {model}",
@@ -875,7 +953,6 @@
       "renderTimingLast": "前回のレンダリング {duration}",
       "renderTimingEstimate": "目安 {duration}（{count} 件）",
       "renderTimingEmpty": "レンダリング時間の目安はまだありません",
-      "processingSfx": "レンダリング完了 · 効果音を処理中",
       "waitingForRenderOutput": "レンダリング結果を待機中",
       "shotCount": "{n} ショット",
       "doneCount": "{done}/{total} 生成済み",

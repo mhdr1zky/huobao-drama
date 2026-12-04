@@ -66,5 +66,5 @@ Allow enough time for all dialogue and narration at a natural speaking pace, inc
 
 - `description` は人が読みやすいものにし、サブカットごとに観客が実際に見て聞く内容を詳細に記述する。セリフ／ナレーションは対応する `【ショットN】` 内に直接書く
 - `image_prompt` は単一フレームの構図、キャラクターの外観、環境、光線を際立たせる（パラグラフの最初のサブカットに対応）
-- `bgm_prompt` と `sound_effect` は簡潔なフレーズでよいが、「緊張」「悲しみ」だけのような空虚なものにしない
+- [SFX] を対応する動作と合わせ、区間内の秒数とともに sound_effect へ記録する。同じ空間の環境音は必要に応じてカットをまたいで維持する。セリフと音楽は別に扱い、意図的な無音区間には SILENCE を使う。
 - 調整が必要な場合は `update_storyboard` を呼び出して該当パラグラフを修正する

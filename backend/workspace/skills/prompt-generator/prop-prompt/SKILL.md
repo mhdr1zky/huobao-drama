@@ -1,6 +1,6 @@
 ---
 name: prop-prompt
-description: Final prop prompt specification — white-background single-item still life, standard product-photography viewpoint: accurate proportions, complete edges, background carries no narrative
+description: "Final prop prompt specification — white-background single-item still life, standard product-photography viewpoint: accurate proportions, complete edges, background carries no narrative"
 ---
 
 # Final Prop Prompt (white-background single item · standard product photography)

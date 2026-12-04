@@ -9,9 +9,11 @@ directories:
 files:
   - dist/**
   - build/backend.mjs
+  - build/blender/*.py
   - package.json
 # 原生模块不能留在 asar（.node 需真实文件路径被 dlopen）
 asarUnpack:
+  - "build/blender/*.py"
   - "**/node_modules/sharp/**"
   - "**/node_modules/@img/**"
   - "**/node_modules/better-sqlite3/**"

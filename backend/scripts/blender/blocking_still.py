@@ -7,6 +7,10 @@ import sys
 import bpy
 from mathutils import Vector
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.dont_write_bytecode = True
+from blocking_layout import arrange_scene
+
 argv = sys.argv
 cfg_path = argv[argv.index("--") + 1]
 with open(cfg_path, "r", encoding="utf-8") as f:
@@ -17,12 +21,7 @@ out_depth = os.path.abspath(cfg["output_depth"]) if cfg.get("output_depth") else
 res_x = int(cfg.get("width", 576))
 res_y = int(cfg.get("height", 1024))
 lens_mm = float(cfg.get("lens_mm", 35))
-pose = cfg.get("pose", "standing")
-distance_m = float(cfg.get("distance_m", 0.85))
-yaw_deg = float(cfg.get("yaw_deg", 15))
-cam_angle = cfg.get("camera_angle", "eye-level")
 samples = int(cfg.get("samples", 16))
-colors = cfg.get("colors", [[0.60, 0.42, 0.25], [0.20, 0.25, 0.16]])
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 sc = bpy.context.scene
@@ -87,27 +86,7 @@ def add_person(x, y, yaw, shirt_rgb, sitting):
     root.location = (x, y, 0)
 
 
-c1 = colors[0] if len(colors) > 0 else [0.60, 0.42, 0.25]
-c2 = colors[1] if len(colors) > 1 else [0.20, 0.25, 0.16]
-
-if pose == "sitting":
-    add_box(-1.6, -0.35, 0.42, 1.6, 0.05, 0.47, make_mat((0.12, 0.12, 0.12), 0.35))
-    add_person(distance_m / 2, 0, yaw_deg, c1, True)
-    add_person(-distance_m / 2, 0, -yaw_deg, c2, True)
-    cam_pos, look_at = [0.0, 2.6, 1.2], [0.0, -0.1, 0.85]
-elif pose == "facing":
-    add_person(distance_m / 2, 0.7, 90, c1, False)
-    add_person(-distance_m / 2, 0.7, -90, c2, False)
-    cam_pos, look_at = [0.0, 3.2, 1.45], [0.0, 0.7, 1.15]
-else:
-    add_person(distance_m / 2, 0.6, yaw_deg, c1, False)
-    add_person(-distance_m / 2, 0.6, -yaw_deg, c2, False)
-    cam_pos, look_at = [0.0, 3.1, 1.45], [0.0, 0.6, 1.15]
-
-if cam_angle == "low-angle":
-    cam_pos[2] = max(0.35, cam_pos[2] - 0.65)
-elif cam_angle == "high-angle":
-    cam_pos[2] = cam_pos[2] + 0.85
+cam_pos, look_at = arrange_scene(cfg, add_person, add_box, make_mat)
 
 bpy.ops.object.light_add(type="AREA", location=(0, 1.5, 2.6))
 bpy.context.object.data.energy = 300

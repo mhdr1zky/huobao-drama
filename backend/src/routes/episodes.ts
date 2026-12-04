@@ -10,10 +10,17 @@ import { importStoryboardsForEpisode } from '../services/storyboard-import.js'
 import { getVideoPromptBatchStatus, startVideoPromptBatch } from '../services/video-prompts.js'
 import { getComfyRenderProgress } from '../services/comfyui-progress.js'
 import { canCancelVideoTask } from '../services/generation.js'
-import { isRenderedShotAudioPending, isShotSfxPending } from '../services/shot-sfx.js'
-import { incomingSceneAnchor, resolveSceneAnchor, sceneAnchorTarget } from '../services/scene-anchor.js'
+import { canContinueScene, incomingSceneAnchor, resolveSceneAnchor, sceneAnchorTarget } from '../services/scene-anchor.js'
+import { reviewRenderInputs } from '../services/render-input-review.js'
+import { getEpisodeAudioRevision } from '../services/episode-audio.js'
+import episodeReviews from './episode-reviews.js'
+import episodeAudio from './episode-audio.js'
+import multishot from './multishot.js'
 
 const app = new Hono()
+app.route('/:id/reviews', episodeReviews)
+app.route('/:id/audio-master', episodeAudio)
+app.route('/:id/multishot', multishot)
 
 // POST /episodes — Create a new episode
 app.post('/', async (c) => {
@@ -62,7 +69,7 @@ app.put('/:id', async (c) => {
   const id = Number(c.req.param('id'))
   const body = await c.req.json()
 
-  const allowed = ['content', 'script_content', 'title', 'description', 'status', 'resolution', 'audio_mode', 'bgm_audio_url', 'bgm_audio_name', 'bgm_tracks', 'voice_audio_url', 'voice_audio_name']
+  const allowed = ['content', 'script_content', 'title', 'description', 'status', 'resolution', 'audio_mode', 'bgm_audio_url', 'bgm_audio_name', 'bgm_tracks']
   const updates: Record<string, any> = {}
   for (const key of allowed) {
     if (key in body) updates[key] = body[key]
@@ -76,9 +83,12 @@ app.put('/:id', async (c) => {
   const drizzleUpdates: Record<string, any> = { updatedAt: now() }
   if ('audio_mode' in updates) {
     if (!['native', 'separate'].includes(updates.audio_mode)) return badRequest(c, 'Mode audio tidak valid.')
+    if (updates.audio_mode === 'native' && getEpisodeAudioRevision(id)) {
+      return badRequest(c, 'Lepas kunci Audio Induk untuk beralih ke audio native.')
+    }
     drizzleUpdates.audioMode = updates.audio_mode
   }
-  for (const [snake, camel] of Object.entries({ bgm_audio_url: 'bgmAudioUrl', bgm_audio_name: 'bgmAudioName', bgm_tracks: 'bgmTracks', voice_audio_url: 'voiceAudioUrl', voice_audio_name: 'voiceAudioName' })) {
+  for (const [snake, camel] of Object.entries({ bgm_audio_url: 'bgmAudioUrl', bgm_audio_name: 'bgmAudioName', bgm_tracks: 'bgmTracks' })) {
     if (snake in updates) {
       if (updates[snake] !== null && typeof updates[snake] !== 'string') return badRequest(c, `${snake} harus berupa teks.`)
       drizzleUpdates[camel] = updates[snake]
@@ -253,13 +263,16 @@ app.get('/:episode_id/storyboards', async (c) => {
   const episodePropIds = episodePropLinks.map(link => link.propId)
   const allProps = (await db.select().from(schema.props))
     .filter(p => episodePropIds.includes(p.id) && !p.deletedAt)
+  const incomingFrames = rows.map((row, index) => {
+    const previous = rows[index - 1]
+    return previous ? (canContinueScene(previous, row) ? previous.lastFrameImage || undefined : undefined) : incoming
+  })
 
   return success(c, rows.map((row, index) => ({
     ...toSnakeCase(row),
-    sfx_pending: episode?.audioMode !== 'native' && isShotSfxPending(row.id, row.videoUrl),
-    previous_shot_anchor_image: index === 0 ? incoming : rows[index - 1]?.lastFrameImage || undefined,
-    continuity_first_frame_image: row.firstFrameImage ? undefined
-      : index === 0 ? incoming : rows[index - 1]?.lastFrameImage || undefined,
+    previous_shot_anchor_image: incomingFrames[index],
+    continuity_first_frame_image: row.firstFrameImage ? undefined : incomingFrames[index],
+    render_input_issues: reviewRenderInputs(row).reasons,
     continuity_target_status: row.id === anchor?.id && row.lastFrameImage
       ? !target ? 'waiting' : target.firstFrameImage ? 'manual' : 'applied'
       : undefined,
@@ -315,7 +328,6 @@ app.get('/:id/generation-tasks', async (c) => {
   return success(c, {
     tasks: toSnakeCaseArray(tasks.map(task => ({
       ...task,
-      sfxPending: task.type === 'video' && isRenderedShotAudioPending(task.storyboardId, task.localPath),
       canCancel: task.status === 'processing' && canCancelVideoTask(task.id),
       renderProgress: task.type === 'video' && task.status === 'processing' && task.stage === 'polling'
         ? getComfyRenderProgress(task.id)

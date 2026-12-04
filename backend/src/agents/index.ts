@@ -20,6 +20,7 @@ import { buildLanguageDirective } from './language.js'
 import { getContentLanguageFromRC, getDramaId } from './context.js'
 import { getDramaDirection } from '../services/style-preset.js'
 import { getVoiceReferenceInstructions } from './voice-reference-instructions.js'
+import { productionInstructions } from './production-instructions.js'
 
 // Default prompts (used when workspace/prompts/<type>.md is missing)
 export const DEFAULT_PROMPTS: Record<string, { name: string; instructions: string }> = {
@@ -36,7 +37,8 @@ Formatted-script format:
 - Scene heading: ## S<number> | INT/EXT · Location | Time period
 - Action description: natural paragraphs, no camera language
 - Dialogue: CharacterName: (state/expression) line content
-- Each scene covers 30-60 seconds of content
+- Sound design: [SFX] on its own line at the relevant action or pause
+- Let natural dialogue, action, and pauses determine scene length
 
 Preserve the source speaker and order of every line. Put each turn on its own line and place physical actions in the order they happen. For significant small gestures, state the moving part, the range, the number of repetitions, and the return to rest. Place mouth gestures in a natural pause. A brief lip lick is a single touch of the tongue tip to the lower lip, with the jaw barely open. The tongue withdraws immediately before the character speaks.
 
@@ -376,10 +378,10 @@ function buildInstructions(type: string) {
     const direction = type === 'script_rewriter' || type === 'storyboard_breaker'
       ? await getDramaDirection(getDramaId(requestContext), type === 'storyboard_breaker')
       : ''
-    const productionInstructions = direction
+    const projectInstructions = direction
       ? `Project production direction. Use it for pacing, tone, and staging while preserving the source story, identities, and output schema:\n${direction}`
       : ''
-    return [baseInstructions, skillInstructions, visualContinuityInstructions[type], voiceInstructions, productionInstructions, languageDirective]
+    return [baseInstructions, skillInstructions, visualContinuityInstructions[type], voiceInstructions, projectInstructions, productionInstructions[type], languageDirective]
       .filter(Boolean)
       .join('\n\n')
   }

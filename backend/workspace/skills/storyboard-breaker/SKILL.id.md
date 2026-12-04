@@ -66,5 +66,8 @@ Allow enough time for all dialogue and narration at a natural speaking pace, inc
 
 - `description` should be human-readable, describing sub-shot by sub-shot what the audience actually sees and hears; dialogue/narration is written directly inside the corresponding `【Shot N】`
 - `image_prompt` should highlight the single-frame composition, character appearance, environment, and lighting (corresponding to the segment's first sub-shot)
-- `bgm_prompt` and `sound_effect` may be concise phrases, but must not be as vague as just "tense" or "sad"
+- Pindahkan cue [SFX] ke sound_effect sesuai waktu aksi dalam detik dari awal shot. Teruskan ambience di shot berikutnya selama lokasi dan bunyinya masih sama. Pisahkan dialog dan musik. Gunakan SILENCE untuk segmen yang sengaja hening.
+- Simpan cue [BGM] dalam `bgm_prompt`. Nyatakan kapan motif masuk, berlanjut, atau memudar. Gunakan `NO_MUSIC` untuk shot tanpa musik.
+- Lanjutkan posisi, arah gerak, garis pandang, kostum, cahaya, dan bunyi dari hasil shot sebelumnya. Untuk ganti sudut, mulai dari tahap gerakan terakhir dan gunakan komposisi pembuka baru. Gunakan `previous_episode_ending` ketika episode berikutnya meneruskan kejadian yang sama.
+- Gunakan nama tokoh yang persis sama dalam dialog dan pertahankan satu giliran per baris. Pakai `Nama (O.S.): "Ucapan"` untuk tokoh yang suaranya terdengar dari luar frame. Ikuti timing dialog tersimpan bila tersedia.
 - To make adjustments, call `update_storyboard` to modify the specific segment

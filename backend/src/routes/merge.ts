@@ -3,6 +3,7 @@ import { and, eq, isNull } from 'drizzle-orm'
 import { db, schema } from '../db/index.js'
 import { success, badRequest } from '../utils/response.js'
 import { mergeEpisodeVideos, type MergeAudioOptions } from '../services/ffmpeg-merge.js'
+import { RenderInputReviewRequired } from '../services/render-input-review.js'
 import { toSnakeCase } from '../utils/transform.js'
 import { logTaskError, logTaskStart, logTaskSuccess } from '../utils/task-logger.js'
 
@@ -28,7 +29,7 @@ app.post('/episodes/:id/merge', async (c) => {
         bgmVolume: typeof body.bgm_volume === 'number' ? body.bgm_volume : undefined,
         autoDucking: body.auto_ducking !== undefined ? Boolean(body.auto_ducking) : undefined,
         keepVideoAudio: body.keep_video_audio !== undefined ? Boolean(body.keep_video_audio) : undefined,
-        preferEpisodeVoice: body.prefer_episode_voice !== undefined ? Boolean(body.prefer_episode_voice) : undefined,
+        reviewedRenderToken: typeof body.reviewed_render_token === 'string' ? body.reviewed_render_token : undefined,
       }
     }
   } catch { /* 无 body 时拼接全部 */ }
@@ -39,6 +40,9 @@ app.post('/episodes/:id/merge', async (c) => {
     logTaskSuccess('MergeAPI', 'episode-merge', { episodeId, mergeId })
     return success(c, { merge_id: mergeId, status: 'processing' })
   } catch (err: any) {
+    if (err instanceof RenderInputReviewRequired) return c.json({
+      code: 409, message: err.message, data: { issues: err.issues, review_token: err.reviewToken },
+    }, 409)
     logTaskError('MergeAPI', 'episode-merge', { episodeId, error: err.message })
     return badRequest(c, err.message)
   }

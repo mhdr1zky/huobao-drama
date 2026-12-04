@@ -11,7 +11,7 @@
             <div>
               <h2 class="modal-title">Studio Produksi Audio (ElevenLabs & Suno AI Ready)</h2>
               <p class="modal-subtitle">
-                Panduan suara karakter, naskah dialog siap generate di ElevenLabs, efek suara Foley (SFX), dan prompt soundtrack musik latar.
+                Panduan suara karakter, naskah dialog siap generate di ElevenLabs, dan prompt soundtrack musik latar.
               </p>
             </div>
           </div>
@@ -38,16 +38,6 @@
             <Mic :size="14" />
             <span>Voiceover & TTS (ElevenLabs)</span>
             <span class="tab-count">{{ audioVoiceSpecs.length }}</span>
-          </button>
-          <button
-            type="button"
-            class="audio-tab-btn"
-            :class="{ active: activeTab === 'sfx' }"
-            @click="activeTab = 'sfx'"
-          >
-            <Sparkles :size="14" />
-            <span>Sound Effects (Foley SFX)</span>
-            <span class="tab-count">{{ sfxList.length }}</span>
           </button>
           <button
             type="button"
@@ -101,39 +91,7 @@
             </div>
           </div>
 
-          <!-- TAB 2: SOUND EFFECTS (SFX) -->
-          <div v-if="activeTab === 'sfx'" class="tab-pane">
-            <div class="pane-hint">
-              Prompt efek suara sinematik per momen adegan untuk di-generate di ElevenLabs Sound Effects atau alat pembuat suara lainnya.
-            </div>
-
-            <div class="sfx-table-container">
-              <table class="sfx-ui-table">
-                <thead>
-                  <tr>
-                    <th style="width: 80px;">Shot</th>
-                    <th style="width: 220px;">Momen Adegan</th>
-                    <th>Prompt Final SFX (ElevenLabs SFX)</th>
-                    <th style="width: 90px; text-align: right;">Aksi</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr v-for="sfx in sfxList" :key="sfx.shot">
-                    <td class="font-mono font-bold text-primary">Shot #{{ sfx.shot }}</td>
-                    <td><strong>{{ sfx.event }}</strong></td>
-                    <td class="font-mono sfx-prompt-td">{{ sfx.prompt }}</td>
-                    <td style="text-align: right;">
-                      <button type="button" class="btn btn-xs" @click="copyText(sfx.prompt, `SFX Shot #${sfx.shot}`)">
-                        <Copy :size="11" /> Salin
-                      </button>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-          <!-- TAB 3: SOUNDTRACK & BGM -->
+          <!-- TAB 2: SOUNDTRACK & BGM -->
           <div v-if="activeTab === 'bgm'" class="tab-pane">
             <div class="pane-hint">
               Komposisi musik latar 3-fase mengikuti alur tensi cerita. Copy prompt di bawah ke
@@ -171,7 +129,7 @@
 
 <script setup>
 import { ref, computed } from 'vue'
-import { Volume2, X, Copy, Check, Mic, Sparkles, Music } from 'lucide-vue-next'
+import { Volume2, X, Copy, Check, Mic, Music } from 'lucide-vue-next'
 import { toast } from 'vue-sonner'
 
 const props = defineProps({
@@ -230,39 +188,6 @@ const audioVoiceSpecs = computed(() => {
   })
 })
 
-const sfxList = [
-  {
-    shot: 1,
-    event: 'Ambiance Ruang Hancur & Cahaya Pagi',
-    prompt: 'Subtle howling post-apocalyptic morning wind through broken glass window, creaking wooden chair, soft dust motes settling, quiet tense room ambiance.',
-  },
-  {
-    shot: 3,
-    event: 'Langkah Sepatu Bot & Kokang Pistol Laser',
-    prompt: 'Heavy tactical combat boots stomping on broken glass and debris, sharp sci-fi laser pistol cocking hum, leather whip rustling menacingly.',
-  },
-  {
-    shot: 4,
-    event: 'Gesekan Cambuk di Pipi Jiang Chen',
-    prompt: 'Close-up tactile leather whip gently scraping against human skin, nervous rapid breathing, subtle swallow sound.',
-  },
-  {
-    shot: 7,
-    event: 'Kaleng Cola Menggelinding di Lantai Semen',
-    prompt: 'Hollow aluminum soda can bouncing and rolling on dusty concrete floor, metallic clinking with small gravel particles, sudden silence.',
-  },
-  {
-    shot: 9,
-    event: 'Tebasan Belati Memotong Tali',
-    prompt: 'Sharp combat knife slicing through thick taut hemp rope with two crisp swift cuts, rope snaps, fabric rustling as a man quickly stands up, heavy backpack zipper opening.',
-  },
-  {
-    shot: 10,
-    event: 'Ending Cliffhanger - Reruntuhan Kota Wanghai',
-    prompt: 'Vast desolate post-apocalyptic wasteland wind howling across ruined skyscrapers, distant eerie zombie guttural groans, echoing metallic stress noises.',
-  },
-]
-
 const bgmTrackSpecs = [
   {
     phase: 'FASE 1: SHOT 1-4 (INTEROGASI TEGANG)',
@@ -298,7 +223,7 @@ async function copyText(text, label = 'Teks') {
 
 async function copyAllAudioPrompts() {
   const parts = []
-  parts.push('# AUDIO PRODUCTION SPECIFICATION (ELEVENLABS TTS, SFX & SUNO BGM)\n')
+  parts.push('# AUDIO PRODUCTION SPECIFICATION (ELEVENLABS TTS & SUNO BGM)\n')
   parts.push('## A. VOICEOVER & TTS DIALOGUES')
   audioVoiceSpecs.value.forEach(v => {
     parts.push(`### @${v.name} (${v.role})`)
@@ -306,12 +231,7 @@ async function copyAllAudioPrompts() {
     parts.push(`- Dialog:\n${v.dialogueText}\n`)
   })
 
-  parts.push('## B. SOUND EFFECTS (ELEVENLABS SFX)')
-  sfxList.forEach(s => {
-    parts.push(`- Shot #${s.shot} (${s.event}): ${s.prompt}`)
-  })
-
-  parts.push('\n## C. SOUNDTRACK (SUNO / UDIO)')
+  parts.push('## B. SOUNDTRACK (SUNO / UDIO)')
   bgmTrackSpecs.forEach(b => {
     parts.push(`- ${b.title} [${b.tempo}]: ${b.prompt}`)
   })
@@ -319,7 +239,7 @@ async function copyAllAudioPrompts() {
   try {
     await navigator.clipboard.writeText(parts.join('\n'))
     copiedAll.value = true
-    toast.success('Seluruh Prompt Audio (TTS, SFX, BGM) disalin ke clipboard!')
+    toast.success('Seluruh Prompt Audio (TTS & BGM) disalin ke clipboard!')
     setTimeout(() => { copiedAll.value = false }, 3000)
   } catch {
     toast.error('Gagal menyalin teks.')
@@ -540,31 +460,6 @@ async function copyAllAudioPrompts() {
   white-space: pre-wrap;
   line-height: 1.5;
   margin: 0;
-}
-
-.sfx-ui-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 12px;
-}
-
-.sfx-ui-table th {
-  text-align: left;
-  padding: 8px 12px;
-  background: rgba(0, 0, 0, 0.2);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-  color: #9ca3af;
-  font-size: 11px;
-}
-
-.sfx-ui-table td {
-  padding: 10px 12px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
-}
-
-.sfx-prompt-td {
-  color: #d1d5db;
-  font-size: 11px;
 }
 
 .bgm-grid {

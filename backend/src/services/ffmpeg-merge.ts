@@ -12,6 +12,9 @@ import { extractVideoPoster } from '../utils/video-poster.js'
 import { ffmpeg, checkFfmpegSuite } from '../utils/ffmpeg.js'
 import { DATA_ROOT, STORAGE_ROOT } from '../utils/paths.js'
 import { probeMedia, resolveMediaAbsPath } from './ffmpeg-audio-mix.js'
+import { verifyRenderInputs } from './render-input-review.js'
+import { getEpisodeAudioRevision, matchesLockedShot } from './episode-audio.js'
+import { isNoMusicCue } from '../../../shared/video-audio.mjs'
 
 export interface MergeAudioOptions {
   useMixedAudio?: boolean
@@ -19,13 +22,25 @@ export interface MergeAudioOptions {
   bgmVolume?: number
   autoDucking?: boolean
   keepVideoAudio?: boolean
-  preferEpisodeVoice?: boolean
+  reviewedRenderToken?: string
 }
 
 export interface BgmSegmentSpec {
   filePath: string
   startSec: number
   durationSec: number
+}
+
+const EXPORT_FPS = 24
+const EXPORT_SAMPLE_RATE = 48000
+
+interface MergeClip {
+  url: string
+  bgmPrompt: string | null
+  frames?: number
+  dialogueUrl?: string
+  preferEmbeddedAudio?: boolean
+  shotNumber: number | null
 }
 
 export async function failInterruptedMerges() {
@@ -46,24 +61,21 @@ export function buildEpisodeAudioMixFilter(params: {
   totalDuration: number
   bgmSegments: BgmSegmentSpec[]
   bgmVolume?: number
+  silentBgmRanges?: { startSec: number; endSec: number }[]
   autoDucking?: boolean
   keepVideoAudio?: boolean
-  voiceOverPath?: string | null
-  hasVoiceOverInput?: boolean
 }): { filter: string; inputFiles: string[]; loopFlags: boolean[] } | null {
   const {
     totalDuration,
     bgmSegments,
     bgmVolume = 0.25,
+    silentBgmRanges = [],
     autoDucking = true,
     keepVideoAudio = true,
-    voiceOverPath,
-    hasVoiceOverInput = false,
   } = params
 
   const hasBgm = bgmSegments.length > 0
-  const hasVoice = Boolean(voiceOverPath && hasVoiceOverInput)
-  if (!hasBgm && !hasVoice && keepVideoAudio) return null
+  if (!hasBgm && keepVideoAudio) return null
 
   const inputFiles: string[] = []
   const loopFlags: boolean[] = []
@@ -76,20 +88,8 @@ export function buildEpisodeAudioMixFilter(params: {
     filters.push(`anullsrc=r=48000:cl=stereo:d=${totalDuration.toFixed(3)}[base_a]`)
   }
 
-  let dialogueLabel = '[base_a]'
-  if (hasVoice && voiceOverPath) {
-    const voiceIdx = inputFiles.length + 1
-    inputFiles.push(voiceOverPath)
-    loopFlags.push(false)
-    filters.push(
-      `[${voiceIdx}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,apad=whole_dur=${totalDuration.toFixed(3)},atrim=0:${totalDuration.toFixed(3)}[ep_voice]`,
-    )
-    filters.push(`[base_a][ep_voice]amix=inputs=2:duration=first:normalize=0[dlg_mix]`)
-    dialogueLabel = '[dlg_mix]'
-  }
-
   if (!hasBgm) {
-    filters.push(`${dialogueLabel}loudnorm=I=-16:TP=-1.5:LRA=11[aout]`)
+    filters.push('[base_a]loudnorm=I=-16:TP=-1.5:LRA=11[aout]')
     return { filter: filters.join(';'), inputFiles, loopFlags }
   }
 
@@ -117,12 +117,18 @@ export function buildEpisodeAudioMixFilter(params: {
     bgmCombinedLabel = '[bgm_all]'
   }
 
-  if (autoDucking && (keepVideoAudio || hasVoice)) {
-    filters.push(`${dialogueLabel}asplit=2[dlg_main][dlg_sc]`)
+  if (silentBgmRanges.length) {
+    const expression = silentBgmRanges.map(({ startSec, endSec }) => `gte(t,${startSec.toFixed(3)})*lt(t,${endSec.toFixed(3)})`).join('+')
+    filters.push(`${bgmCombinedLabel}volume=0:enable='${expression}'[bgm_with_pauses]`)
+    bgmCombinedLabel = '[bgm_with_pauses]'
+  }
+
+  if (autoDucking && keepVideoAudio) {
+    filters.push('[base_a]asplit=2[dlg_main][dlg_sc]')
     filters.push(`${bgmCombinedLabel}[dlg_sc]sidechaincompress=threshold=0.03:ratio=4:attack=150:release=500[bgm_ducked]`)
-    filters.push(`[dlg_main][bgm_ducked]amix=inputs=2:duration=first:normalize=0,loudnorm=I=-16:TP=-1.5:LRA=11[aout]`)
+    filters.push('[dlg_main][bgm_ducked]amix=inputs=2:duration=first:normalize=0,loudnorm=I=-16:TP=-1.5:LRA=11[aout]')
   } else {
-    filters.push(`${dialogueLabel}${bgmCombinedLabel}amix=inputs=2:duration=first:normalize=0,loudnorm=I=-16:TP=-1.5:LRA=11[aout]`)
+    filters.push(`[base_a]${bgmCombinedLabel}amix=inputs=2:duration=first:normalize=0,loudnorm=I=-16:TP=-1.5:LRA=11[aout]`)
   }
 
   return { filter: filters.join(';'), inputFiles, loopFlags }
@@ -140,9 +146,10 @@ export async function mergeEpisodeVideos(
   audioOptions: MergeAudioOptions = {},
 ): Promise<number> {
   const useMixedAudio = audioOptions.useMixedAudio ?? true
+  const lockedAudio = getEpisodeAudioRevision(episodeId)
   let storyboards = await db.select().from(schema.storyboards)
-    .where(eq(schema.storyboards.episodeId, episodeId))
-    .orderBy(schema.storyboards.storyboardNumber)
+    .where(and(eq(schema.storyboards.episodeId, episodeId), isNull(schema.storyboards.deletedAt)))
+    .orderBy(schema.storyboards.storyboardNumber, schema.storyboards.id)
 
   if (storyboardIds?.length) {
     const allow = new Set(storyboardIds.map(Number))
@@ -154,12 +161,36 @@ export async function mergeEpisodeVideos(
     .map(sb => ({
       sb,
       url: useMixedAudio
-        ? (sb.composedVideoUrl || sb.videoUrl)
+        ? (sb.composedVideoUrl || sb.lipSyncVideoUrl || sb.videoUrl)
         : (sb.videoUrl || sb.composedVideoUrl),
     }))
     .filter(c => Boolean(c.url)) as { sb: typeof storyboards[number]; url: string }[]
 
   if (clips.length === 0) throw new Error('所选镜头还没有可拼接的视频')
+  if (lockedAudio && clips.length !== storyboards.length) {
+    const ready = new Set(clips.map(({ sb }) => sb.id))
+    const missing = storyboards.filter(sb => !ready.has(sb.id)).map(sb => sb.storyboardNumber).join(', ')
+    throw new Error(`Shot ${missing} belum punya video. Selesaikan render untuk mengekspor berdasarkan Audio Induk.`)
+  }
+  const timeline = new Map(lockedAudio?.timeline.map(item => [item.shotId, item]))
+  let elapsedMs = 0
+  let previousFrames = 0
+  const mergeClips: MergeClip[] = clips.map(({ sb, url }) => {
+    const clip = { url, bgmPrompt: sb.bgmPrompt, shotNumber: sb.storyboardNumber }
+    if (!lockedAudio) return clip
+    const locked = timeline.get(sb.id)
+    if (!locked || !matchesLockedShot(sb, locked)) throw new Error(`Audio Induk shot ${sb.storyboardNumber} berubah. Kunci ulang dan periksa hasil render.`)
+    elapsedMs += locked.endMs - locked.startMs
+    const endOfDialogue = (locked.turns.at(-1)?.endMs ?? locked.startMs) - locked.startMs
+    const neededFrames = Math.max(1, Math.ceil(endOfDialogue * EXPORT_FPS / 1000))
+    const endFrame = Math.max(previousFrames + neededFrames, Math.round(elapsedMs * EXPORT_FPS / 1000))
+    const frames = endFrame - previousFrames
+    previousFrames = endFrame
+    // Keep a baked mix if it was explicitly selected. Otherwise use the original locked WAV.
+    const hasMix = useMixedAudio && url === sb.composedVideoUrl && url !== sb.lipSyncVideoUrl
+    return { ...clip, frames, dialogueUrl: locked.audioUrl, preferEmbeddedAudio: hasMix }
+  })
+  verifyRenderInputs(clips.map(({ sb }) => sb), useMixedAudio, audioOptions.reviewedRenderToken, Boolean(lockedAudio))
 
   // 拼接前探测 ffmpeg：二进制损坏时 fluent-ffmpeg 的同步 EFTYPE 会崩掉整个进程，
   // 这里提前拦截并给出可操作的修复指引（路由层会作为 400 返回前端）
@@ -175,6 +206,8 @@ export async function mergeEpisodeVideos(
     const nums = missing.map(c => `S${c.sb.storyboardNumber}`).join('、')
     throw new Error(`镜头 ${nums} 的视频文件已丢失（本地文件不存在），请重新生成这些镜头的视频，或在拼接时取消勾选`)
   }
+  const missingDialogue = mergeClips.filter(clip => clip.dialogueUrl && !fs.existsSync(toAbsPath(clip.dialogueUrl)))
+  if (missingDialogue.length) throw new Error(`WAV terkunci tidak ditemukan pada shot ${missingDialogue.map(clip => clip.shotNumber).join(', ')}.`)
 
   const videos = clips.map(c => c.url)
 
@@ -195,7 +228,7 @@ export async function mergeEpisodeVideos(
   const mergeId = getInsertId(res)
 
   // 异步执行
-  doMerge(mergeId, episodeId, videos, audioOptions).catch(async err => {
+  doMerge(mergeId, episodeId, mergeClips, audioOptions).catch(async err => {
     logTaskError('MergeTask', 'episode-merge', { mergeId, episodeId, error: err.message })
     console.error(`[Merge] Failed:`, err)
     await db.update(schema.videoMerges)
@@ -206,34 +239,39 @@ export async function mergeEpisodeVideos(
   return mergeId
 }
 
-async function normalizeClipForConcat(inputAbs: string, outputAbs: string, targetW: number, targetH: number): Promise<number> {
+async function normalizeClipForConcat(clip: MergeClip, outputAbs: string, targetW: number, targetH: number): Promise<number> {
+  const inputAbs = toAbsPath(clip.url)
   const info = await probeMedia(inputAbs)
+  if (!info.hasVideo || !info.duration) throw new Error(`Video shot ${clip.shotNumber} tidak dapat dibaca.`)
+  const sourceFrames = Math.max(1, Math.round((info.videoDuration ?? info.duration) * EXPORT_FPS))
+  const frames = clip.frames ?? sourceFrames
+  if (clip.frames && sourceFrames + 1 < frames) {
+    throw new Error(`Video shot ${clip.shotNumber} lebih pendek dari timeline Audio Induk.`)
+  }
+  const samples = frames * (EXPORT_SAMPLE_RATE / EXPORT_FPS)
+  const dialoguePath = clip.dialogueUrl && !(clip.preferEmbeddedAudio && info.hasAudio) ? toAbsPath(clip.dialogueUrl) : undefined
   await new Promise<void>((resolve, reject) => {
     const cmd = ffmpeg().input(inputAbs)
-    if (!info.hasAudio) {
-      cmd.complexFilter('anullsrc=r=48000:cl=stereo[silence]')
-    }
-    const vf = `scale=${targetW}:${targetH}:force_original_aspect_ratio=decrease,pad=${targetW}:${targetH}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=24,format=yuv420p`
-    const opts = [
-      '-vf', vf,
+    if (dialoguePath) cmd.input(dialoguePath)
+    const vf = `[0:v:0]setpts=PTS-STARTPTS,fps=${EXPORT_FPS},scale=${targetW}:${targetH}:force_original_aspect_ratio=decrease,` +
+      `pad=${targetW}:${targetH}:(ow-iw)/2:(oh-ih)/2,setsar=1,tpad=stop_mode=clone:stop=1,trim=end_frame=${frames},format=yuv420p[v]`
+    const audioOffset = (info.audioStartSec ?? 0) - (info.videoStartSec ?? 0)
+    const audioSource = dialoguePath ? '[1:a:0]asetpts=PTS-STARTPTS,' : info.hasAudio
+      ? `[0:a:0]asetpts=PTS-STARTPTS+(${audioOffset})/TB,` : 'anullsrc=r=48000:cl=stereo,'
+    const af = `${audioSource}aresample=48000:async=1:first_pts=0,aformat=channel_layouts=stereo,apad=whole_len=${samples},atrim=end_sample=${samples},asetpts=N/SR/TB[a]`
+    cmd.complexFilter([vf, af]).outputOptions([
+      '-map', '[v]', '-map', '[a]',
       '-c:v', 'libx264',
       '-preset', 'fast',
       '-crf', '20',
-      '-c:a', 'aac',
-      '-ar', '48000',
-      '-ac', '2',
-      '-b:a', '192k',
-      '-shortest',
-    ]
-    opts.push('-map', '0:v:0', '-map', info.hasAudio ? '0:a:0' : '[silence]')
-    cmd.outputOptions(opts)
+      '-c:a', 'pcm_s16le',
+    ])
       .output(outputAbs)
       .on('end', () => resolve())
       .on('error', (err) => reject(err))
       .run()
   })
-  const outInfo = await probeMedia(outputAbs)
-  return outInfo.duration || info.duration || 0
+  return frames / EXPORT_FPS
 }
 
 function buildBgmSegmentsFromEpisode(
@@ -279,7 +317,12 @@ function buildBgmSegmentsFromEpisode(
   return segments
 }
 
-async function doMerge(mergeId: number, episodeId: number, videos: string[], audioOptions: MergeAudioOptions = {}) {
+async function doMerge(
+  mergeId: number,
+  episodeId: number,
+  clips: MergeClip[],
+  audioOptions: MergeAudioOptions = {},
+) {
   const tempDir = path.join(STORAGE_ROOT, 'temp', `merge-${mergeId}-${uuid().slice(0, 8)}`)
   fs.mkdirSync(tempDir, { recursive: true })
   const listPath = path.join(tempDir, 'concat.txt')
@@ -291,7 +334,7 @@ async function doMerge(mergeId: number, episodeId: number, videos: string[], aud
 
   try {
     // 1. Determine target resolution from the first clip
-    const firstInfo = await probeMedia(toAbsPath(videos[0]))
+    const firstInfo = await probeMedia(toAbsPath(clips[0].url))
     const targetW = firstInfo.width && firstInfo.width > 0 ? firstInfo.width : 720
     const targetH = firstInfo.height && firstInfo.height > 0 ? firstInfo.height : 1280
 
@@ -299,16 +342,16 @@ async function doMerge(mergeId: number, episodeId: number, videos: string[], aud
     const normFiles: string[] = []
     const clipTimings: { startSec: number; endSec: number }[] = []
     let cursor = 0
-    for (let i = 0; i < videos.length; i++) {
-      const normPath = path.join(tempDir, `norm_${i}.mp4`)
-      const dur = await normalizeClipForConcat(toAbsPath(videos[i]), normPath, targetW, targetH)
+    for (let i = 0; i < clips.length; i++) {
+      const normPath = path.join(tempDir, `norm_${i}.mkv`)
+      const dur = await normalizeClipForConcat(clips[i], normPath, targetW, targetH)
       normFiles.push(normPath)
       clipTimings.push({ startSec: cursor, endSec: cursor + dur })
       cursor += dur
     }
 
     const listContent = normFiles
-      .map(v => `file '${v.replace(/'/g, "'\\''")}'`)
+      .map((v, index) => `file '${v.replace(/'/g, "'\\''")}'\nduration ${(clipTimings[index].endSec - clipTimings[index].startSec).toFixed(9)}`)
       .join('\n')
     fs.writeFileSync(listPath, listContent, 'utf-8')
 
@@ -336,19 +379,14 @@ async function doMerge(mergeId: number, episodeId: number, videos: string[], aud
 
     const includeBgm = audioOptions.includeBgm ?? true
     const bgmSegments = includeBgm ? buildBgmSegmentsFromEpisode(episode, clipTimings, totalDuration) : []
-    const voiceOverAbs = (audioOptions.preferEpisodeVoice && episode?.voiceAudioUrl)
-      ? toAbsPath(episode.voiceAudioUrl)
-      : null
-    const validVoiceOver = voiceOverAbs && fs.existsSync(voiceOverAbs) ? voiceOverAbs : null
 
     const mixPlan = buildEpisodeAudioMixFilter({
       totalDuration,
       bgmSegments,
+      silentBgmRanges: clipTimings.filter((_, index) => isNoMusicCue(clips[index].bgmPrompt)),
       bgmVolume: audioOptions.bgmVolume ?? 0.25,
       autoDucking: audioOptions.autoDucking ?? true,
       keepVideoAudio: audioOptions.keepVideoAudio ?? true,
-      voiceOverPath: validVoiceOver,
-      hasVoiceOverInput: Boolean(validVoiceOver),
     })
 
     if (mixPlan) {
@@ -400,7 +438,7 @@ async function doMerge(mergeId: number, episodeId: number, videos: string[], aud
       episodeId,
       output: mergedRelative,
       duration,
-      clips: videos.length,
+      clips: clips.length,
       bgmSegments: bgmSegments.length,
     })
   } finally {

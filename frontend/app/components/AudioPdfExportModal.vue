@@ -43,7 +43,7 @@
                 <span class="meta-item"><strong>Trek Dialog Terunggah:</strong> {{ uploadedAudioCount }}/{{ storyboards.length }}</span>
               </div>
               <p class="doc-lead">
-                Dokumen ini memuat panduan komprehensif voiceover karakter (ElevenLabs parameter), naskah dialog bacaan per shot, efek suara Foley/ambiance per adegan, dan prompt komposisi soundtrack latar Suno AI untuk kontinuitas audio dramatis.
+                Dokumen ini memuat panduan komprehensif voiceover karakter (ElevenLabs parameter), naskah dialog bacaan per shot, dan prompt komposisi soundtrack latar Suno AI untuk kontinuitas audio dramatis.
               </p>
             </header>
 
@@ -117,38 +117,10 @@
               </table>
             </section>
 
-            <!-- Seksi 03: Lembar Efek Suara (Foley & Ambiance SFX) -->
+            <!-- Seksi 03: Komposisi Soundtrack Latar (Suno AI) -->
             <section class="doc-section">
               <div class="sec-head">
                 <span class="sec-num">03</span>
-                <div>
-                  <h2 class="sec-title">Lembar Efek Suara Sinematik (Foley & Ambiance)</h2>
-                  <p class="sec-desc">Cue sheet efek suara per adegan untuk di-generate di ElevenLabs Sound Effects atau perancang suara.</p>
-                </div>
-              </div>
-
-              <table class="doc-table sfx-table">
-                <thead>
-                  <tr>
-                    <th style="width: 55px;">Shot</th>
-                    <th style="width: 170px;">Momen Adegan</th>
-                    <th>Prompt Efek Suara (ElevenLabs SFX Prompt)</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr v-for="sfx in sfxList" :key="sfx.shot">
-                    <td class="font-bold text-center">#{{ sfx.shot }}</td>
-                    <td><strong>{{ sfx.event }}</strong></td>
-                    <td class="code-td">{{ sfx.prompt }}</td>
-                  </tr>
-                </tbody>
-              </table>
-            </section>
-
-            <!-- Seksi 04: Komposisi Soundtrack Latar (Suno AI) -->
-            <section class="doc-section">
-              <div class="sec-head">
-                <span class="sec-num">04</span>
                 <div>
                   <h2 class="sec-title">Komposisi Musik Latar Belakang (Soundtrack BGM)</h2>
                   <p class="sec-desc">Struktur musik 3-fase sesuai eskalasi tensi cerita dari awal hingga cliffhanger akhir.</p>
@@ -256,15 +228,6 @@ function getDialogueText(sb, shotNum) {
   if (shotNum === 10) return 'Jiang Chen: (menatap cakrawala Wanghai) "Dunia ini... benar-benar telah runtuh."'
   return sb.description || '(Tidak ada dialog spoken - latar visual/foley)'
 }
-
-const sfxList = [
-  { shot: 1, event: 'Ambiance Ruang Hancur & Cahaya Pagi', prompt: 'Subtle howling post-apocalyptic morning wind through broken glass window, creaking wooden chair, soft dust motes settling, quiet tense room ambiance.' },
-  { shot: 3, event: 'Langkah Sepatu Bot & Kokang Pistol Laser', prompt: 'Heavy tactical combat boots stomping on broken glass and debris, sharp sci-fi laser pistol cocking hum, leather whip rustling menacingly.' },
-  { shot: 4, event: 'Gesekan Cambuk di Pipi Jiang Chen', prompt: 'Close-up tactile leather whip gently scraping against human skin, nervous rapid breathing, subtle swallow sound.' },
-  { shot: 7, event: 'Kaleng Cola Menggelinding di Lantai Semen', prompt: 'Hollow aluminum soda can bouncing and rolling on dusty concrete floor, metallic clinking with small gravel particles, sudden silence.' },
-  { shot: 9, event: 'Tebasan Belati Memotong Tali', prompt: 'Sharp combat knife slicing through thick taut hemp rope with two crisp swift cuts, rope snaps, fabric rustling as a man quickly stands up, heavy backpack zipper opening.' },
-  { shot: 10, event: 'Ending Cliffhanger - Reruntuhan Kota Wanghai', prompt: 'Vast desolate post-apocalyptic wasteland wind howling across ruined skyscrapers, distant eerie zombie guttural groans, echoing metallic stress noises.' },
-]
 
 const bgmSpecs = [
   {
@@ -456,13 +419,6 @@ body {
 .status-badge.is-pending {
   background: #fef3c7;
   color: #b45309;
-}
-.code-td {
-  font-family: monospace;
-  font-size: 8pt;
-  color: #334155;
-  background: #f8fafc;
-  line-height: 1.4;
 }
 .bgm-cards-list {
   display: flex;
@@ -805,13 +761,6 @@ async function handlePrint() {
 .status-badge.is-pending {
   background: #fef3c7;
   color: #b45309;
-}
-.code-td {
-  font-family: monospace;
-  font-size: 8pt;
-  color: #334155;
-  background: #f8fafc;
-  line-height: 1.4;
 }
 .bgm-cards-list {
   display: flex;

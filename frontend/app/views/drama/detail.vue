@@ -565,6 +565,7 @@
 </template>
 
 <script setup>
+import { startAiFeedback, waitForAiTask, reportAiTask } from '~/composables/useAiFeedback'
 import { toast } from 'vue-sonner'
 import { toastError } from '~/composables/useToast'
 import { useI18n } from 'vue-i18n'
@@ -752,42 +753,24 @@ const assetGroups = computed(() => {
 function pendingKey(m) { return `${m.kindKey}:${m.id}` }
 function isPending(m) { return pendingMaterials.value.has(pendingKey(m)) }
 
-function sleep(ms) { return new Promise(r => setTimeout(r, ms)) }
-
 async function generateMaterial(m) {
   const epId = drama.value?.episodes?.[0]?.id
   if (!epId) { toast.error(t('detail.mat.needEpisodeForImage')); return }
   const key = pendingKey(m)
   if (pendingMaterials.value.has(key)) return
   pendingMaterials.value = new Set(pendingMaterials.value).add(key)
+  const feedback = startAiFeedback('images', { n: 1 })
   try {
-    if (m.kindKey === 'character') await characterAPI.generateImage(m.id, epId)
-    else if (m.kindKey === 'scene') await sceneAPI.generateImage(m.id, epId)
-    else await propAPI.generateImage(m.id, epId)
-    toast.success(t('detail.mat.generating', { kind: m.kind, name: m.name }))
-    pollMaterial(m)
-  } catch (e) {
-    pendingMaterials.value = new Set([...pendingMaterials.value].filter(k => k !== key))
-    toastError(e)
-  }
-}
-
-// 生图为异步任务：轮询重新加载 drama，直到该素材 imageUrl 出现
-async function pollMaterial(m) {
-  const key = pendingKey(m)
-  for (let i = 0; i < 40; i++) {
-    await sleep(2500)
+    const assets = { character: characterAPI, scene: sceneAPI, prop: propAPI }[m.kindKey]
+    const task = await assets.generateImage(m.id, epId)
+    const result = await waitForAiTask(task.image_generation_id)
     await load()
-    const d = drama.value
-    const list = m.kindKey === 'character' ? d?.characters : m.kindKey === 'scene' ? d?.scenes : d?.props
-    const rec = list?.find(x => x.id === m.id)
-    if (rec && matImage(rec)) {
-      pendingMaterials.value = new Set([...pendingMaterials.value].filter(k => k !== key))
-      return
-    }
+    reportAiTask(result, feedback)
+  } catch (error) {
+    feedback.failure(error)
+  } finally {
+    pendingMaterials.value = new Set([...pendingMaterials.value].filter(item => item !== key))
   }
-  pendingMaterials.value = new Set([...pendingMaterials.value].filter(k => k !== key))
-  toast.info(t('detail.mat.genTimeout', { kind: m.kind, name: m.name }))
 }
 
 function switchToAssets() {

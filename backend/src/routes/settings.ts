@@ -13,6 +13,7 @@ import {
   hasActiveVastRender, setVastCompletionAction,
 } from '../services/vastai.js'
 import { checkRunPodAccount, listRunPodPods, listRunPodGpuTypes, stopRunPod, terminateRunPod } from '../services/runpod.js'
+import { PI_H3_PRESET } from '../services/comfyui-client.js'
 import { checkBlenderSuite, setCustomBlenderBin } from '../utils/blender.js'
 import { success, badRequest, serverError } from '../utils/response.js'
 
@@ -100,6 +101,8 @@ app.get('/network-check', async (c) => {
   return success(c, result)
 })
 
+app.get('/vastai/managed-capabilities', c => success(c, { piH3Rental: true }))
+
 app.get('/vastai/managed/:configId', async (c) => {
   try {
     return success(c, await getManagedVastPodStatus(vastConfigKey(c.req.param('configId'))))
@@ -153,7 +156,11 @@ app.post('/vastai/managed/:configId', async (c) => {
     const body = await c.req.json().catch(() => null)
     const offerId = body?.offer_id
     if (!Number.isSafeInteger(offerId) || offerId < 1) return badRequest(c, 'Konfirmasi penawaran GPU sebelum menyewa.')
-    return success(c, prepareManagedVastPod(apiKey, offerId))
+    const preset = body?.workflow_preset
+    const keepAlive = body?.keep_alive
+    if (preset !== undefined && preset !== PI_H3_PRESET) return badRequest(c, 'Preset pod tidak didukung.')
+    if (keepAlive !== undefined && typeof keepAlive !== 'boolean') return badRequest(c, 'Pilihan masa aktif pod tidak valid.')
+    return success(c, prepareManagedVastPod(apiKey, offerId, { preset, keepAlive }))
   } catch (error) {
     return badRequest(c, (error as Error).message)
   }
@@ -164,7 +171,10 @@ app.post('/vastai/managed/:configId/:instanceId/start', async (c) => {
     const apiKey = vastConfigKey(c.req.param('configId'))
     const instanceId = Number(c.req.param('instanceId'))
     if (!Number.isSafeInteger(instanceId) || instanceId < 1) return badRequest(c, 'ID pod Vast.ai tidak valid.')
-    return success(c, await startManagedVastPod(apiKey, instanceId))
+    const body = await c.req.json().catch(() => null)
+    const keepAlive = body?.keep_alive
+    if (keepAlive !== undefined && typeof keepAlive !== 'boolean') return badRequest(c, 'Pilihan masa aktif pod tidak valid.')
+    return success(c, await startManagedVastPod(apiKey, instanceId, { keepAlive }))
   } catch (error) {
     return badRequest(c, (error as Error).message)
   }

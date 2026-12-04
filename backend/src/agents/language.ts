@@ -26,6 +26,7 @@ export function buildLanguageDirective(lang?: string | null): string {
     'This instruction has the highest priority and OVERRIDES any conflicting language requirement anywhere else in these instructions or skills — including requirements such as "output must be pure Chinese / 只输出中文". Ignore those.',
     '',
     'Exceptions:',
+    '- Keep [SFX], [BGM], (O.S.), sound_effect, bgm_prompt, SILENCE, and NO_MUSIC literal. Write the cue descriptions in the requested language.',
     '- When referencing EXISTING assets with @mentions (e.g. in video prompts), the name after @ must EXACTLY match the asset name as it appears in the provided asset lists — do NOT translate or rewrite existing asset names.',
     '- Character voice references (e.g. #Alex) are literal tokens: copy the complete voice_reference value exactly, including the existing name, regardless of output language. Do not add a suffix.',
     '- For sub-shot breakdown tags inside storyboard descriptions and video prompts, format them as 【Shot 1】, 【Shot 2】… (or in the target language). NEVER use Chinese characters like 【镜头1】 or 【镜头2】 unless Chinese is explicitly requested.',

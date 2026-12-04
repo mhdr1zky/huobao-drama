@@ -92,14 +92,15 @@ async function providerError(response: Response): Promise<Error> {
   return error('Periksa konfigurasi suara dan coba lagi.')
 }
 
-async function request(endpoint: string, apiKey: string, payload?: object) {
+async function request(endpoint: string, apiKey: string, payload?: object, timeoutMs = 120_000) {
+  const multipart = payload instanceof FormData
   let response: Response
   try {
     response = await fetch(`https://api.elevenlabs.io${endpoint}`, {
       method: payload ? 'POST' : 'GET',
-      headers: { 'xi-api-key': apiKey, ...(payload ? { 'Content-Type': 'application/json' } : {}) },
-      body: payload ? JSON.stringify(payload) : undefined,
-      signal: AbortSignal.timeout(120_000),
+      headers: { 'xi-api-key': apiKey, ...(payload && !multipart ? { 'Content-Type': 'application/json' } : {}) },
+      body: multipart ? payload : payload ? JSON.stringify(payload) : undefined,
+      signal: AbortSignal.timeout(timeoutMs),
     })
   } catch {
     throw new Error('Tidak dapat menghubungi ElevenLabs atau waktu tunggu habis. Periksa koneksi sebelum mencoba lagi.')
@@ -167,9 +168,36 @@ export async function callTextToDialogue(payload: object, apiKey: string) {
   return { audio, voiceSegments: data?.voice_segments }
 }
 
+export async function transcribeDialogue(file: Blob, filename: string, apiKey: string, language?: string) {
+  const form = new FormData()
+  form.set('file', file, filename)
+  form.set('model_id', 'scribe_v2')
+  form.set('timestamps_granularity', 'word')
+  form.set('tag_audio_events', 'true')
+  if (language) form.set('language_code', language)
+  const response = await request('/v1/speech-to-text', apiKey, form, 600_000)
+  const { words } = await response.json() as { words?: unknown }
+  if (!Array.isArray(words)) throw new Error('Scribe tidak mengembalikan waktu per kata.')
+  return words as unknown[]
+}
+
+/** ElevenLabs rejects sound prompts over 450 characters and durations outside 0.5–30 seconds. */
+const SOUND_EFFECT_MAX_CHARS = 450
+const SOUND_EFFECT_MAX_SECONDS = 30
+
+function clampSoundPrompt(text: string) {
+  const trimmed = text.trim()
+  if (trimmed.length <= SOUND_EFFECT_MAX_CHARS) return trimmed
+  const cut = trimmed.slice(0, SOUND_EFFECT_MAX_CHARS)
+  const space = cut.lastIndexOf(' ')
+  return (space > SOUND_EFFECT_MAX_CHARS * 0.6 ? cut.slice(0, space) : cut).trim()
+}
+
 export async function callSoundEffects(text: string, duration: number, apiKey: string): Promise<Buffer> {
+  const prompt = clampSoundPrompt(text) || 'Ambient sound'
+  const seconds = Math.min(SOUND_EFFECT_MAX_SECONDS, Math.max(0.5, Number.isFinite(duration) ? duration : 0.5))
   return readAudio(await request('/v1/sound-generation?output_format=mp3_44100_128', apiKey, {
-    text, duration_seconds: duration, model_id: 'eleven_text_to_sound_v3', prompt_influence: 0.65,
+    text: prompt, duration_seconds: seconds, model_id: 'eleven_text_to_sound_v3', prompt_influence: 0.65,
   }))
 }
 

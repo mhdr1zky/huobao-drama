@@ -112,13 +112,13 @@ const availableTabs = [
 
 const sourceTextLength = computed(() => {
   if (currentTab.value === 'rewrite') {
-    return (props.rawContent || '').trim().length
+    return (props.rawContent || props.scriptContent || '').trim().length
   }
   return (props.scriptContent || props.rawContent || '').trim().length
 })
 
 const fullPromptText = computed(() => {
-  const raw = (props.rawContent || '').trim() || '[TEMPELKAN TEKS MENTAH DI SINI]'
+  const raw = (props.rawContent || props.scriptContent || '').trim() || '[TEMPELKAN TEKS MENTAH DI SINI]'
   const script = (props.scriptContent || props.rawContent || '').trim() || '[TEMPELKAN NASKAH SKENARIO DI SINI]'
 
   if (currentTab.value === 'rewrite') {
@@ -133,11 +133,14 @@ Anda adalah penulis skenario (screenwriter) profesional spesialis drama pendek. 
 3. Dialog Karakter WAJIB mengikuti format:
    Nama Karakter: (kondisi emosi/ekspresi) Dialog yang diucapkan
    (Contoh: Rangga: (menatap tajam, menahan amarah) Bukankah sudah kubilang jangan pernah temui dia lagi?!)
-4. Durasi per scene dirancang untuk 30-60 detik.
-5. Pertahankan plot utama dan hubungan antar karakter, tetapi tingkatkan intensitas dramatis, konflik cepat, dan keterikatan emosional khas drama pendek.
+4. Sesuaikan durasi dengan dialog, aksi, reaksi, dan jeda. Perjelas posisi awal tokoh, urutan gerak atau interaksi, serta keadaan akhir yang dibawa ke adegan berikutnya.
+5. Pertahankan rangkaian peristiwa sampai akhir, identitas pembicara, urutan dialog, hubungan, dan waktu pengungkapan informasi. Tambah detail yang sesuai dengan kejadian dan latar sumber.
 6. Hindari kata-kata vulgar, kekerasan ekstrem, atau istilah sensitif yang memicu sensor.
 7. Seluruh output teks (deskripsi dan dialog) WAJIB menggunakan BAHASA INDONESIA yang natural dan ekspresif.
 8. Jaga kontinuitas keadaan fisik selama cerita berlangsung, termasuk ikatan, posisi tubuh, luka, kostum, dan siapa yang memegang properti penting. Pertahankan keadaan terakhir selama dialog dan jeda. Tulis tindakan penyebab perubahan tepat saat terjadi sesuai urutan cerita sumber.
+9. Tulis [SFX] pada baris tersendiri saat bunyi mulai, berubah, atau berhenti. Sebutkan sumber, pemicu, dan karakter bunyi. Pertahankan ambience ringan di bawah dialog dan hening yang disengaja. Simpan ucapan, narasi, dan musik di luar cue.
+   Contoh: [SFX] Gerendel kuningan berdecit singkat saat gagang ditekan, lalu terdengar hujan tipis dari luar.
+10. Pakai [BGM] saat motif instrumental masuk, berlanjut, atau berhenti pada perubahan alur. Tentukan warna instrumen dan intensitas jika membantu. Pertahankan musik pelan di bawah dialog dan sisakan ruang untuk momen yang sengaja tanpa musik.
 
 [OUTPUT]
 Keluarkan LANGSUNG naskah skenario lengkap dari awal sampai akhir tanpa teks pengantar, basa-basi, atau penutup.
@@ -261,7 +264,7 @@ ${charsList}
 ${scenesList}
 
 [ATURAN PEMECAHAN STORYBOARD - KETAT]
-1. Pecah naskah secara dinamis menjadi shot-shot visual pendek (durasi rata-rata 3 - 5 detik per shot).
+1. Pecah naskah mengikuti perubahan aksi dan reaksi dalam satu lokasi per shot. Sediakan waktu yang cukup untuk ucapan dan jeda.
 2. Variasikan Jenis Shot (shot_type): Close-up (emosi wajah/detail), Medium Shot (interaksi tubuh/dialog), Wide Shot (establishing/suasana latar), Over-the-shoulder (percakapan 2 orang).
 3. Tentukan Sudut Kamera (angle): Eye-level, Low angle, High angle, Dutch angle.
 4. Tentukan Pergerakan Kamera (movement): Static, Slow zoom in, Pan left, Pan right, Tracking shot, Tilt up, Tilt down.
@@ -270,8 +273,13 @@ ${scenesList}
 7. Suasana (atmosphere): Deskripsikan mood visual dan pencahayaan (misal: "Tegang, remang dengan sorotan lampu jalan", "Hangat bernuansa emas matahari sore").
 8. Prompt Gambar (image_prompt): Tulis dalam BAHASA INGGRIS dan gambarkan keadaan pada frame pembuka.
 9. Prompt Video (video_prompt): Tulis dalam BAHASA INGGRIS. Nyatakan keadaan awal, perubahan sesuai urutan aksi, dan keadaan akhir jika penting bagi kelanjutan. Contoh untuk shot pelepasan tali: "Open on both wrists still bound by an intact rope. Show the rope being cut, then show the freed wrists."
-10. Durasi (duration): Angka bulat detik (biasanya 4 atau 5).
+10. Durasi (duration): Angka bulat detik yang memuat seluruh aksi, dialog, dan jeda shot.
 11. Hasil visual (result): Catat keadaan fisik yang penting pada frame akhir. Cek setiap sambungan dalam aksi yang berlanjut. Pertahankan keadaan terakhir saat karakter atau properti muncul kembali setelah potongan ke subjek lain. Jika tali baru dipotong di shot berikutnya, simpul tetap utuh sepanjang shot sekarang.
+12. Dialog (dialogue): Salin ucapan sesuai pembicara dan urutan. Tulis satu giliran per baris dengan format Nama: "Ucapan". Isi string kosong untuk shot tanpa ucapan.
+13. Efek suara (sound_effect): Pindahkan cue [SFX] ke detik terjadinya di shot. Jaga kesinambungan ambience antar-shot selama sumbernya masih terdengar. Untuk naskah tanpa cue, ambil bunyi dari aksi atau latar yang sudah jelas. Pisahkan dialog, narasi, dan musik. Gunakan SILENCE jika seluruh shot sengaja tanpa efek dan suara latar.
+14. Musik (bgm_prompt): Pindahkan cue [BGM] sesuai alur dan waktu shot. Nyatakan bila motif masuk, berlanjut, atau memudar. Jaga musik di bawah dialog. Gunakan NO_MUSIC untuk shot yang sengaja tanpa musik.
+15. Ikuti wajah, proporsi, gaya rambut, dan kostum terakhir yang ditetapkan untuk tokoh. Pakaian atau ekspresi bisa berubah sesuai naskah dengan nama dan identitas yang sama. Jaga bibir pendengar diam. Untuk ucapan tokoh di luar frame, gunakan Nama (O.S.): "Ucapan".
+16. Sambungkan keadaan akhir ke awal shot berikutnya. Jaga arah layar, garis pandang, posisi properti, cahaya, dan bunyi latar. Saat ganti sudut, potong pada aksi atau reaksi yang sama dan mulai dari tahap gerakan terakhir. Jika sumber membuka episode dengan kelanjutan, sambung dari kondisi akhir yang diberikan.
 
 [FORMAT OUTPUT]
 Keluarkan HANYA JSON murni (Strict JSON) tanpa teks pendahuluan, tanpa penjelasan di luar blok json:
@@ -288,6 +296,9 @@ Keluarkan HANYA JSON murni (Strict JSON) tanpa teks pendahuluan, tanpa penjelasa
       "movement": "Slow zoom in",
       "characters": ["Nama Karakter 1"],
       "description": "Deskripsi aksi visual shot dalam Bahasa Indonesia",
+      "dialogue": "",
+      "sound_effect": "0–4 dtk: hujan tipis di luar; 1 dtk: gerendel berdecit saat gagang ditekan",
+      "bgm_prompt": "NO_MUSIC",
       "result": "Keadaan fisik yang terlihat pada frame akhir",
       "atmosphere": "Suasana dan pencahayaan",
       "image_prompt": "Cinematic film still of ...",

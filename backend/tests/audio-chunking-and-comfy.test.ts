@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { alignFrameCount17kPlus5, computeChunkSplitPoints, parseSilenceDetectOutput } from '../src/services/audio-chunking.js'
-import { buildComfyWorkflowGraph, cancelComfyVideo, ComfyRenderError, ComfyTrackingError, getComfyVideoSize, pollComfyVideo, uploadMediaToComfyUI } from '../src/services/comfyui-client.js'
+import { buildComfyWorkflowGraph, cancelComfyVideo, ComfyRenderError, ComfyTrackingError, getComfyVideoSize, inspectComfyNodes, PI_H3_PRESET, pollComfyVideo, uploadMediaToComfyUI } from '../src/services/comfyui-client.js'
 import { VastAIVideoAdapter } from '../src/services/adapters/vastai-video.js'
 
 test('alignFrameCount17kPlus5 always returns N = 17*k + 5', () => {
@@ -107,6 +107,53 @@ test('H3 without dialogue still saves video and uses the uploaded image', async 
   assert.equal(graph.combine.inputs.audio, undefined)
   assert.equal(graph.combine.class_type, 'VHS_VideoCombine')
   assert.equal(graph.combine.inputs.save_output, true)
+})
+
+test('pi-H3 connects the two-step scheduler and locks the supplied audio', async () => {
+  const graph = await buildComfyWorkflowGraph(PI_H3_PRESET, {
+    prompt: 'Sun Jiao listens.',
+    uploadedImages: ['sun.png', 'opening.png'],
+    openingImageIndex: 1,
+    uploadedAudio: 'dialogue.wav',
+    frameCount: 141,
+    width: 576,
+    height: 1024,
+    seed: 0,
+  })
+  assert.equal(graph.unet_0.inputs.unet_name, 'minimax_h3_ref2va_pruned_int8_convrot.safetensors')
+  assert.equal(graph.pi_adapter.inputs.adapter_name, 'pi_h3_2step_adapter.safetensors')
+  assert.deepEqual(graph.sigma_shift.inputs.model, ['pi_adapter', 0])
+  assert.equal(graph.sigmas.class_type, 'pi-Flow Scheduler')
+  assert.equal(graph.sigmas.inputs.steps, 2)
+  assert.equal(graph.sigmas.inputs.max_raw_t, 0.93)
+  assert.deepEqual(graph.guider.inputs.model, ['attention', 0])
+  assert.deepEqual(graph.sampler.inputs.latent_image, ['aud_ctrl', 0])
+  assert.deepEqual(graph.combine.inputs.audio, ['aud_ctrl', 1])
+  assert.equal(graph.aud_0.inputs.audio, 'dialogue.wav')
+  assert.equal(graph.ref_0.inputs.length, 141)
+  assert.equal(graph.noise.inputs.noise_seed, 0)
+  assert.match(graph.ref_0.inputs.prompt, /^r34l1sm\n\nBegin the video with <Picture 2>/)
+
+  const silent = await buildComfyWorkflowGraph(PI_H3_PRESET, { uploadedImages: ['opening.png'] })
+  assert.equal(silent.aud_ctrl, undefined)
+  assert.deepEqual(silent.sampler.inputs.latent_image, ['ref_0', 1])
+  assert.equal(silent.combine.inputs.audio, undefined)
+})
+
+test('pi-H3 preflight reports missing scheduler and model files', async (t) => {
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    const node = decodeURIComponent(new URL(url).pathname.split('/').at(-1)!)
+    if (node === 'pi-Flow Scheduler') return Response.json({})
+    const input = node === 'UNETLoader'
+      ? { required: { unet_name: [['PRISM_DMAD_PDMD_int8.safetensors']] } }
+      : node === 'Load LakonLab Adapter'
+        ? { optional: { adapter_name: ['COMBO', { options: ['pi_h3_2step_adapter.safetensors'] }] } }
+        : undefined
+    return Response.json({ [node]: { input } })
+  })
+  const result = await inspectComfyNodes('http://localhost:8188', undefined, PI_H3_PRESET, false)
+  assert.equal(result.ok, false)
+  assert.deepEqual(result.missing, ['minimax_h3_ref2va_pruned_int8_convrot.safetensors', 'pi-Flow Scheduler'])
 })
 
 test('upload sends image bytes and preserves the ComfyUI input subfolder', async (t) => {

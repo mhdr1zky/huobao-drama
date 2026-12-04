@@ -18,6 +18,7 @@ export const dbPath = process.env.SQLITE_PATH || path.join(repoRoot, 'data', 'hu
 fs.mkdirSync(path.dirname(dbPath), { recursive: true })
 
 const sqlite = new Database(dbPath)
+sqlite.pragma('foreign_keys = ON')
 
 // WAL：生成任务轮询与页面读并发时不互相阻塞；busy_timeout 兜底写锁竞争
 sqlite.pragma('journal_mode = WAL')

@@ -1,4 +1,79 @@
 {
+  "dialogueTiming": {
+    "title": "对白时间",
+    "ready": "对白时间已就绪",
+    "missing": "暂无对白时间",
+    "manual": "时间标记为手动设置。",
+    "generated": "时间标记来自音频生成。",
+    "hint": "播放上方音轨，标记每句对白的开始和结束。",
+    "start": "开始（秒）",
+    "end": "结束（秒）",
+    "markStart": "标记开始",
+    "markEnd": "标记结束",
+    "saved": "对白时间已保存，将用于下次渲染。",
+    "loadFailed": "无法加载对白时间。",
+    "conflict": "镜头数据已更改，保存前请重新加载时间标记。",
+    "saveFailed": "无法保存对白时间，请检查顺序和音频时长。"
+  },
+  "renderInputs": {
+    "review": "需要复核",
+    "opening_changed": "渲染后，开场帧或参考视频已更改。",
+    "dialogue_audio_changed": "渲染后，对白音轨已更改。请重新检查口型同步。",
+    "confirm": "导出将使用现有渲染片段。继续导出以下镜头吗？",
+    "shotIssue": "镜头 {n} — {reasons}"
+  },
+  "episodeReview": {
+    "title": "剧集制作流程分析",
+    "noteCount": "本集镜头共有 {n} 条笔记",
+    "summarize": "生成剧集总结",
+    "resummarize": "更新剧集总结",
+    "hint": "依据最多 {n} 条笔记摘录和渲染元数据，生成一份重复问题总结。",
+    "empty": "在本集任意镜头添加一条问题笔记即可开始。",
+    "changed": "自上次分析以来，本集笔记已有变化。",
+    "basis": "使用了 {total} 条笔记中的 {used} 条，涉及 {shots} 个镜头。",
+    "busy": "本集分析正在进行。",
+    "batch": {
+      "start": "逐一分析所有镜头",
+      "hint": "每份结果保存在对应镜头的问题记录中。",
+      "progress": "正在分析镜头 · 已完成 {done}/{total}。",
+      "done": "已保存 {saved}/{total} 个镜头的分析。",
+      "failedShots": "分析失败的镜头 {shots}。",
+      "error": "无法启动镜头分析或获取进度，请重试。"
+    }
+  },
+  "shotReview": {
+    "title": "镜头问题记录",
+    "loading": "正在加载记录…",
+    "retry": "重试",
+    "category": "类别",
+    "note": "发现的问题",
+    "placeholder": "例如 00:03，镜头推进时角色视线突然改变。",
+    "saving": "正在保存…",
+    "save": "保存记录",
+    "analyzing": "正在分析…",
+    "analyze": "分析此镜头",
+    "reanalyze": "重新分析此镜头",
+    "hint": "AI 会读取所有已保存的记录及镜头上下文。",
+    "saveBeforeAnalysis": "请先保存新记录，再运行分析。",
+    "newNotes": "最新分析尚未涵盖所有已保存的记录。",
+    "analysis": "分析结果",
+    "analysisBasis": "使用了截至 #{id} 的 {n} 条记录。",
+    "history": "记录历史",
+    "empty": "该镜头暂无记录。",
+    "loadFailed": "无法加载记录。",
+    "saved": "记录已保存。",
+    "saveFailed": "未能保存记录，请重试。",
+    "analysisSaved": "分析结果已保存。",
+    "analysisBusy": "此镜头正在分析中。",
+    "analysisFailed": "分析失败，请检查文本模型设置后重试。",
+    "categories": {
+      "visual": "画面",
+      "audio": "声音",
+      "continuity": "连续性",
+      "workflow": "应用工作流程",
+      "other": "其他"
+    }
+  },
   "productionDirection": {
     "edit": "编辑风格与氛围",
     "title": "风格与氛围",
@@ -605,7 +680,10 @@
       "viewFilm": "查看成片",
       "continue": "继续制作",
       "start": "开始制作",
-      "resolution": "分辨率"
+      "resolution": "分辨率",
+      "renderWorkflow": "渲染预设",
+      "prismSteps": "PRISM · 8 步",
+      "piH3Steps": "pi-H3 · 2 步"
     },
     "model": {
       "defaultWith": "默认 · {model}",
@@ -875,7 +953,6 @@
       "renderTimingLast": "上次渲染耗时 {duration}",
       "renderTimingEstimate": "预计 {duration}（{count} 次渲染）",
       "renderTimingEmpty": "暂无渲染时长预估",
-      "processingSfx": "渲染完成 · 正在处理音效",
       "waitingForRenderOutput": "等待渲染结果",
       "shotCount": "{n} 个镜头",
       "doneCount": "{done}/{total} 已生成",
