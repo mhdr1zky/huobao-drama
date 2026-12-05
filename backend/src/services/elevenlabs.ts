@@ -120,24 +120,24 @@ async function request(endpoint: string, apiKey: string, payload?: object, timeo
 export async function withElevenLabsKeys<T>(operation: (apiKey: string) => Promise<T>): Promise<T> {
   const keys = readKeys(db)
   if (!keys.length) throw new Error('Simpan API key ElevenLabs pada pengaturan suara terlebih dahulu.')
-  let creditRejected = false
-  let backupVoiceUnavailable = false
+  let creditRejected = 0
+  let backupVoiceUnavailable = 0
   for (const key of keys) {
     try { return await operation(key.value) }
     catch (error) {
       if (error instanceof ElevenLabsCreditError && keys.length > 1) {
-        creditRejected = true
-      } else if (creditRejected && error instanceof ElevenLabsVoiceError) {
-        backupVoiceUnavailable = true
+        creditRejected++
+      } else if (creditRejected > 0 && error instanceof ElevenLabsVoiceError) {
+        backupVoiceUnavailable++
       } else {
         throw error
       }
     }
   }
-  if (backupVoiceUnavailable) {
-    throw new Error('Kredit ElevenLabs tidak mencukupi dan suara karakter tidak tersedia pada satu atau lebih API key cadangan. Gunakan API key dari workspace yang memiliki suara karakter dan kredit yang cukup.')
+  if (creditRejected === keys.length) {
+    throw new Error(`Kredit untuk permintaan ini tidak mencukupi pada semua API key ElevenLabs (${creditRejected}/${keys.length}). Periksa saldo workspace dan batas kredit tiap API key.`)
   }
-  throw new Error('Kredit pada semua API key ElevenLabs tersimpan tidak mencukupi. Periksa saldo workspace dan batas kredit tiap API key.')
+  throw new Error(`Dari ${keys.length} API key ElevenLabs yang dicoba, ${creditRejected} ditolak karena kredit tidak mencukupi dan ${backupVoiceUnavailable} key cadangan ditolak karena Voice ID tersimpan tidak valid atau tidak tersedia untuk key tersebut. Gunakan key yang memiliki kredit dan akses ke suara karakter.`)
 }
 
 export interface ElevenLabsVoice {

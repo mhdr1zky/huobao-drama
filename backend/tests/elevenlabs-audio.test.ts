@@ -296,8 +296,8 @@ test('lip-sync timing scopes each continuation to its actual speakers and leaves
 })
 
 test('shot audio retries with backup keys only after a confirmed credit rejection', async () => {
-  const settings = await json('/settings/elevenlabs', 'POST', { api_keys: ['backup-test-key'] })
-  const backup = (await settings.json()).data.keys[1]
+  const settings = await json('/settings/elevenlabs', 'POST', { api_keys: ['backup-test-key', 'second-backup-test-key'] })
+  const backups = (await settings.json()).data.keys.slice(1) as { id: string }[]
   const sb = shot()
   const endpoint = `/storyboards/${sb.id}/generate-audio`
   const original = globalThis.fetch
@@ -321,18 +321,20 @@ test('shot audio retries with backup keys only after a confirmed credit rejectio
     calls.length = 0
     respond = () => Response.json({ detail: { code: 'insufficient_credits' } }, { status: 402 })
     const exhausted = await json(endpoint, 'POST', { replace: true })
-    assert.match(await exhausted.text(), /semua API key ElevenLabs/)
-    assert.deepEqual(calls.map(call => call.key), ['test-only-key', 'backup-test-key'])
+    assert.match(await exhausted.text(), /semua API key ElevenLabs \(3\/3\)/)
+    assert.deepEqual(calls.map(call => call.key), ['test-only-key', 'backup-test-key', 'second-backup-test-key'])
 
     calls.length = 0
     const missingVoice = () => Response.json({ detail: { code: 'voice_not_found' } }, { status: 404 })
-    respond = key => key === 'test-only-key'
-      ? Response.json({ detail: { code: 'insufficient_credits' } }, { status: 402 })
-      : missingVoice()
+    respond = key => key === 'backup-test-key'
+      ? missingVoice()
+      : Response.json({ detail: { code: 'insufficient_credits' } }, { status: 402 })
     const incompatible = await json(endpoint, 'POST', { replace: true })
     assert.equal(incompatible.status, 400)
-    assert.match(await incompatible.text(), /Kredit ElevenLabs tidak mencukupi dan suara karakter tidak tersedia/)
-    assert.deepEqual(calls.map(call => call.key), ['test-only-key', 'backup-test-key'])
+    const failure = await incompatible.text()
+    assert.match(failure, /Dari 3 API key ElevenLabs yang dicoba, 2 ditolak karena kredit tidak mencukupi dan 1 key cadangan ditolak karena Voice ID/)
+    assert.doesNotMatch(failure, /test-only-key|backup-test-key/)
+    assert.deepEqual(calls.map(call => call.key), ['test-only-key', 'backup-test-key', 'second-backup-test-key'])
 
     calls.length = 0
     respond = missingVoice
@@ -354,7 +356,9 @@ test('shot audio retries with backup keys only after a confirmed credit rejectio
     assert.equal(read(sb.id).audioUrl, previousAudio)
   } finally {
     globalThis.fetch = original
-    await app.request(`/settings/elevenlabs/keys/${backup.id}`, { method: 'DELETE' })
+    for (const backup of backups) {
+      await app.request(`/settings/elevenlabs/keys/${backup.id}`, { method: 'DELETE' })
+    }
   }
 })
 
