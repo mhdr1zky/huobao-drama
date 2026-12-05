@@ -6,6 +6,45 @@ export function isNoMusicCue(cue) {
   return cue?.trim().toUpperCase() === 'NO_MUSIC'
 }
 
+const LEGACY_SFX_PREFIX = /create environmental ambience and foley based on this storyboard\.?\s*exclude speech and music\.?\s*/gi
+
+/**
+ * sound_effect must contain sound cues, never the visual script. Old storyboard
+ * rows (and some imports) echoed the full scene description plus the legacy SFX
+ * instruction prefix; feeding that to ElevenLabs produced narration-like audio.
+ */
+const wordsOf = text => new Set(String(text || '').toLocaleLowerCase().match(/[\p{L}\p{N}]{4,}/gu) || [])
+
+/** A sound cue may paraphrase the scene, but it must not be the scene text. */
+function echoesDescription(line, descriptionWords) {
+  if (descriptionWords.size < 6) return false
+  const lineWords = wordsOf(line)
+  if (lineWords.size < 6) return false
+  let shared = 0
+  for (const word of lineWords) if (descriptionWords.has(word)) shared++
+  return shared / lineWords.size >= 0.5
+}
+
+export function sanitizeSoundEffect(cue, description = '') {
+  const descriptionText = String(description || '').trim()
+  const descriptionWords = wordsOf(descriptionText)
+  const seen = new Set()
+  return String(cue || '').replace(LEGACY_SFX_PREFIX, '')
+    .split(/\r?\n/)
+    .map(line => line.trim())
+    .filter(Boolean)
+    .filter(line => {
+      if (descriptionText && (line === descriptionText ||
+        (line.length > 60 && descriptionText.length > 60 && line.includes(descriptionText)) ||
+        echoesDescription(line, descriptionWords))) return false
+      const key = line.toLocaleLowerCase()
+      if (seen.has(key)) return false
+      seen.add(key)
+      return true
+    })
+    .join('\n')
+}
+
 export function parseDialogueSpeaker(label) {
   const name = label.trim().replace(/^@/, '').trim()
   const marker = /\s*\(O\.S\.\)$/iu
@@ -17,7 +56,7 @@ export function parseDialogueSpeaker(label) {
 /** Used by API generation and every export so economy-mode instructions stay identical. */
 export function nativeAudioPrompt(shot, characters, language = 'id') {
   const dialogue = String(shot.dialogue || '').trim()
-  const soundEffect = (shot.sound_effect || shot.soundEffect || '').trim()
+  const soundEffect = sanitizeSoundEffect(shot.sound_effect || shot.soundEffect || '', shot.description || shot.result || '')
   const silentEffects = isSilentSoundEffect(soundEffect)
   const music = (shot.bgm_prompt || shot.bgmPrompt || '').trim()
   const turns = dialogue.split('\n').filter(line => line.trim()).map(line => parseDialogueSpeaker(line.split(/[:：]/, 1)[0]))

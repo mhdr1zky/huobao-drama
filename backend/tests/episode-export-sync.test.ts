@@ -45,7 +45,7 @@ test('keeps short audio from ending a shot early and uses the locked timeline fo
   await finish(ffmpeg('color=c=red:s=64x64:r=24:d=2').inputFormat('lavfi')
     .input('sine=frequency=440:duration=0.40').inputFormat('lavfi').inputOptions('-itsoffset 0.25')
     .videoCodec('libx264').audioCodec('aac').output(resolveMediaAbsPath(firstVideo)))
-  await finish(ffmpeg('color=c=blue:s=64x64:r=24:d=2').inputFormat('lavfi')
+  await finish(ffmpeg('color=c=blue:s=128x128:r=60:d=2').inputFormat('lavfi')
     .videoCodec('libx264').output(resolveMediaAbsPath(secondVideo)))
   const [a, b] = db.insert(schema.storyboards).values([
     { ...dates, episodeId: episode.id, storyboardNumber: 1, videoUrl: firstVideo, dialogue: 'A: Halo.' },
@@ -82,4 +82,21 @@ test('keeps short audio from ending a shot early and uses the locked timeline fo
   const exact = await probeMedia(output)
   assert.ok(Math.abs(exact.videoDuration! - 3) < 0.01, `Unexpected locked video length ${exact.videoDuration}`)
   assert.ok(await rms(output, 2.5, 'end-of-merge') > 100, 'The locked dialogue should replace the silent original track.')
+  const captioned = await awaitMerge(await mergeEpisodeVideos(episode.id, drama.id, undefined, { includeSubtitles: true }))
+  const frame = async (video: string, file: string) => {
+    const image = path.join(root, file)
+    await finish(ffmpeg(video).setStartTime(0.5).frames(1).output(image))
+    return fs.readFile(image)
+  }
+  assert.notDeepEqual(await frame(captioned, 'caption.png'), await frame(output, 'plain.png'))
+  assert.ok(Math.abs((await probeMedia(captioned)).videoDuration! - 3) < 0.01)
+  const processed = await awaitMerge(await mergeEpisodeVideos(episode.id, drama.id, undefined, { includeSubtitles: true, frameRate: 60 }))
+  assert.equal((await probeMedia(processed)).width, 128)
+  const frameRate = await new Promise<string | undefined>((resolve, reject) => {
+    ffmpeg.ffprobe(processed, (error, info) => {
+      if (error) reject(error)
+      else resolve(info.streams.find(stream => stream.codec_type === 'video')?.r_frame_rate)
+    })
+  })
+  assert.equal(frameRate, '60/1')
 })

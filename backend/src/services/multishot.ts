@@ -12,6 +12,8 @@ import { cutWav, getEpisodeAudioRevision, matchesLockedShot } from './episode-au
 import { resolveMediaAbsPath } from './ffmpeg-audio-mix.js'
 import { canContinueScene, previousSceneShot } from './scene-anchor.js'
 import { dialogueLines } from './shot-lip-sync.js'
+import { validateDialogueFraming } from './storyboard-draft.js'
+import { checkShotActionTiming, offsetShotActionTimings } from './shot-action-timing.js'
 
 export const MULTISHOT_FPS = 24
 export const MULTISHOT_MAX_FRAMES = 345
@@ -122,6 +124,11 @@ export function planMultishot(episodeId: number, shotIds: number[], opening: Mul
   const used = new Set<number>()
   const shots = timeline.map((item, i) => {
     const shot = selected[i]
+    const shotType = shot.shotType?.trim() || (item.dialogue.trim() ? 'Medium Close-up' : null)
+    validateDialogueFraming({ shot_number: shot.storyboardNumber ?? i + 1,
+      shot_type: shotType ?? undefined, dialogue: item.dialogue })
+    const actionIssue = checkShotActionTiming(shot.videoPrompt, shot.storyboardNumber, item)
+    if (actionIssue) throw new Error(actionIssue)
     const turns = dialogueLines(item.dialogue).map((line, index) => {
       const turn = parseDialogueLine(line)
       if (!turn || !item.turns[index]) throw new Error(`Dialog shot ${shot.storyboardNumber} berubah. Kunci ulang Audio Induk.`)
@@ -135,16 +142,16 @@ export function planMultishot(episodeId: number, shotIds: number[], opening: Mul
         startMs: timing.startMs - startMs, endMs: timing.endMs - startMs,
         words: timing.words?.map(word => ({ text: word.text, startMs: word.startMs - startMs, endMs: word.endMs - startMs })) }
     })
-    const speakers = new Set(turns.filter(turn => !turn.offscreen).map(turn => nameKey(turn.speaker)))
-    if (speakers.size > 1) throw new Error(`Shot ${shot.storyboardNumber} punya lebih dari satu penutur terlihat. Bagi dialognya menjadi shot berurutan.`)
-    const visual = neutralizeReferences(shot.videoPrompt || shot.description || shot.title || '')
+    const visual = offsetShotActionTimings(
+      neutralizeReferences(shot.videoPrompt || shot.description || shot.title || ''), item.startMs - startMs,
+    )
     if (!visual && !turns.length) throw new Error(`Tambahkan arahan visual pada shot ${shot.storyboardNumber}.`)
     const startFrame = Math.round((item.startMs - startMs) * MULTISHOT_FPS / 1000)
     const endFrame = Math.round((item.endMs - startMs) * MULTISHOT_FPS / 1000)
     if (endFrame <= startFrame) throw new Error(`Durasi shot ${shot.storyboardNumber} lebih pendek dari satu frame.`)
     return { shotId: shot.id, number: shot.storyboardNumber, startMs: item.startMs - startMs, endMs: item.endMs - startMs,
       startFrame, endFrame, audioUrl: item.audioUrl, turns, visual, facialContinuity: shot.facialContinuity,
-      firstFrameUrl: shot.firstFrameImage, shotType: shot.shotType, angle: shot.angle, sourceVideoUrl: shot.videoUrl }
+      firstFrameUrl: shot.firstFrameImage, shotType, angle: shot.angle, sourceVideoUrl: shot.videoUrl }
   })
   const refs = [{ url: openingUrl, label: 'Still pembuka' }]
   const castById = new Map(cast.map(character => [character.id, character]))
@@ -167,6 +174,7 @@ export function planMultishot(episodeId: number, shotIds: number[], opening: Mul
     'r34l1sm',
     'Use <Picture 1> for the opening positions, screen direction and visible props. Preserve hair, face, wardrobe and props across camera cuts.',
     'Lip-sync to <Audio 1>. Each on-screen speaker articulates the words at the given times. Listening faces rest during the other voice and during pauses.',
+    'Keep body gestures in speech pauses. Match eyelines to the conversation partner or the relevant prop. Use a single frontal view of each seated speaker for side-by-side conversations.',
     ...refs.slice(1).map((ref, i) => `<Picture ${i + 2}>: ${ref.label}.`),
     ...shots.map((shot, i) => {
       const refIndex = i ? refs.findIndex(ref => ref.url === shot.firstFrameUrl) : 0
@@ -190,6 +198,31 @@ export function planMultishot(episodeId: number, shotIds: number[], opening: Mul
 }
 
 export type MultishotPlan = ReturnType<typeof planMultishot>
+
+export async function reviewMultishotCuts(episodeId: number, taskId: number) {
+  const task = db.select().from(sysTask).where(and(eq(sysTask.id, taskId), eq(sysTask.status, 'completed'))).get()
+  const plan: MultishotPlan | undefined = JSON.parse(task?.params || '{}').multishot
+  if (plan?.episodeId !== episodeId || !task?.localPath) throw new Error('Video multishot selesai belum tersedia.')
+  if (!(await checkFfmpegSuite()).ffmpeg) throw new Error('Pemeriksaan potongan memerlukan FFmpeg.')
+  const detected: number[] = []
+  await new Promise<void>((resolve, reject) => {
+    ffmpeg(resolveMediaAbsPath(task.localPath!), { timeout: 45 })
+      .noAudio().videoFilters("select='gt(scene,0.2)',showinfo").format('null').output('-')
+      .on('stderr', line => {
+        const time = line.match(/\bpts_time:([\d.]+)/)?.[1]
+        if (time) detected.push(Math.round(Number(time) * 1000))
+      })
+      .on('error', reject).on('end', () => resolve()).run()
+  }).catch(() => { throw new Error('Potongan video gagal diukur. Periksa berkas render lokal.') })
+  const available = new Set(detected)
+  const cuts = plan.shots.slice(1).map(shot => {
+    const match = [...available].sort((a, b) => Math.abs(a - shot.startMs) - Math.abs(b - shot.startMs))[0]
+    const actualMs = match !== undefined && Math.abs(match - shot.startMs) <= 450 ? match : null
+    if (actualMs !== null) available.delete(actualMs)
+    return { shotNumber: shot.number, expectedMs: shot.startMs, actualMs }
+  })
+  return { cuts, extraCutsMs: [...available] }
+}
 
 export async function verifyMultishotMedia(plan: MultishotPlan) {
   const suite = await checkFfmpegSuite()

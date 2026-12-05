@@ -56,6 +56,7 @@
 import { computed, ref, watch } from 'vue'
 import { Anchor, X, Copy } from 'lucide-vue-next'
 import { toast } from 'vue-sonner'
+import { writeClipboardText } from '~/utils/clipboard'
 
 const props = defineProps({
   open: { type: Boolean, default: false },
@@ -120,7 +121,7 @@ const status = computed(() => {
 
 async function copyContinuityPrompt() {
   try {
-    await navigator.clipboard.writeText([
+    await writeClipboardText([
       `Gunakan frame akhir Episode ${props.episodeNumber}, shot #${shotNumber.value}, sebagai referensi visual pembuka.`,
       notes.value,
     ].filter(Boolean).join('\n'))

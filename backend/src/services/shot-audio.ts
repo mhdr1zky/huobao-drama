@@ -29,13 +29,13 @@ function context(id: number) {
   return { shot, characters }
 }
 
-export async function planShotAudio(id: number) {
+export async function planShotAudio(id: number, options: { allowMultipleTakes?: boolean } = {}) {
   let { shot, characters } = context(id)
   const language = await getContentLanguage()
   // Validate every dialogue line before fetching voices or saving assignments.
   const validation = buildShotDialogPayload(shot.dialogue || '', characters.map(character => ({
     ...character, voiceId: character.voiceId || `auto-${character.id}`,
-  })), language)
+  })), language, options)
   const missing = new Set(characters.filter(character => !character.voiceId).map(character => `auto-${character.id}`))
   if (validation.inputs.some(input => missing.has(input.voice_id))) {
     const voices = await withElevenLabsKeys(listElevenLabsVoices)
@@ -44,7 +44,7 @@ export async function planShotAudio(id: number) {
       const current = context(id)
       buildShotDialogPayload(current.shot.dialogue || '', current.characters.map(character => ({
         ...character, voiceId: character.voiceId || `auto-${character.id}`,
-      })), language)
+      })), language, options)
       const assigned = assignAutomaticVoices(current.characters, voices, language)
       for (const character of assigned) {
         if (current.characters.find(item => item.id === character.id)?.voiceId === character.voiceId) continue
@@ -54,7 +54,7 @@ export async function planShotAudio(id: number) {
     })
     ;({ shot, characters } = context(id))
   }
-  const payload = buildShotDialogPayload(shot.dialogue || '', characters, language)
+  const payload = buildShotDialogPayload(shot.dialogue || '', characters, language, options)
   return { shot, payload }
 }
 

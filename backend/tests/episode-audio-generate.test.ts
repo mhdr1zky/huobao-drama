@@ -4,6 +4,19 @@ import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import { Hono } from 'hono'
+import { eq } from 'drizzle-orm'
+import { splitDialogueTakes } from '../src/services/elevenlabs-dialogue.js'
+
+test('splits Text to Dialogue requests at turn boundaries and prevalidates an oversized turn', () => {
+  const inputs = [1200, 900, 1100, 700].map((size, index) => ({
+    text: 'x'.repeat(size), voice_id: index % 2 ? 'b' : 'a',
+  }))
+  assert.deepEqual(splitDialogueTakes(inputs), [[inputs[0]], [inputs[1], inputs[2]], [inputs[3]]])
+  assert.deepEqual(splitDialogueTakes(Array.from({ length: 11 }, (_, index) => ({
+    voice_id: String(index), text: 'hi',
+  }))).map(batch => batch.length), [10, 1])
+  assert.throws(() => splitDialogueTakes([{ voice_id: 'a', text: 'x'.repeat(2001) }]), /Giliran dialog 1/)
+})
 
 test('generates one take, measures the final WAV, and keeps a revision if verification fails', async t => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'huobao-aligned-audio-'))
@@ -37,7 +50,8 @@ test('generates one take, measures the final WAV, and keeps a revision if verifi
   }
   db.insert(schema.storyboards).values([
     { ...timestamps, episodeId: episode.id, storyboardNumber: 1, dialogue: 'A: [calm] Halo.' },
-    { ...timestamps, episodeId: episode.id, storyboardNumber: 2, duration: 1 },
+    { ...timestamps, episodeId: episode.id, storyboardNumber: 2, duration: 1,
+      soundEffect: '[SFX 0.300-0.800] Helmet buckle clicks.' },
     { ...timestamps, episodeId: episode.id, storyboardNumber: 3, dialogue: 'B: Selamat datang.' },
   ]).run()
   setElevenLabsPrimaryKey('fixture-api-key')
@@ -49,14 +63,30 @@ test('generates one take, measures the final WAV, and keeps a revision if verifi
       .output(take).on('end', () => resolve()).on('error', reject).run()
   })
   const audio = (await fs.readFile(take)).toString('base64')
+  const effect = path.join(root, 'effect.wav')
+  const finish = (command: ReturnType<typeof ffmpeg>) => new Promise<void>((resolve, reject) => {
+    command.on('end', () => resolve()).on('error', reject).run()
+  })
+  await finish(ffmpeg('sine=frequency=720:duration=0.5:sample_rate=48000').inputFormat('lavfi').output(effect))
+  const effectBytes = await fs.readFile(effect)
   let ttsCalls = 0
+  let sfxCalls = 0
   let scribeCalls = 0
   let mismatched = false
+  let longShot = false
   t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
     if (url.includes('/text-to-dialogue/')) {
       ttsCalls++
-      assert.deepEqual(JSON.parse(init.body as string).inputs.map((input: { voice_id: string }) => input.voice_id), ['voice-A', 'voice-B'])
+      const inputs: { voice_id: string; text: string }[] = JSON.parse(init.body as string).inputs
+      assert.ok(inputs.reduce((size, input) => size + input.text.length, 0) <= 2000)
+      assert.deepEqual(inputs.map(input => input.voice_id), longShot
+        ? [ttsCalls === 1 ? 'voice-A' : 'voice-B'] : ['voice-A', 'voice-B'])
       return Response.json({ audio_base64: audio })
+    }
+    if (url.includes('/sound-generation')) {
+      sfxCalls++
+      assert.equal(JSON.parse(init.body as string).duration_seconds, 0.5)
+      return new Response(new Uint8Array(effectBytes), { headers: { 'content-type': 'audio/wav' } })
     }
     assert.match(url, /\/speech-to-text$/)
     scribeCalls++
@@ -64,6 +94,11 @@ test('generates one take, measures the final WAV, and keeps a revision if verifi
     assert.equal(form.get('model_id'), 'scribe_v2')
     assert.equal(form.get('timestamps_granularity'), 'word')
     assert.ok(form.get('file') instanceof Blob)
+    if (longShot) return Response.json({ words: [
+      { type: 'word', text: 'Halo', start: 0.25, end: 0.65 },
+      { type: 'word', text: 'Selamat', start: 3.40, end: 3.60 },
+      { type: 'word', text: 'datang', start: 3.62, end: 3.82 },
+    ] })
     const offset = scribeCalls === 1 ? 0 : 1
     return Response.json({ words: [
       { type: 'word', text: 'Halo', start: 0.25, end: 0.65 },
@@ -76,15 +111,28 @@ test('generates one take, measures the final WAV, and keeps a revision if verifi
   const send = (route: string, data: object) => app.request(base + route, {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data),
   })
-  const response = await send('/generate', { include_sfx: false })
+  const response = await send('/generate', { include_sfx: true })
   const generated = await response.json()
   assert.equal(response.status, 200, JSON.stringify(generated))
   assert.equal(ttsCalls, 1)
   assert.equal(scribeCalls, 2)
+  assert.equal(sfxCalls, 1)
   const state = generated.data
   const [first, silent, third] = state.revision.timeline
   assert.ok(first.endMs > 1000 && first.endMs < 2000)
   assert.equal(silent.endMs - silent.startMs, 1000)
+  const { resolveMediaAbsPath } = await import('../src/services/ffmpeg-audio-mix.js')
+  const peak = async (start: number) => {
+    const clip = path.join(root, `effect-${start}.pcm`)
+    await finish(ffmpeg(resolveMediaAbsPath(silent.audioUrl)).setStartTime(start).setDuration(0.1)
+      .audioChannels(1).audioCodec('pcm_s16le').format('s16le').output(clip))
+    const samples = await fs.readFile(clip)
+    let max = 0
+    for (let i = 0; i + 1 < samples.length; i += 2) max = Math.max(max, Math.abs(samples.readInt16LE(i)))
+    return max
+  }
+  assert.equal(await peak(0.1), 0)
+  assert.ok(await peak(0.4) > 100)
   assert.deepEqual(third.turns[0].words.map((word: { startMs: number }) => word.startMs), [3120, 3360])
   assert.match(shotLipSyncPrompt(third.dialogue, {
     timings: localShotTimings(third), segment: { startSec: 0, endSec: 5 },
@@ -107,4 +155,18 @@ test('generates one take, measures the final WAV, and keeps a revision if verifi
   assert.equal((await send('/generate', { include_sfx: false })).status, 400)
   assert.equal(scribeCalls, 1)
   assert.equal((await (await app.request(base)).json()).data.revision, null)
+
+  longShot = true
+  ttsCalls = 0
+  scribeCalls = 0
+  const tag = `[${'delivery '.repeat(140)}]`
+  db.update(schema.storyboards).set({ dialogue: `A: ${tag} Halo.\nB: ${tag} Selamat datang.` })
+    .where(eq(schema.storyboards.id, first.shotId)).run()
+  db.update(schema.storyboards).set({ dialogue: '' }).where(eq(schema.storyboards.id, third.shotId)).run()
+  const multiResponse = await send('/generate', { include_sfx: false })
+  const multi = await multiResponse.json()
+  assert.equal(multiResponse.status, 200, JSON.stringify(multi))
+  assert.equal(ttsCalls, 2)
+  assert.equal(scribeCalls, 2)
+  assert.deepEqual(multi.data.revision.timeline[0].turns.map((turn: { startMs: number }) => turn.startMs), [250, 3400])
 })

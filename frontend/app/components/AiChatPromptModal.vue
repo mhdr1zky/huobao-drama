@@ -77,6 +77,7 @@
 import { ref, computed, watch } from 'vue'
 import { Sparkles, X, Copy, Check } from 'lucide-vue-next'
 import { toast } from 'vue-sonner'
+import { writeClipboardText } from '~/utils/clipboard'
 
 const props = defineProps({
   open: { type: Boolean, default: false },
@@ -361,7 +362,7 @@ ${script}
 
 async function copyPrompt() {
   try {
-    await navigator.clipboard.writeText(fullPromptText.value)
+    await writeClipboardText(fullPromptText.value)
     copied.value = true
     toast.success('Prompt berhasil disalin ke clipboard! Siap ditempel di AI Chat.')
     setTimeout(() => { copied.value = false }, 2500)

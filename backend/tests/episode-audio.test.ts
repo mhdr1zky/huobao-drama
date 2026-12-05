@@ -107,12 +107,49 @@ test('locks one master WAV, slices every shot, and detects stale renders and edi
   assert.equal(revised.revision.audioUrl, current.revision.audioUrl)
   assert.notEqual(byId(first.id).audioUrl, locked.audioUrl)
   assert.equal(byId(second.id).audioUrl, silent.audioUrl)
-  db.update(schema.storyboards).set({ dialogue: 'A: Teks baru.' }).where(eq(schema.storyboards.id, first.id)).run()
+  db.update(schema.storyboards).set({
+    dialogue: 'A: Teks baru.', sfxAudioUrl: 'static/uploads/foley.wav',
+    composedVideoUrl: 'static/videos/mixed.mp4', lipSyncVideoUrl: 'static/videos/lipsync.mp4',
+  }).where(eq(schema.storyboards.id, first.id)).run()
+  const replacementUrl = 'static/uploads/replacement.wav'
+  await fs.copyFile(resolveMediaAbsPath(audioUrl), resolveMediaAbsPath(replacementUrl))
+  db.update(schema.storyboards).set({ audioUrl: replacementUrl, audioName: 'replacement.wav' })
+    .where(eq(schema.storyboards.id, second.id)).run()
   assert.throws(() => lockedShotAudio(byId(first.id)), /kunci ulang Audio Induk/)
   const edited = await get()
   assert.equal(edited.stale, true)
   assert.equal((await send('POST', { version: current.version }, '/release')).status, 409)
-  assert.equal((await send('POST', { version: edited.version }, '/release')).status, 200)
+  const remove = (version: string) => app.request(`${url}?version=${encodeURIComponent(version)}`, { method: 'DELETE' })
+  assert.equal((await app.request(url, { method: 'DELETE' })).status, 400)
+  assert.equal((await remove(current.version)).status, 409)
+  assert.equal((await get()).revision.id, edited.revision.id)
+  const deletedResponse = await remove(edited.version)
+  assert.equal(deletedResponse.status, 200)
+  const deleted = (await deletedResponse.json()).data
+  assert.equal(deleted.revision, null)
+  assert.equal(deleted.cleanupFailed, false)
+  assert.equal(byId(first.id).audioUrl, null)
+  assert.equal(byId(first.id).audioName, null)
+  assert.equal(byId(first.id).dialogueTiming, null)
+  assert.equal(byId(first.id).dialogue, 'A: Teks baru.')
+  assert.equal(byId(first.id).sfxAudioUrl, 'static/uploads/foley.wav')
+  assert.equal(byId(first.id).videoUrl, 'static/videos/old.mp4')
+  assert.equal(byId(first.id).composedVideoUrl, null)
+  assert.equal(byId(first.id).lipSyncVideoUrl, null)
+  assert.equal(byId(second.id).audioUrl, replacementUrl)
+  await fs.access(resolveMediaAbsPath(audioUrl))
+  await fs.access(resolveMediaAbsPath(replacementUrl))
+  for (const wav of [current.revision.audioUrl, locked.audioUrl!, silent.audioUrl!, revised.revision.timeline[0].audioUrl]) {
+    await assert.rejects(fs.access(resolveMediaAbsPath(wav)), { code: 'ENOENT' })
+  }
+  assert.equal((await remove(deleted.version)).status, 200)
+
+  const newTake = await send('PUT', { ...body, version: deleted.version, shots: [{ ...shots[0], turns: [shots[0].turns[0]] }, shots[1]] })
+  assert.equal(newTake.status, 200)
+  const relocked = (await newTake.json()).data
+  assert.equal((await remove(edited.version)).status, 409)
+  assert.equal((await send('POST', { version: relocked.version }, '/release')).status, 200)
   assert.equal((await get()).revision, null)
-  assert.equal(byId(first.id).audioUrl, revised.revision.timeline[0].audioUrl)
+  assert.equal(byId(first.id).audioUrl, relocked.revision.timeline[0].audioUrl)
+  await fs.access(resolveMediaAbsPath(relocked.revision.audioUrl))
 })

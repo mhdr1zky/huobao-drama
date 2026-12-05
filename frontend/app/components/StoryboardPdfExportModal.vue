@@ -122,6 +122,7 @@
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { Check, Copy, Download, Printer, X } from 'lucide-vue-next'
 import { toast } from 'vue-sonner'
+import { writeClipboardText } from '~/utils/clipboard'
 import { splitStoryboard, formatSeconds } from '../../../shared/storyboard-export.mjs'
 import { assetCatalog, storyboardBrief, briefText } from '../../../shared/storyboard-brief.mjs'
 import documentCss from '../utils/storyboard-document.css?raw'
@@ -189,7 +190,7 @@ function assetText() {
 }
 async function copyAiText() {
   try {
-    await navigator.clipboard.writeText(isAssetDocument.value ? assetText() : briefText(brief.value))
+    await writeClipboardText(isAssetDocument.value ? assetText() : briefText(brief.value))
     copiedText.value = true
     clearTimeout(copiedTimer)
     copiedTimer = setTimeout(() => { copiedText.value = false }, 2500)

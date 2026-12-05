@@ -298,9 +298,10 @@ export async function buildComfyWorkflowGraph(
     }
     if (inputs.openingImageIndex !== undefined) {
       const picture = inputs.openingImageIndex + 1
+      const body = preset === PI_H3_PRESET ? prompt?.replace(/^\s*r34l1sm\b\s*/i, '') : prompt
       prompt = [
         `Begin the video with <Picture ${picture}> as the opening composition. Match its camera framing, character positions, poses, and visible props before continuing with the action below.`,
-        prompt,
+        body,
       ].filter(Boolean).join('\n\n')
     }
     if (!inputs.uploadedAudio) {

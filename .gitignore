@@ -55,6 +55,8 @@ backend/workspace/*
 !backend/workspace/workflows/
 backend/workspace/workflows/*
 !backend/workspace/workflows/h3_audio_driven.json
+!backend/workspace/workflows/h3_facerefine.json
+!backend/workspace/workflows/measure_lipsync.py
 
 # Desktop (Electron) build artifacts
 desktop/node_modules/

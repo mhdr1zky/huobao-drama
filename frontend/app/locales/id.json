@@ -23,6 +23,28 @@
     }
   },
   "videoWorkspace": {
+    "exportSubtitles": "Tampilkan subtitle dari Audio Induk pada video",
+    "exportFrameRate": "Frame rate ekspor",
+    "lipReview": {
+      "title": "Pengukuran lip-sync",
+      "cleanAudio": "WAV dialog bersih tanpa musik atau efek",
+      "offset": "Waktu mulai shot di WAV (detik)",
+      "measure": "Ukur lip-sync",
+      "measuring": "Mengukur…",
+      "correlation": "Korelasi tanpa pergeseran",
+      "faceCoverage": "Frame dengan wajah terdeteksi",
+      "speakingOpening": "Bukaan mulut rata-rata saat bicara",
+      "silentOpening": "Bukaan mulut rata-rata saat hening",
+      "lag": "Pergeseran terbaik (frame)"
+    },
+    "post": {
+      "title": "Pascaproduksi H3",
+      "help": "Gunakan worker ComfyUI aktif untuk menginterpolasi video 24 fps dengan RIFE. Periksa hasil sebelum menerapkannya ke shot.",
+      "faceRefine": "FaceRefine untuk wajah kecil (maksimal dua)",
+      "start": "Jalankan pascaproduksi",
+      "apply": "Pakai versi ini",
+      "applied": "Sudah diterapkan"
+    },
     "createScenes": "Bagi Naskah Jadi Adegan",
     "recreateScenes": "Bagi Ulang Naskah",
     "noScenes": "Belum ada adegan",
@@ -57,6 +79,9 @@
       "preview": "Pratinjau gambar pilihan",
       "crop": "Pangkas ke rasio {ratio}",
       "useImage": "Pakai Gambar Ini",
+      "positionStill": "Still patokan dari shot satu adegan",
+      "noPositionStill": "Pilih still patokan",
+      "reviewContactSheet": "Periksa 2 frame per detik hingga 30 detik",
       "discardPreview": "Batalkan Pilihan",
       "waitForVideo": "Tunggu video selesai sebelum mengganti gambar pembuka.",
       "options": "Pengaturan gambar lanjutan",
@@ -66,6 +91,10 @@
       "saved": "Gambar pembuka disimpan untuk video berikutnya."
     },
     "multi": {
+      "measureCuts": "Ukur potongan kamera",
+      "cutComparison": "Shot {shot} · rencana {planned} dtk · terdeteksi {measured}",
+      "cutNotDetected": "potongan tidak terdeteksi",
+      "extraCuts": "Potongan lain terdeteksi pada {times} dtk",
       "title": "Klip Percakapan (opsional)",
       "suggestedTitle": "Saran Klip Percakapan · Potongan {first}–{last}",
       "help": "Cocok untuk percakapan yang menyambung di satu tempat. Misalnya, satu tokoh bertanya di ruang tamu, kamera menyorot reaksi lawan bicara, lalu ia menjawab. AI membuat semua potongan itu sebagai satu klip baru.",

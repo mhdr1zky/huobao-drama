@@ -12,8 +12,9 @@ import { db, getInsertId, schema } from '../../db/index.js'
 import { and, asc, eq, isNull } from 'drizzle-orm'
 import { now } from '../../utils/response.js'
 import { logTaskProgress, logTaskSuccess } from '../../utils/task-logger.js'
-import { getDramaId, getEpisodeId, getContentLanguageFromRC } from '../context.js'
+import { getDramaId, getEpisodeId, getContentLanguageFromRC, getStoryboardDraft } from '../context.js'
 import { resolveVoiceMentions } from '../../services/character-voice-references.js'
+import { storeStoryboardDraftBatch, validateStoryboardRows, type StoryboardDraftRow } from '../../services/storyboard-draft.js'
 
 /**
  * Normalisasi penanda sub-shot (misal 【镜头1】 -> 【Shot 1】) jika bukan bahasa Mandarin
@@ -309,7 +310,7 @@ const storyboardFields = z.object({
 
 const saveStoryboards = createTool({
   id: 'save_storyboards',
-  description: 'Save storyboards for this episode. Call in batches of at most 8 storyboards: the first batch must set replace_existing: true (clears all old storyboards for the episode, then writes), every following batch omits replace_existing (appends). Rows are upserted by shot_number, so overlapping batches and retries never create duplicates.',
+  description: 'Save storyboard rows for this episode, one row per camera cut. Call in batches of at most 8 rows. During Generate Storyboard, rows are staged in an isolated draft: the first batch may set replace_existing: true, later batches omit it, and nothing in the episode changes until finalize_storyboards succeeds. Rows are upserted by shot_number, so overlapping batches and retries never create duplicates.',
   inputSchema: z.object({
     replace_existing: z.boolean().optional(),
     storyboards: z.array(storyboardFields),
@@ -334,6 +335,40 @@ const saveStoryboards = createTool({
       if (sb.video_prompt) sb.video_prompt = sanitizeShotTags(sb.video_prompt, lang)
       await validateVideoPromptVoices(sb.video_prompt, dramaId, sb.character_ids)
     }
+
+    // Generate Storyboard uses an isolated per-request draft. Nothing in the
+    // episode is replaced until finalize_storyboards succeeds.
+    const draft = getStoryboardDraft(context?.requestContext)
+    if (draft) {
+      try {
+        const staged = await storeStoryboardDraftBatch(draft, storyboards as StoryboardDraftRow[], {
+          replaceExisting: replace_existing === true,
+        })
+        logTaskSuccess('StoryboardTool', 'draft-batch-stored', {
+          episodeId,
+          requestId: draft.requestId,
+          count: staged.count,
+          draftCount: staged.draftCount,
+          shotNumbers: staged.shotNumbers.join(','),
+        })
+        return {
+          message: `Draft accepted: ${staged.count} shots staged, ${staged.draftCount} in this request. Old storyboards remain unchanged until finalize_storyboards.`,
+          count: staged.count,
+          draft_count: staged.draftCount,
+          shot_numbers: staged.shotNumbers,
+          draft: true,
+        }
+      } catch (error: any) {
+        logTaskProgress('StoryboardTool', 'draft-batch-rejected', {
+          episodeId,
+          requestId: draft.requestId,
+          error: error?.message,
+          issues: error?.issues,
+        })
+        return { error: error?.message || 'Storyboard batch rejected', issues: error?.issues || [], draft: true }
+      }
+    }
+
     if (replace_existing === true) {
       const existingStoryboardRows = await db.select().from(schema.storyboards)
         .where(eq(schema.storyboards.episodeId, episodeId))
@@ -410,6 +445,52 @@ const saveStoryboards = createTool({
       totalDuration,
     })
     return { message: `Saved ${storyboards.length} storyboards`, count: storyboards.length, total_duration: totalDuration }
+  },
+})
+
+const finalizeStoryboards = createTool({
+  id: 'finalize_storyboards',
+  description: 'Mark the validated storyboard draft complete after the last save_storyboards batch. The application saves it atomically after generation succeeds.',
+  inputSchema: z.object({}),
+  execute: async (_input, context) => {
+    const ids = requireIds(context)
+    if ('error' in ids) return ids
+    const { episodeId } = ids
+    const draft = getStoryboardDraft(context?.requestContext)
+    if (!draft) {
+      return { error: 'No isolated storyboard draft exists for this request. Use save_storyboards before finalize_storyboards.' }
+    }
+    if (draft.rows.size === 0) {
+      return { error: 'The storyboard draft is empty. Save all shot batches before finalize_storyboards.' }
+    }
+
+    try {
+      const rows = [...draft.rows.values()]
+      validateStoryboardRows(rows, { requireComplete: true })
+      const alreadyFinalized = draft.finalized
+      draft.finalized = true
+      const totalDuration = rows.reduce((sum, row) => sum + (row.duration ?? 0), 0)
+      logTaskSuccess('StoryboardTool', 'draft-ready', {
+        episodeId,
+        requestId: draft.requestId,
+        count: rows.length,
+      })
+      return {
+        finalized: true,
+        message: `Storyboard draft complete: ${rows.length} shots ready to save.`,
+        count: rows.length,
+        total_duration: totalDuration,
+        ...(alreadyFinalized ? { already_finalized: true } : {}),
+      }
+    } catch (error: any) {
+      logTaskProgress('StoryboardTool', 'draft-finalize-rejected', {
+        episodeId,
+        requestId: draft.requestId,
+        error: error?.message,
+        issues: error?.issues,
+      })
+      return { error: error?.message || 'Storyboard finalization failed', issues: error?.issues || [], finalized: false }
+    }
   },
 })
 
@@ -514,4 +595,4 @@ const updateStoryboard = createTool({
   },
 })
 
-export const storyboardTools = { readStoryboardContext, saveStoryboards, updateStoryboard }
+export const storyboardTools = { readStoryboardContext, saveStoryboards, finalizeStoryboards, updateStoryboard }

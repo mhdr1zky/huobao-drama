@@ -7,6 +7,7 @@ import { buildAgentRequestContext } from '../agents/context.js'
 import { mastra } from '../mastra/index.js'
 import { success, badRequest } from '../utils/response.js'
 import { logTaskError, logTaskPayload, logTaskProgress, logTaskStart, logTaskSuccess } from '../utils/task-logger.js'
+import { createStoryboardDraft, finalizeStoryboardDraft } from '../services/storyboard-draft.js'
 
 const app = new Hono()
 
@@ -30,6 +31,12 @@ function getToolResult(entry: any) {
 function normalizeToolResult(entry: any) {
   const result = getToolResult(entry)
   return typeof result === 'string' ? result : JSON.stringify(result)
+}
+
+function parseToolResult(entry: any) {
+  const result = getToolResult(entry)
+  if (typeof result !== 'string') return result
+  try { return JSON.parse(result) } catch { return null }
 }
 
 // POST /agent/:type/chat — 非流式 Agent 对话
@@ -60,20 +67,22 @@ app.post('/:type/chat', async (c) => {
     return badRequest(c, 'Agent 不存在')
   }
 
-  const requestContext = buildAgentRequestContext({
-    episodeId: episode_id,
-    dramaId: drama_id,
-    modelOverride: body.model || undefined,
-    textConfigId: body.config_id || undefined,
-    language: body.language || undefined,
-  })
-
   const startTime = performance.now()
-
   try {
+    const storyboardDraft = agentType === 'storyboard_breaker'
+      ? await createStoryboardDraft({ episodeId: episode_id, dramaId: drama_id })
+      : undefined
+    const requestContext = buildAgentRequestContext({
+      episodeId: episode_id,
+      dramaId: drama_id,
+      modelOverride: body.model || undefined,
+      textConfigId: body.config_id || undefined,
+      language: body.language || undefined,
+      storyboardDraft,
+    })
     const result = await agent.generate(
       [{ role: 'user', content: message }],
-      { maxSteps: 20, requestContext },
+      { maxSteps: agentType === 'storyboard_breaker' ? 40 : 20, requestContext },
     )
 
     const elapsed = ((performance.now() - startTime) / 1000).toFixed(1)
@@ -87,7 +96,15 @@ app.post('/:type/chat', async (c) => {
         return badRequest(c, 'Naskah belum tersimpan. Jalankan ulang rewrite untuk menyimpan hasil lengkap.')
       }
     }
-    logTaskSuccess('Agent', agentType, { elapsedSeconds: elapsed })
+    if (storyboardDraft && !storyboardDraft.finalized) {
+      const results = result.steps?.flatMap(step => step.toolResults || []) ?? result.toolResults ?? []
+      const lastFinalize = [...results].reverse().find(entry =>
+        ['finalize_storyboards', 'finalizeStoryboards'].includes(normalizeToolName(entry)))
+      const reason = parseToolResult(lastFinalize)?.error
+        || 'Draf storyboard belum lengkap. Jalankan ulang Generate Storyboard.'
+      logTaskError('Agent', agentType, { elapsedSeconds: elapsed, reason: 'storyboard draft not finalized', detail: reason })
+      return badRequest(c, reason)
+    }
 
     // 收集所有 tool calls 和 results
     const toolCalls = result.toolCalls || []
@@ -107,6 +124,9 @@ app.post('/:type/chat', async (c) => {
       toolResults: normalizedToolResults.map((tr: any) => tr.toolName),
     })
     logTaskPayload('Agent', `${agentType} tool-results`, normalizedToolResults)
+
+    if (storyboardDraft) finalizeStoryboardDraft(storyboardDraft)
+    logTaskSuccess('Agent', agentType, { elapsedSeconds: elapsed })
 
     return success(c, {
       type: 'done',

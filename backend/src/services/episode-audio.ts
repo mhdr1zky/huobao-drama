@@ -1,18 +1,23 @@
 import { createHash, randomUUID } from 'node:crypto'
 import fs from 'node:fs/promises'
 import path from 'node:path'
-import { and, asc, eq, isNull } from 'drizzle-orm'
+import { and, asc, eq, isNull, sql } from 'drizzle-orm'
 import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
 import { db, schema } from '../db/index.js'
 import { checkFfmpegSuite, ffmpeg } from '../utils/ffmpeg.js'
 import { STORAGE_ROOT } from '../utils/paths.js'
 import { now } from '../utils/response.js'
+import { logTaskError } from '../utils/task-logger.js'
 import { parseDialogueLine } from './elevenlabs-dialogue.js'
 import { probeMedia, resolveMediaAbsPath } from './ffmpeg-audio-mix.js'
 import { dialogueLines } from './shot-lip-sync.js'
+import { checkShotActionTiming } from './shot-action-timing.js'
 
 const { episodes, episodeAudioRevisions, storyboards } = schema
+
+/** Nama penanda master AI yang sudah memiliki BGM di dalamnya (jangan dicampur dua kali saat ekspor). */
+export const AUDIO_MASTER_BGM_NAME = 'audio-induk-ai-bgm.wav'
 const milliseconds = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER / 48)
 const range = z.object({ startMs: milliseconds, endMs: milliseconds })
 const turn = range.extend({ words: z.array(range.extend({ text: z.string().min(1) })).optional() })
@@ -135,6 +140,8 @@ function planTimeline(shots: Shot[], input: z.infer<typeof episodeAudioInput>, d
       item.turns.some(turn => turn.words && !insideRanges(turn.words, turn.startMs, turn.endMs))) {
       throw new HTTPException(400, { message: `Shot ${shot.storyboardNumber}: cocokkan giliran dengan dialog «Nama: ucapan» dan jaga semua kata tetap di dalam klip.` })
     }
+    const actionIssue = checkShotActionTiming(shot.videoPrompt, shot.storyboardNumber, item)
+    if (actionIssue) throw new HTTPException(400, { message: actionIssue })
     return { ...item, storyboardNumber: shot.storyboardNumber, dialogue }
   })
 }
@@ -233,4 +240,59 @@ export function releaseEpisodeAudio(episodeId: number, version: string) {
     db.update(episodeAudioRevisions).set({ releasedAt: now() }).where(eq(episodeAudioRevisions.id, current.revision.id)).run()
   }
   return episodeAudioState(episodeId)
+}
+
+export async function deleteEpisodeAudio(episodeId: number, version: string) {
+  const { revision, version: currentVersion } = episodeContext(episodeId)
+  if (version !== currentVersion) throw conflict()
+  if (!revision) return { ...episodeAudioState(episodeId), cleanupFailed: false }
+
+  const sameTake = and(eq(episodeAudioRevisions.episodeId, episodeId), eq(episodeAudioRevisions.audioUrl, revision.audioUrl))
+  const audioUrls = new Set([revision.audioUrl])
+  db.transaction(tx => {
+    const timestamp = now()
+    const revisions = tx.select({ timeline: episodeAudioRevisions.timeline }).from(episodeAudioRevisions).where(sameTake).all()
+    for (const saved of revisions) {
+      for (const item of JSON.parse(saved.timeline) as Timeline) {
+        if (audioUrls.has(item.audioUrl)) continue
+        audioUrls.add(item.audioUrl)
+        tx.update(storyboards).set({
+          audioUrl: null,
+          audioName: null,
+          dialogueTiming: null,
+          composedVideoUrl: sql`CASE WHEN nullif(${storyboards.videoUrl}, '') IS NOT NULL THEN NULL ELSE ${storyboards.composedVideoUrl} END`,
+          lipSyncVideoUrl: null,
+          updatedAt: timestamp,
+        }).where(and(
+          eq(storyboards.episodeId, episodeId), eq(storyboards.id, item.shotId), eq(storyboards.audioUrl, item.audioUrl),
+        )).run()
+      }
+    }
+    tx.delete(episodeAudioRevisions).where(sameTake).run()
+  })
+
+  // The original upload can be reused. Only remove the episode's own WAV copies.
+  const managedUrl = new RegExp(`^static/audio/episode-${episodeId}-[a-f0-9-]{36}/(?:master|shot-\\d+)\\.wav$`)
+  const directories = new Set<string>()
+  let cleanupFailed = false
+  for (const url of audioUrls) {
+    if (!managedUrl.test(url) || db.select({ id: storyboards.id }).from(storyboards).where(eq(storyboards.audioUrl, url)).get()) continue
+    const file = resolveMediaAbsPath(url)
+    try {
+      const root = await fs.realpath(STORAGE_ROOT)
+      const directory = await fs.realpath(path.dirname(file))
+      // A storage symlink may move the root, but an episode folder must resolve inside it.
+      if (directory !== path.join(root, 'audio', path.basename(path.dirname(file)))) {
+        throw new Error('Folder audio berada di luar lokasi penyimpanan episode.')
+      }
+      directories.add(directory)
+      await fs.unlink(path.join(directory, path.basename(file)))
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue
+      cleanupFailed = true
+      logTaskError('EpisodeAudio', 'delete-wav', { episodeId, url, error: (error as Error).message })
+    }
+  }
+  await Promise.all([...directories].map(directory => fs.rmdir(directory).catch(() => {})))
+  return { ...episodeAudioState(episodeId), cleanupFailed }
 }

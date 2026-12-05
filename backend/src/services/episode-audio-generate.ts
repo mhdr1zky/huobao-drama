@@ -9,12 +9,15 @@ import { db, schema } from '../db/index.js'
 import { checkFfmpegSuite, ffmpeg } from '../utils/ffmpeg.js'
 import { probeMedia, resolveMediaAbsPath } from './ffmpeg-audio-mix.js'
 import { callSoundEffects, callTextToDialogue, getElevenLabsSettings, transcribeDialogue, withElevenLabsKeys } from './elevenlabs.js'
-import { isSilentSoundEffect } from '../../../shared/video-audio.mjs'
+import { isNoMusicCue, isSilentSoundEffect, sanitizeSoundEffect } from '../../../shared/video-audio.mjs'
 import { planShotAudio } from './shot-audio.js'
+import { splitDialogueTakes } from './elevenlabs-dialogue.js'
+import { extractEpisodeDialogue } from './episode-dialogue-extract.js'
+import { buildBgmSegmentsFromEpisode, buildEpisodeAudioMixFilter } from './ffmpeg-merge.js'
 import { detectSilences } from './audio-chunking.js'
 import { alignEpisodeDialogue, findDialogueCut, type TimedTurn } from './episode-dialogue-alignment.js'
 import { getContentLanguage } from './app-settings.js'
-import { cutWav, episodeAudioState, getEpisodeAudioRevision, lockEpisodeAudio } from './episode-audio.js'
+import { AUDIO_MASTER_BGM_NAME, cutWav, episodeAudioState, getEpisodeAudioRevision, lockEpisodeAudio } from './episode-audio.js'
 
 const { episodes, storyboards } = schema
 
@@ -83,16 +86,27 @@ function concatSegmentsToWav(segments: Segment[], outputAbs: string): Promise<vo
 }
 
 /** Campur trek dialog dan SFX (ducking SFX terhadap dialog) menjadi satu file audio per shot. */
-function mixShotSegment(params: { dialogue: string | null; sfx: string | null; output: string }): Promise<void> {
+function mixShotSegment(params: {
+  dialogue: string | null
+  sfx: { file: string; startMs: number; endMs: number }[]
+  output: string
+}): Promise<void> {
   const hasDialogue = Boolean(params.dialogue)
-  const hasSfx = Boolean(params.sfx)
+  const hasSfx = params.sfx.length > 0
   return new Promise((resolve, reject) => {
     const cmd = ffmpeg()
     if (params.dialogue) cmd.input(params.dialogue)
-    if (params.sfx) cmd.input(params.sfx)
     const filters: string[] = []
     if (hasDialogue) filters.push('[0:a]aresample=48000,aformat=sample_fmts=s16:channel_layouts=stereo[dlg]')
-    if (hasSfx) filters.push(`[${hasDialogue ? 1 : 0}:a]aresample=48000,aformat=sample_fmts=s16:channel_layouts=stereo,volume=0.45[sfx]`)
+    if (hasSfx) {
+      const labels = params.sfx.map(({ file, startMs, endMs }, index) => {
+        cmd.input(file)
+        const label = `[sfx${index}]`
+        filters.push(`[${index + Number(hasDialogue)}:a]aresample=48000,aformat=sample_fmts=s16:channel_layouts=stereo,atrim=duration=${(endMs - startMs) / 1000},asetpts=PTS-STARTPTS,adelay=${startMs}:all=1,volume=0.45${label}`)
+        return label
+      })
+      filters.push(labels.length === 1 ? `${labels[0]}anull[sfx]` : `${labels.join('')}amix=inputs=${labels.length}:duration=longest:normalize=0[sfx]`)
+    }
     if (hasDialogue && hasSfx) {
       filters.push('[dlg]asplit=2[dlg_main][dlg_sc]')
       filters.push('[sfx][dlg_sc]sidechaincompress=threshold=0.03:ratio=4:attack=120:release=400[sfx_ducked]')
@@ -106,6 +120,90 @@ function mixShotSegment(params: { dialogue: string | null; sfx: string | null; o
     cmd.outputOptions(['-map', '[aout]', '-c:a', 'pcm_s16le', '-ar', '48000', '-ac', '2'])
     cmd.output(params.output).on('end', () => resolve()).on('error', reject).run()
   })
+}
+
+/** Campur BGM episode ke WAV induk dengan ducking terhadap dialog. */
+async function mixMasterBgm(params: {
+  episode: typeof schema.episodes.$inferSelect
+  master: string
+  output: string
+  clipTimings: { startSec: number; endSec: number }[]
+  silentRanges: { startSec: number; endSec: number }[]
+  durationSec: number
+}): Promise<boolean> {
+  const bgmSegments = buildBgmSegmentsFromEpisode(params.episode, params.clipTimings, params.durationSec)
+  if (!bgmSegments.length) return false
+  const plan = buildEpisodeAudioMixFilter({
+    totalDuration: params.durationSec,
+    bgmSegments,
+    bgmVolume: 0.25,
+    silentBgmRanges: params.silentRanges,
+    autoDucking: true,
+    keepVideoAudio: true,
+  })
+  if (!plan) return false
+  const cmd = ffmpeg().input(params.master)
+  plan.inputFiles.forEach((file, index) => {
+    cmd.input(file)
+    if (plan.loopFlags[index]) cmd.inputOptions(['-stream_loop', '-1'])
+  })
+  cmd.complexFilter(plan.filter)
+  cmd.outputOptions(['-map', '[aout]', '-c:a', 'pcm_s16le', '-ar', '48000', '-ac', '2'])
+  await new Promise<void>((resolve, reject) => {
+    cmd.output(params.output).on('end', () => resolve()).on('error', reject).run()
+  })
+  return true
+}
+
+function shotEffectCues(text: string, durationMs: number, shotNumber: number | null) {
+  return text.split(/\r?\n/).map(line => line.trim()).filter(Boolean).reduce<
+    { startMs: number; endMs: number; prompt: string }[]
+  >((cues, line) => {
+    const parts = line.match(/^\[SFX\s+(\d+(?:\.\d{1,3})?)\s*[-–]\s*(\d+(?:\.\d{1,3})?)\s*s?\]\s*(.+)$/i)
+    if (!parts) {
+      if (/^\[SFX\s/i.test(line)) throw new Error(`Shot ${shotNumber}: gunakan format [SFX 0.200-0.800] deskripsi efek.`)
+      const untimed = cues.find(cue => cue.startMs === 0 && cue.endMs === durationMs)
+      if (untimed) untimed.prompt += `\n${line}`
+      else cues.push({ startMs: 0, endMs: durationMs, prompt: line })
+      return cues
+    }
+    const startMs = Math.round(Number(parts[1]) * 1000)
+    const endMs = Math.round(Number(parts[2]) * 1000)
+    if (endMs <= startMs || endMs > durationMs) throw new Error(`Shot ${shotNumber}: waktu SFX «${parts[3]}» berada di luar durasi shot.`)
+    cues.push({ startMs, endMs, prompt: parts[3] })
+    return cues
+  }, [])
+}
+
+async function generateDialogueTake(
+  episodeId: number,
+  version: string,
+  shots: { id: number }[],
+  folder: string,
+) {
+  const plans: Awaited<ReturnType<typeof planShotAudio>>[] = []
+  for (const shot of shots) plans.push(await planShotAudio(shot.id, { allowMultipleTakes: true }))
+  const batches = splitDialogueTakes(plans.flatMap(plan => plan.payload.inputs))
+  const parts = []
+  for (const [index, inputs] of batches.entries()) {
+    if (episodeAudioState(episodeId).version !== version) {
+      throw new HTTPException(409, { message: 'Storyboard berubah. Muat ulang sebelum membuat Audio Induk.' })
+    }
+    const { audio } = await withElevenLabsKeys(key => callTextToDialogue({ ...plans[0].payload, inputs }, key))
+    const mp3 = path.join(folder, `take-${index}.mp3`)
+    const wav = path.join(folder, `take-${index}.wav`)
+    await fs.writeFile(mp3, audio)
+    await new Promise<void>((resolve, reject) => {
+      ffmpeg(mp3).noVideo().audioCodec('pcm_s16le').audioFrequency(48000).audioChannels(2)
+        .output(wav).on('end', () => resolve()).on('error', reject).run()
+    })
+    if (batches.length === 1) return wav
+    const pad = index < batches.length - 1 ? 150 : 0
+    parts.push({ shotId: 0, file: wav, durationMs: await probeDurationMs(wav) + pad })
+  }
+  const joined = path.join(folder, 'take.wav')
+  await concatSegmentsToWav(parts, joined)
+  return joined
 }
 
 async function measureDialogue(file: string, lines: string[], durationMs: number, language: string) {
@@ -150,8 +248,13 @@ export async function verifyEpisodeAudioMaster(episodeId: number, version: strin
   }
 }
 
-export async function generateEpisodeAudioMaster(episodeId: number, options: { includeSfx?: boolean } = {}) {
+export async function generateEpisodeAudioMaster(
+  episodeId: number,
+  options: { includeSfx?: boolean; includeBgm?: boolean; autoExtract?: boolean } = {},
+) {
   const includeSfx = options.includeSfx ?? true
+  const includeBgm = options.includeBgm ?? true
+  const autoExtract = options.autoExtract ?? true
   if (!Number.isSafeInteger(episodeId) || episodeId <= 0) throw new HTTPException(404, { message: 'Episode tidak ditemukan.' })
   requireIdle(episodeId)
   const episode = db.select().from(episodes).where(and(eq(episodes.id, episodeId), isNull(episodes.deletedAt))).get()
@@ -160,13 +263,32 @@ export async function generateEpisodeAudioMaster(episodeId: number, options: { i
   if (getEpisodeAudioRevision(episodeId)) throw new HTTPException(409, { message: 'Lepas kunci Audio Induk sebelum membuat ulang dengan AI.' })
   if (!getElevenLabsSettings().configured) throw new Error('Simpan API key ElevenLabs pada pengaturan suara terlebih dahulu.')
 
-  const shots = db.select().from(storyboards).where(and(eq(storyboards.episodeId, episodeId), isNull(storyboards.deletedAt)))
+  let shots = db.select().from(storyboards).where(and(eq(storyboards.episodeId, episodeId), isNull(storyboards.deletedAt)))
     .orderBy(asc(storyboards.storyboardNumber), asc(storyboards.id)).all()
   if (!shots.length) throw new Error('Buat storyboard terlebih dahulu sebelum membuat Audio Induk.')
 
-  const initial = episodeAudioState(episodeId)
-  const lines = initial.shots.flatMap(shot => shot.lines)
+  // Mark the episode busy before the (possibly slow) AI extraction step.
   active.add(episodeId)
+  let initial: ReturnType<typeof episodeAudioState>
+  try {
+    // Jika seluruh shot belum punya dialog, isi dulu dari naskah agar Audio Induk
+    // tidak berisi SFX/senyap saja. Sebagian dialog yang sudah ada tidak ditimpa.
+    if (autoExtract && shots.every(shot => !(shot.dialogue ?? '').trim())) {
+      const extraction = await extractEpisodeDialogue(episodeId)
+      if (extraction.filled) {
+        shots = db.select().from(storyboards).where(and(eq(storyboards.episodeId, episodeId), isNull(storyboards.deletedAt)))
+          .orderBy(asc(storyboards.storyboardNumber), asc(storyboards.id)).all()
+      } else if (extraction.reason === 'empty-output') {
+        throw new HTTPException(400, { message: 'Dialog belum berhasil diekstrak dari naskah. Periksa model teks pada pengaturan, atau isi dialog manual lalu coba lagi.' })
+      }
+    }
+    initial = episodeAudioState(episodeId)
+  } catch (error) {
+    active.delete(episodeId)
+    throw error
+  }
+
+  const lines = initial.shots.flatMap(shot => shot.lines)
   let tmpDir: string | undefined
   let masterAbs: string | undefined
   try {
@@ -178,24 +300,7 @@ export async function generateEpisodeAudioMaster(episodeId: number, options: { i
     const sources = new Map<number, { startMs: number; endMs: number }>()
     let takeWav = ''
     if (spokenShots.length) {
-      const plans: Array<Awaited<ReturnType<typeof planShotAudio>>> = []
-      for (const shot of spokenShots) plans.push(await planShotAudio(shot.id))
-      const inputs = plans.flatMap(plan => plan.payload.inputs)
-      if (inputs.reduce((sum, input) => sum + input.text.length, 0) > 2000 ||
-        new Set(inputs.map(input => input.voice_id)).size > 10) {
-        throw new Error('Satu take ElevenLabs mendukung hingga 2.000 karakter dan 10 suara. Bagi episode atau unggah satu take yang sudah direkam.')
-      }
-      if (episodeAudioState(episodeId).version !== initial.version) {
-        throw new HTTPException(409, { message: 'Storyboard berubah. Muat ulang sebelum membuat Audio Induk.' })
-      }
-      const { audio } = await withElevenLabsKeys(key => callTextToDialogue({ ...plans[0].payload, inputs }, key))
-      const takeMp3 = path.join(temp, 'take.mp3')
-      takeWav = path.join(temp, 'take.wav')
-      await fs.writeFile(takeMp3, audio)
-      await new Promise<void>((resolve, reject) => {
-        ffmpeg(takeMp3).noVideo().audioCodec('pcm_s16le').audioFrequency(48000).audioChannels(2)
-          .output(takeWav).on('end', () => resolve()).on('error', reject).run()
-      })
+      takeWav = await generateDialogueTake(episodeId, initial.version, spokenShots, temp)
       const duration = await probeDurationMs(takeWav)
       const { turns, events } = await measureDialogue(takeWav, lines, duration, language)
       const silences = await detectSilences(takeWav, 0.04)
@@ -214,7 +319,7 @@ export async function generateEpisodeAudioMaster(episodeId: number, options: { i
 
     const segments: Segment[] = []
     for (const shot of shots) {
-      const soundEffect = (shot.soundEffect ?? '').trim()
+      const soundEffect = sanitizeSoundEffect(shot.soundEffect ?? '', shot.description ?? '').trim()
       const wantsSfx = includeSfx && !isSilentSoundEffect(soundEffect) && soundEffect.length > 0
       const source = sources.get(shot.id)
       let dialogueFile: string | null = null
@@ -226,37 +331,60 @@ export async function generateEpisodeAudioMaster(episodeId: number, options: { i
       }
 
       // 2) SFX (bila ada cue efek suara non-hening).
-      let sfxFile: string | null = null
+      const effects: Parameters<typeof mixShotSegment>[0]['sfx'] = []
       if (wantsSfx) {
         // ElevenLabs menolak prompt di atas 450 karakter; sisakan ruang untuk instruksi tetap.
         const prefix = 'Create environmental ambience and Foley based on this storyboard. Exclude speech and music. '
-        const prompt = `${prefix}${soundEffect.slice(0, 450 - prefix.length)}`
-        const sfx = await withElevenLabsKeys(key => callSoundEffects(prompt, Math.max(0.5, durationMs / 1000), key))
-        sfxFile = path.join(temp, `shot-${shot.id}-sfx.mp3`)
-        await fs.writeFile(sfxFile, sfx)
+        for (const cue of shotEffectCues(soundEffect, durationMs, shot.storyboardNumber)) {
+          const prompt = `${prefix}${cue.prompt.slice(0, 450 - prefix.length)}`
+          const sfx = await withElevenLabsKeys(key => callSoundEffects(prompt, Math.max(0.5, (cue.endMs - cue.startMs) / 1000), key))
+          const file = path.join(temp, `shot-${shot.id}-sfx-${effects.length}.mp3`)
+          await fs.writeFile(file, sfx)
+          effects.push({ file, startMs: cue.startMs, endMs: cue.endMs })
+        }
       }
 
       // 3) Campur dialog + SFX menjadi satu segmen (atau senyap bila keduanya kosong).
-      if (!dialogueFile && !sfxFile) {
+      if (!dialogueFile && !effects.length) {
         const file = path.join(temp, `silence-${shot.id}.wav`)
         await writeSilenceWav(file, durationMs)
         segments.push({ shotId: shot.id, durationMs, file })
         continue
       }
       const file = path.join(temp, `shot-${shot.id}.wav`)
-      await mixShotSegment({ dialogue: dialogueFile, sfx: sfxFile, output: file })
+      await mixShotSegment({ dialogue: dialogueFile, sfx: effects, output: file })
       segments.push({ shotId: shot.id, durationMs, file })
     }
 
-    // Tulis WAV induk ke lokasi upload agar lolos validasi lockEpisodeAudio.
+    // Rangkai dialog + SFX dulu, lalu campur BGM (bila ada) sebelum dikunci.
+    const rawMasterAbs = path.join(temp, 'master-raw.wav')
+    await concatSegmentsToWav(segments, rawMasterAbs)
+    const rawMs = await probeDurationMs(rawMasterAbs)
+    const clipTimings: { startSec: number; endSec: number }[] = []
+    let cursorSec = 0
+    for (const segment of segments) {
+      const durationSec = segment.durationMs / 1000
+      clipTimings.push({ startSec: cursorSec, endSec: cursorSec + durationSec })
+      cursorSec += durationSec
+    }
+    const silentRanges = shots.flatMap((shot, index) => isNoMusicCue(shot.bgmPrompt) ? [clipTimings[index]] : [])
     const masterUrl = `static/uploads/${randomUUID()}.wav`
     masterAbs = resolveMediaAbsPath(masterUrl)
     await fs.mkdir(path.dirname(masterAbs), { recursive: true })
-    await concatSegmentsToWav(segments, masterAbs)
+    let bgmMixed = false
+    if (includeBgm) {
+      bgmMixed = await mixMasterBgm({
+        episode, master: rawMasterAbs, output: masterAbs,
+        clipTimings, silentRanges, durationSec: rawMs / 1000,
+      }).catch(error => {
+        throw new Error(`BGM Audio Induk gagal dicampur: ${(error as Error).message}`)
+      })
+    }
+    if (!bgmMixed) await fs.copyFile(rawMasterAbs, masterAbs)
     const masterMs = await probeDurationMs(masterAbs)
 
-    // Measure the final WAV with its inserted visual pauses and mixed sound effects.
-    const finalTurns = lines.length ? (await measureDialogue(masterAbs, lines, masterMs, language)).turns : []
+    // Measure the dialogue/SFX master before BGM so music lyrics cannot shift word alignment.
+    const finalTurns = lines.length ? (await measureDialogue(rawMasterAbs, lines, masterMs, language)).turns : []
     const byShot = mapShotTurns(initial.shots, finalTurns)
     let cursor = 0
     const timelineShots = segments.map((segment, index) => {
@@ -269,7 +397,8 @@ export async function generateEpisodeAudioMaster(episodeId: number, options: { i
     return await lockEpisodeAudio(episodeId, {
       version: initial.version,
       audioUrl: masterUrl,
-      audioName: 'audio-induk-ai.wav',
+      // Suffix marks that BGM is already baked in, so export must not mix it twice.
+      audioName: bgmMixed ? AUDIO_MASTER_BGM_NAME : 'audio-induk-ai.wav',
       shots: timelineShots,
     })
   } finally {

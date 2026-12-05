@@ -1029,7 +1029,11 @@ async function runComfyWorkflowTask(
 
   if (!chunks.length) {
     if (isH3 || preset === 'wan_s2v') {
-      params.comfyVideoSize = getComfyVideoSize(params.resolution, params.aspectRatio)
+      const verticalDialogue = preset === PI_H3_PRESET && params.aspectRatio === '9:16'
+        && multishot?.shots.some(shot => shot.turns.some(turn => !turn.offscreen))
+      params.comfyVideoSize = verticalDialogue
+        ? { width: 576, height: 1024 }
+        : getComfyVideoSize(params.resolution, params.aspectRatio)
     }
     if (fullAudioAbs && preset !== 'lipsync_postpass') {
       chunks = (await splitAudioIntoChunks(fullAudioAbs, chunkWorkDir, {
@@ -1154,7 +1158,10 @@ async function runComfyWorkflowTask(
         height: Math.ceil(requestedRenderSize.height / 32) * 32,
       }
       if (preset === PI_H3_PRESET && renderSize) {
-        const maxPixels = fullAudioAbs ? 600_000 : 1_500_000
+        const hasDialogue = multishot
+          ? multishot.shots.some(shot => shot.turns.length > 0)
+          : lipSync ? !lipSync.silentShot && Boolean(lipSync.dialogue.trim()) : Boolean(fullAudioAbs)
+        const maxPixels = hasDialogue ? 600_000 : 1_500_000
         const scale = Math.min(1, Math.sqrt(maxPixels / (renderSize.width * renderSize.height)))
         renderSize.width = Math.floor(renderSize.width * scale / 32) * 32
         renderSize.height = Math.floor(renderSize.height * scale / 32) * 32

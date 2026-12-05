@@ -16,7 +16,10 @@ export class ApiError extends Error {
 
 async function req<T = any>(method: string, path: string, body?: any): Promise<T> {
   const opts: RequestInit = { method, headers: { 'Content-Type': 'application/json' } }
-  if (body) opts.body = JSON.stringify(body)
+  if (body instanceof FormData) {
+    opts.headers = undefined
+    opts.body = body
+  } else if (body) opts.body = JSON.stringify(body)
 
   const start = performance.now()
   console.log(`%c[API] %c${method} %c${path}`, 'color:#888', 'color:#4fc3f7;font-weight:bold', 'color:#ccc', path === '/settings/elevenlabs' ? '[redacted]' : body || '')
@@ -74,14 +77,17 @@ export const episodeAPI = {
   audioMaster: (id: number) => api.get<EpisodeAudioState>(`/episodes/${id}/audio-master`),
   lockAudioMaster: (id: number, data: { version: string; audioUrl: string; audioName: string; shots: EpisodeAudioShot[] }) =>
     api.put<EpisodeAudioState>(`/episodes/${id}/audio-master`, data),
+  deleteAudioMaster: (id: number, version: string) =>
+    api.del<EpisodeAudioState & { cleanupFailed: boolean }>(`/episodes/${id}/audio-master?version=${encodeURIComponent(version)}`),
   releaseAudioMaster: (id: number, version: string) => api.post<EpisodeAudioState>(`/episodes/${id}/audio-master/release`, { version }),
-  generateAudioMaster: (id: number, opts?: { include_sfx?: boolean }) =>
+  generateAudioMaster: (id: number, opts?: { include_sfx?: boolean; include_bgm?: boolean; auto_extract?: boolean }) =>
     api.post<EpisodeAudioState>(`/episodes/${id}/audio-master/generate`, opts || {}),
   verifyAudioMaster: (id: number, version: string) =>
     api.post<EpisodeAudioState>(`/episodes/${id}/audio-master/verify`, { version }),
   previewMultishot: (id: number, selection: MultishotSelection) => api.post<MultishotPreview>(`/episodes/${id}/multishot/preview`, selection),
   suggestDialogueMultishot: (id: number, shotId: number) => api.get<{ suggestion: MultishotSuggestion | null }>(`/episodes/${id}/multishot/suggest/${shotId}`),
   multishotHistory: (id: number) => api.get<MultishotHistory[]>(`/episodes/${id}/multishot`),
+  reviewMultishotCuts: (id: number, taskId: number) => api.get<MultishotCutReview>(`/episodes/${id}/multishot/${taskId}/cuts`),
   renderMultishot: (id: number, options: MultishotRequest) => api.post<{ id: number }>(`/episodes/${id}/multishot/render`, options),
   approveMultishot: (id: number, taskId: number) => api.post<{ id: number }>(`/episodes/${id}/multishot/${taskId}/approve`),
   pipelineStatus: (id: number) => api.get(`/episodes/${id}/pipeline-status`),
@@ -127,6 +133,11 @@ export type MultishotSuggestion = { selection: MultishotSelection; plan: Multish
 export type MultishotRequest = MultishotSelection & {
   version: string; requestId: string; configId?: number; vastInstanceId?: number; vastOfferId?: number; aspectRatio?: string; forceNew?: boolean
 }
+export interface MultishotCutReview {
+  cuts: { shotNumber: number; expectedMs: number; actualMs: number | null }[]
+  extraCutsMs: number[]
+}
+
 export interface MultishotHistory {
   id: number
   status: string
@@ -167,7 +178,36 @@ export interface ShotReviewEntry {
   through_note_id: number | null
 }
 
+export interface ShotPostprocessJob {
+  id: number
+  status: string
+  stage: string | null
+  video: string | null
+  error: string | null
+  applied: boolean
+}
+
+export interface LipSyncMeasurement {
+  fps: number
+  frames: number
+  faceCoverage: number
+  speakingOpening: number | null
+  silentOpening: number | null
+  correlation: number | null
+  bestLagFrames: number | null
+}
+
 export const storyboardAPI = {
+  measureLipSync: (id: number, audio: File, offset: number) => {
+    const form = new FormData()
+    form.set('audio', audio)
+    form.set('offset', String(offset))
+    return api.post<LipSyncMeasurement>(`/storyboards/${id}/lipsync-review`, form)
+  },
+  postprocessHistory: (id: number) => api.get<ShotPostprocessJob[]>(`/storyboards/${id}/postprocess`),
+  startPostprocess: (id: number, options: { faceIds: number[]; upscale: boolean; configId?: number; vastInstanceId?: number }) =>
+    api.post<{ taskId: number }>(`/storyboards/${id}/postprocess`, options),
+  applyPostprocess: (id: number, taskId: number) => api.post(`/storyboards/${id}/postprocess/${taskId}/apply`, {}),
   dialogueTiming: (id: number) => api.get<ShotDialogueTiming>(`/storyboards/${id}/dialogue-timing`),
   saveDialogueTiming: (id: number, version: string, timings: DialogueTimingRange[]) =>
     api.put<ShotDialogueTiming>(`/storyboards/${id}/dialogue-timing`, { version, timings }),
@@ -295,7 +335,7 @@ export const uploadAPI = {
   audio: (f: File) => uploadReq<{ url: string; path: string }>('/upload/audio', f),
 }
 export const mergeAPI = {
-  merge: (epId: number, storyboardIds?: number[], audioOptions?: { use_mixed_audio?: boolean; include_bgm?: boolean; bgm_volume?: number; auto_ducking?: boolean; keep_video_audio?: boolean; reviewed_render_token?: string }) =>
+  merge: (epId: number, storyboardIds?: number[], audioOptions?: { use_mixed_audio?: boolean; include_bgm?: boolean; bgm_volume?: number; auto_ducking?: boolean; keep_video_audio?: boolean; include_subtitles?: boolean; frame_rate?: number; reviewed_render_token?: string }) =>
     api.post(`/merge/episodes/${epId}/merge`, {
       ...(storyboardIds?.length ? { storyboard_ids: storyboardIds } : {}),
       ...(audioOptions || {}),

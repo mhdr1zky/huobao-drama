@@ -16,19 +16,30 @@
       <label class="audio-master-sfx-toggle">
         <input v-model="includeSfx" type="checkbox" /> {{ t('includeSfx') }}
       </label>
+      <label class="audio-master-sfx-toggle">
+        <input v-model="includeBgm" type="checkbox" /> {{ t('includeBgm') }}
+      </label>
+      <label class="audio-master-sfx-toggle">
+        <input v-model="autoExtract" type="checkbox" /> {{ t('autoExtract') }}
+      </label>
     </div>
     <Teleport to="body">
       <div v-if="generating" class="am-overlay" role="status" aria-live="polite">
         <div class="am-card">
           <div class="am-spinner" aria-hidden="true"></div>
           <strong>{{ t('generatingTitle') }}</strong>
-          <p class="am-sub dim">{{ t('genSub', { n: dialogueShotCount }) }}</p>
+          <p class="am-sub dim">{{ autoExtract && !dialogueShotCount ? t('genSubPrepare') : t('genSub', { n: dialogueShotCount }) }}</p>
           <div class="am-dots" aria-hidden="true"><span></span><span></span><span></span></div>
         </div>
       </div>
     </Teleport>
     <p v-if="audioUrl && audioUrl !== state?.revision?.audioUrl">{{ t('draftRecording') }}</p>
     <audio v-if="audioUrl" ref="player" :src="`/${audioUrl}`" controls @loadedmetadata="readDuration" />
+    <button v-if="state?.revision" type="button" class="btn btn-sm btn-danger" :disabled="busy" @click="showDeleteConfirm = true">
+      {{ t('deleteMaster') }}
+    </button>
+    <ConfirmDialog :open="showDeleteConfirm" :title="t('deleteMaster')" :message="t('deleteConfirm')"
+      :loading="busy" @confirm="deleteMaster" @cancel="!busy && (showDeleteConfirm = false)" />
     <div v-if="state?.revision && !state.stale && dialogueShotCount" class="audio-master-range">
       <button v-if="!hasWordTiming" class="btn btn-sm" type="button" :disabled="busy" @click="verifyTiming">
         {{ verifying ? t('verifying') : t('verifyTiming') }}
@@ -94,6 +105,7 @@
 </template>
 
 <script setup lang="ts">
+import ConfirmDialog from '~/components/ConfirmDialog.vue'
 import { startAiFeedback } from '~/composables/useAiFeedback'
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -122,10 +134,17 @@ const { t } = useI18n({ useScope: 'local', fallbackLocale: 'id', messages: {
     incomplete: 'Isi semua batas klip dan awal serta akhir setiap ucapan.',
     saved: 'Audio Induk terkunci. Potongan WAV sekarang tersedia di setiap shot.',
     released: 'Kunci dilepas. Potongan WAV masih tersedia dan audio tiap shot bisa diedit kembali.', failed: 'Audio Induk tidak dapat dimuat.',
+    deleteMaster: 'Hapus Audio Induk',
+    deleteConfirm: 'Audio Induk dan potongan WAV dari rekaman ini akan dihapus. Naskah dan dialog storyboard tetap tersimpan.',
+    deleted: 'Audio Induk dihapus. Anda bisa membuat Audio Induk baru atau mengunggah WAV.',
+    deleteCleanupFailed: 'Audio Induk sudah dilepas dari episode, tetapi sebagian file WAV gagal dihapus dari penyimpanan.',
     generateAi: 'Buat Audio Induk dengan AI', generatingShort: 'Membuat…', generatingTitle: 'Membuat Audio Induk dengan AI',
-    generateAiHelp: 'ElevenLabs membuat satu take dan memeriksa waktu kata pada take serta WAV akhir sebelum audio dikunci. Proses memakai kredit ElevenLabs.',
-    includeSfx: 'Sertakan efek suara',
-    genSub: '{n} shot berdialog', generated: 'Audio Induk terkunci. Dengarkan hasilnya, lalu lanjut ke Produksi Video.',
+    generateAiHelp: 'Jika dialog masih kosong, aplikasi mengekstraknya dari naskah. Dialog panjang dibagi di batas giliran, lalu digabung. Waktu kata, jeda, efek suara, dan BGM diselaraskan sebelum audio dikunci. Proses memakai kredit ElevenLabs.',
+    includeSfx: 'Sertakan efek suara', includeBgm: 'Sertakan BGM (jika diunggah)',
+    autoExtract: 'Isi dialog otomatis dari naskah (bila semua shot masih kosong)',
+    genSub: '{n} shot berdialog', genSubPrepare: 'Menyiapkan dialog dari naskah, lalu membuat audio…',
+    generated: 'Audio Induk terkunci. Dengarkan hasilnya, lalu lanjut ke Produksi Video.',
+    generatedExtracted: 'Dialog diekstrak dari naskah, lalu Audio Induk dikunci. Periksa dialog tiap shot bila perlu.',
   },
   en: {
     title: 'Master audio', locked: 'Locked', stale: 'Needs review', needsStoryboard: 'Create a storyboard to set the audio boundaries for each shot.',
@@ -148,10 +167,17 @@ const { t } = useI18n({ useScope: 'local', fallbackLocale: 'id', messages: {
     incomplete: 'Fill in each clip boundary and each speech start and end.',
     saved: 'Master audio locked. The WAV slices are now available on each shot.',
     released: 'Lock released. The WAV slices remain available and shot audio is editable again.', failed: 'Could not load master audio.',
+    deleteMaster: 'Delete master audio',
+    deleteConfirm: 'The master audio and WAV slices from this take will be deleted. The script and storyboard dialogue will be kept.',
+    deleted: 'Master audio deleted. You can generate a new master or upload a WAV.',
+    deleteCleanupFailed: 'The master audio was removed from the episode, but some WAV files could not be deleted from storage.',
     generateAi: 'Generate master audio with AI', generatingShort: 'Generating…', generatingTitle: 'Generating master audio with AI',
-    generateAiHelp: 'ElevenLabs generates one take and checks word timing in the take and the final WAV before locking. This uses ElevenLabs credits.',
-    includeSfx: 'Include sound effects',
-    genSub: '{n} shots with dialogue', generated: 'Master audio locked. Listen, then continue to Video Production.',
+    generateAiHelp: 'If all dialogue fields are empty, the app extracts dialogue from the script. Long dialogue is split between turns and joined. Word timing, pauses, sound effects, and BGM are aligned before locking. This uses ElevenLabs credits.',
+    includeSfx: 'Include sound effects', includeBgm: 'Include BGM (when uploaded)',
+    autoExtract: 'Fill dialogue from the script automatically (when all shots are empty)',
+    genSub: '{n} shots with dialogue', genSubPrepare: 'Preparing dialogue from the script, then generating audio…',
+    generated: 'Master audio locked. Listen, then continue to Video Production.',
+    generatedExtracted: 'Dialogue was extracted from the script, then the master audio was locked. Review each shot dialogue if needed.',
   },
 } })
 
@@ -168,9 +194,12 @@ const durationMs = ref(0)
 const busy = ref(false)
 const error = ref('')
 const message = ref('')
+const showDeleteConfirm = ref(false)
 const generating = ref(false)
 const verifying = ref(false)
 const includeSfx = ref(true)
+const includeBgm = ref(true)
+const autoExtract = ref(true)
 const previewShotId = ref<number | null>(null)
 const previewShot = computed(() => state.value?.revision?.timeline.find(shot => shot.shotId === previewShotId.value))
 
@@ -216,15 +245,20 @@ async function generateAi() {
   error.value = ''
   message.value = ''
   const feedback = startAiFeedback('audio')
+  const hadDialogue = dialogueShotCount.value
   try {
-    const result = await episodeAPI.generateAudioMaster(props.episodeId, { include_sfx: includeSfx.value })
+    const result = await episodeAPI.generateAudioMaster(props.episodeId, {
+      include_sfx: includeSfx.value,
+      include_bgm: includeBgm.value,
+      auto_extract: autoExtract.value,
+    })
     apply(result)
-    message.value = t('generated')
+    message.value = !hadDialogue && dialogueShotCount.value ? t('generatedExtracted') : t('generated')
     feedback.success()
     emit('saved')
   } catch (cause) {
     error.value = cause instanceof Error ? cause.message : t('failed')
-    feedback.failure(cause)
+    feedback.failure(cause, error.value)
   } finally {
     generating.value = false
   }
@@ -356,6 +390,23 @@ function release() {
     apply(await episodeAPI.releaseAudioMaster(props.episodeId, state.value.version))
     message.value = t('released')
     emit('saved')
+  })
+}
+
+function deleteMaster() {
+  return perform(async () => {
+    const current = state.value
+    try {
+      if (!current?.revision) return
+      player.value?.pause()
+      const result = await episodeAPI.deleteAudioMaster(props.episodeId, current.version)
+      apply(result)
+      if (result.cleanupFailed) error.value = t('deleteCleanupFailed')
+      else message.value = t('deleted')
+      emit('saved')
+    } finally {
+      showDeleteConfirm.value = false
+    }
   })
 }
 </script>

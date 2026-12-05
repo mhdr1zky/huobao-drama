@@ -786,6 +786,9 @@
                     :generate-blocking="renderBlenderBlockingAction"
                     :generation-task="keyframeGenerationTask"
                     :references="keyframeReferences"
+                    :position-stills="positionStillOptions"
+                    :position-still="positionStillPath"
+                    @update:position-still="positionStillPath = $event"
                     :keyframe-from-character="keyframeFromCharacter"
                     :video-references="videoReferencePreview"
                     :facial-continuity="shotFacialContinuity"
@@ -805,6 +808,12 @@
                     @save-facial-continuity="saveFacialContinuity(selectedSb)"
                     @saved="refresh"
                   />
+                  <ShotPostprocess v-if="isComfyPodVideo && hasVid(selectedSb)" :key="`post-${selectedSb.id}`"
+                    :shot-id="selectedSb.id" :faces="getStoryboardCharacters(selectedSb).filter(characterFaceReference)"
+                    :config-id="selectedVideoConfig?.id" :managed-vast="usesManagedVast(selectedVideoConfig)"
+                    :media-url="videoSourceUrl" @applied="refreshPostprocessedShot" />
+                  <ShotLipSyncReview v-if="hasVid(selectedSb) && selectedSb.dialogue" :key="`lip-review-${selectedSb.id}`"
+                    :shot-id="selectedSb.id" />
                   <EpisodeMultishot v-if="canShowMultishot" :key="`multishot-${epId}`" :episode-id="epId"
                     :focus-shot-id="selectedSb.id"
                     :can-render="isComfyPodVideo" :revision="multishotRevision"
@@ -1392,6 +1401,17 @@
                   <label class="flex items-center gap-1 text-xs" title="Campurkan BGM episode">
                     <input v-model="mergeAudioOpts.include_bgm" type="checkbox" />
                     <span>BGM</span>
+                  </label>
+                  <label v-if="audioMasterStatus === 'locked'" class="flex items-center gap-1 text-xs">
+                    <input v-model="mergeAudioOpts.include_subtitles" type="checkbox" />
+                    {{ t('videoWorkspace.exportSubtitles') }}
+                  </label>
+                  <label class="flex items-center gap-1 text-xs">
+                    {{ t('videoWorkspace.exportFrameRate') }}
+                    <select v-model.number="mergeAudioOpts.frame_rate" class="input">
+                      <option :value="24">24 fps</option>
+                      <option :value="60">60 fps</option>
+                    </select>
                   </label>
                   <label v-if="mergeAudioOpts.include_bgm && episodeHasBgm" class="flex items-center gap-1 text-xs">
                     <span>Volume BGM {{ Math.round(mergeAudioOpts.bgm_volume * 100) }}%</span>
@@ -2051,6 +2071,7 @@ import { ApiError, api, dramaAPI, episodeAPI, storyboardAPI, characterAPI, scene
 import { startTour, autoTour } from '~/composables/useTour'
 import { useAgent } from '~/composables/useAgent'
 import { resolveTextModelSelection } from '~/utils/text-model-selection'
+import { writeClipboardText } from '~/utils/clipboard'
 import { toastError, mapError, MODERATION_RE } from '~/composables/useToast'
 import LocaleSwitcher from '~/components/LocaleSwitcher.vue'
 import ConfirmDialog from '~/components/ConfirmDialog.vue'
@@ -2069,6 +2090,8 @@ import AudioPdfExportModal from '~/components/AudioPdfExportModal.vue'
 import AudioProductionModal from '~/components/AudioProductionModal.vue'
 import EpisodeAnchorModal from '~/components/EpisodeAnchorModal.vue'
 import ExternalVideoImportModal from '~/components/ExternalVideoImportModal.vue'
+import ShotPostprocess from '~/components/ShotPostprocess.vue'
+import ShotLipSyncReview from '~/components/ShotLipSyncReview.vue'
 import AudioImportModal from '~/components/AudioImportModal.vue'
 import AudioVoiceSettings from '~/components/AudioVoiceSettings.vue'
 import { isNoMusicCue, nativeAudioPrompt, parseDialogueSpeaker } from '../../../../shared/video-audio.mjs'
@@ -2605,7 +2628,7 @@ async function copyAssetFinalPrompt() {
   const text = assetPromptDraft.value || assetFinalPrompt.value
   if (!text) return
   try {
-    await navigator.clipboard.writeText(text)
+    await writeClipboardText(text)
     toast.success(t('episode.asset.promptCopied'))
   } catch {
     toast.error(t('episode.asset.copyFailed'))
@@ -2792,7 +2815,7 @@ async function copyVideoDiagnostics(id) {
 async function copyTaskDiagnostics(taskId) {
   try {
     const info = await taskAPI.diagnostics(taskId)
-    await navigator.clipboard.writeText(JSON.stringify(info, null, 2))
+    await writeClipboardText(JSON.stringify(info, null, 2))
     toast.success(t('episode.recovery.copied'))
   } catch (error) { toastError(error) }
 }
@@ -3009,6 +3032,15 @@ const isComfyPodVideo = computed(() => {
   return ['vastai', 'comfyui'].includes(config?.provider || '')
     || (config?.provider === 'runpod' && !(config.base_url || config.baseUrl || '').includes('api.runpod.ai/v2'))
 })
+function usesManagedVast(config) {
+  const endpoint = config?.base_url || config?.baseUrl || ''
+  return config?.provider === 'vastai' && (!endpoint || /^https?:\/\/console\.vast\.ai(?:[/:]|$)/i.test(endpoint))
+}
+
+async function refreshPostprocessedShot() {
+  mergeAudioOpts.frame_rate = 60
+  await refresh()
+}
 const refImageLimit = computed(() => isWan3Video.value ? 10 : 9)
 
 // 本次生成的生效配置（模型/分辨率/时长），用于右侧小结与批量确认弹窗
@@ -4027,7 +4059,7 @@ function doBreakdown() {
 
   let promptMsg = ''
   if (locale.value === 'id') {
-    promptMsg = `Silakan baca naskah episode saat ini dan pecah menjadi segmen storyboard, serta buatkan video_prompt sekaligus untuk setiap segmen.
+    promptMsg = `Silakan baca naskah episode saat ini dan pecah menjadi baris storyboard, satu baris untuk SATU potongan kamera, serta buatkan video_prompt sekaligus untuk setiap baris.
 Model video saat ini: ${effectiveVideoModelLabel.value}. Sesuaikan video_prompt dengan karakteristik visual model tersebut.
 
 Karakter yang ada di episode: ${charList}
@@ -4035,14 +4067,18 @@ Adegan yang ada di episode: ${sceneList}
 Properti yang ada di episode: ${propList}
 
 Aturan format dan pengikatan (SANGAT PENTING):
-- Deskripsikan sub-shot di dalam description menggunakan format 【Shot 1】【Shot 2】... (JANGAN pernah gunakan karakter Cina seperti 【镜头】).
-- Tulis aksi visual terlebih dahulu, lalu dialog/narasi di dalam format 【Shot N】 terkait.
-- Setiap segmen harus mengikat character_ids dari daftar karakter di atas jika karakternya muncul.
-- Setiap segmen sedapat mungkin mencocokkan scene_id dari daftar adegan di atas.
+- Satu baris = satu potongan kamera. Jangan menggabungkan beberapa potongan, sudut, atau sub-shot dalam satu baris dan jangan memakai penanda 【Shot N】 di description. Pergantian penutur, reaksi, atau sudut baru menjadi baris baru.
+- Isi shot_type, angle, movement, duration, description, result, dialogue, image_prompt, dan video_prompt dengan lengkap.
+- Setiap baris yang memuat dialog tokoh wajib memakai tepat satu shot_type: Medium Close-up, Close-up, atau Extreme Close-up. Medium Shot, Wide Shot, Two Shot, campuran ukuran, dan label tak dikenal tidak sah untuk dialog. Shot lebar hanya untuk suasana/aksi tanpa dialog.
+- Simpan dialog di dialogue dengan format Nama: "ucapan", satu penutur per baris, nama persis dari daftar karakter, dan urutan kalimat sesuai naskah. Pertahankan penanda (O.S.) dan Narration:; jangan menampilkan mulut penutur di luar frame.
+- Tulis kondisi pembuka dan urutan aksi yang terlihat di description. Letakkan menoleh, menunduk, tersenyum, atau meraih properti di jeda, bukan di tengah suku kata. Catat posisi kiri/kanan layar, arah hadap, latar, dan kondisi akhir di result untuk baris berikutnya.
+- Arahkan pandangan ke lawan bicara atau objek, bukan ke lensa. Untuk dua tokoh duduk bersebelahan, gunakan satu shot frontal dengan kepala saling menoleh dan pertahankan arah layar saat potong.
+- Setiap baris harus mengikat character_ids dari daftar karakter di atas jika karakternya muncul.
+- Setiap baris sedapat mungkin mencocokkan scene_id dari daftar adegan di atas.
 - Ikat prop_ids jika ada properti kunci yang muncul.
 - Hanya shot lingkungan kosong murni yang boleh tanpa karakter.`
   } else if (locale.value === 'en') {
-    promptMsg = `Please break down the script of this episode into storyboard segments, and generate video_prompt for each segment simultaneously.
+    promptMsg = `Please break down the script of this episode into storyboard rows — one row per SINGLE camera cut — and generate video_prompt for each row simultaneously.
 Video model: ${effectiveVideoModelLabel.value}. Adjust video_prompt to this model's visual characteristics.
 
 Existing characters: ${charList}
@@ -4050,21 +4086,31 @@ Existing scenes: ${sceneList}
 Existing props: ${propList}
 
 Binding & formatting requirements (MANDATORY):
-- Describe sub-shots inside description using 【Shot 1】【Shot 2】... (NEVER use Chinese characters like 【镜头】).
-- Write visual actions first, then dialogue/narration within the corresponding 【Shot N】 tag.
+- One row = one camera cut. Never combine several cuts, angles, or sub-shots in one row, and never use 【Shot N】 markers in description. A speaker change, a reaction, or a new angle becomes a new row.
+- Fill shot_type, angle, movement, duration, description, result, dialogue, image_prompt, and video_prompt completely.
+- Any row with character dialogue must use exactly one shot_type: Medium Close-up, Close-up, or Extreme Close-up. Medium Shot, Wide Shot, Two Shot, mixed sizes, and unknown labels are invalid for dialogue. Wide shots are only for atmosphere/action without dialogue.
+- Keep dialogue in the dialogue field as Name: "line", one speaker per row, exact character names, and source wording order. Preserve (O.S.) and Narration: markers; never show the off-screen speaker's mouth moving.
+- Write the opening condition and ordered visible action in description. Put turning, lowering the head, smiling, or reaching for a prop in pauses, not in the middle of a syllable. Record screen-left/right position, facing direction, background, and the closing condition in result for the next row.
+- Direct eyelines to the conversation partner or object, never into the lens. For two characters seated side by side, use a single frontal shot with heads turned toward each other and preserve screen direction across the cut.
 - Bind character_ids from the existing characters list whenever characters appear.
 - Match scene_id from existing scenes where applicable.
 - Bind prop_ids if key props appear.
 - Only pure empty environmental shots may omit characters.`
   } else {
-    promptMsg = `请基于当前集剧本拆分分镜，并为每个分镜段落同时生成 video_prompt（视频生成提示词）。
+    promptMsg = `请基于当前集剧本拆分分镜，一行只对应一个镜头，并为每一行同时生成 video_prompt（视频生成提示词）。
 本次视频模型：${effectiveVideoModelLabel.value}，请按该模型的画面特性生成 video_prompt。
 
 当前集已有角色：${charList}
 当前集已有场景：${sceneList}
 当前集已有道具：${propList}
 
-绑定要求：
+绑定与格式要求（必须遵守）：
+- 一行只对应一个镜头，不得在一行内合并多个镜头、角度或子镜头，description 中不得使用【Shot N】子镜头标记。说话人切换、反应或新角度都必须另起一行。
+- 完整填写 shot_type、angle、movement、duration、description、result、dialogue、image_prompt、video_prompt。
+- 任何含角色对话的行只能使用一个明确的 shot_type：Medium Close-up、Close-up 或 Extreme Close-up。Medium Shot、Wide Shot、Two Shot、混合景别和无法识别的标签都不能用于对话。宽景只用于没有对话的氛围或动作镜头。
+- 对话写入 dialogue，格式为 角色名：台词，一行一个说话人，角色名必须来自上方列表，台词顺序与剧本一致。保留 (O.S.) 与 Narration: 标记；不要让画外说话人的嘴部动作出现在画面中。
+- description 写开场状态和可见动作顺序。转头、低头、微笑、伸手拿道具等动作放在停顿处，不要切在音节中间。在 result 中记录画面左右位置、朝向、背景和结束状态，供下一行衔接。
+- 视线看向对话对象或相关物体，不看镜头。两人并排坐时使用单一正面镜头，头部转向对方，并在切换镜头时保持画面方向。
 - 每个镜头必须根据剧本内容，从上述当前集已有角色中选出出场的角色绑定 character_ids（ID 必须来自上述列表；有角色出场就必须绑定，不要遗漏）
 - 每个镜头尽量匹配上述已有场景填写 scene_id（ID 必须来自上述列表），不要凭空创造新场景
 - 每个镜头出现关键道具（被使用、交接、特写或在画面中明显可见）时，从上述当前集已有道具中绑定 prop_ids（ID 必须来自上述列表）；没有道具出现可传空数组
@@ -4336,7 +4382,28 @@ const previousKeyframeShot = computed(() => {
     ? previous : null
 })
 const keyframeFromCharacter = ref(false)
-watch(() => selectedSb.value?.id, () => { keyframeFromCharacter.value = false }, { flush: 'sync' })
+const positionStillPath = ref('')
+watch(() => selectedSb.value?.id, () => {
+  keyframeFromCharacter.value = false
+  positionStillPath.value = ''
+}, { flush: 'sync' })
+const positionStillOptions = computed(() => {
+  const shot = selectedSb.value
+  if (!shot) return []
+  const scene = getShotReferenceSelection(shot).scene
+  const stills = new Map()
+  for (const candidate of sbs.value) {
+    if (candidate.id === shot.id) continue
+    const image = candidate.first_frame_image || candidate.firstFrameImage
+    if (!image || stills.has(image)) continue
+    const candidateScene = getShotReferenceSelection(candidate).scene
+    const sameScene = scene?.id && candidateScene?.id
+      ? scene.id === candidateScene.id
+      : shot.location && shot.location === candidate.location && (shot.time || '') === (candidate.time || '')
+    if (sameScene) stills.set(image, { path: image, url: videoSourceUrl(image), number: shotNumberOf(candidate) })
+  }
+  return [...stills.values()]
+})
 const keyframeReferences = computed(() => {
   if (!selectedSb.value) return []
   const { scene, characters, props } = getShotReferenceSelection(selectedSb.value)
@@ -4344,6 +4411,9 @@ const keyframeReferences = computed(() => {
   const add = (path, label) => {
     const url = videoSourceUrl(path)
     if (url && !refs.has(url)) refs.set(url, { url, label })
+  }
+  if (positionStillOptions.value.some(item => item.path === positionStillPath.value)) {
+    add(positionStillPath.value, 'Still patokan posisi: jaga jarak, sisi layar, arah hadap, dan letak properti.')
   }
   add(scene?.image_url || scene?.imageUrl, `Lokasi: ${scene?.location}`)
   for (const character of characters) {
@@ -4980,6 +5050,8 @@ async function pollVideoGeneration(generationId, storyboardId, sequential = fals
   await loadGenTasks()
 }
 const mergeAudioOpts = reactive({
+  include_subtitles: false,
+  frame_rate: 24,
   use_mixed_audio: true,
   include_bgm: true,
   auto_ducking: true,
@@ -5042,7 +5114,10 @@ async function doMerge(ids) {
   }
 
   const episodeId = epId.value
-  const audioOptions = { ...mergeAudioOpts }
+  const audioOptions = {
+    ...mergeAudioOpts,
+    include_subtitles: audioMasterStatus.value === 'locked' && mergeAudioOpts.include_subtitles,
+  }
   mergeSubmitting.value = true
   try {
     const submit = token => mergeAPI.merge(episodeId, ids, { ...audioOptions, reviewed_render_token: token })
@@ -5156,7 +5231,7 @@ const totalBgmReady = computed(() => activeBgmList.value.filter(b => b.audioUrl)
 
 async function copyText(text, label = 'Teks') {
   try {
-    await navigator.clipboard.writeText(text)
+    await writeClipboardText(text)
     toast.success(`${label} berhasil disalin ke clipboard!`)
   } catch {
     toast.error('Gagal menyalin ke clipboard.')

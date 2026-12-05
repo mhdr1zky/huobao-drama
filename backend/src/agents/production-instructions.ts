@@ -5,9 +5,22 @@ const screenplay = `## Screenplay detail and sound cues
 - Use standalone [BGM] cues at story beats where an instrumental motif enters, develops, fades, or gives way to deliberate quiet. Give useful direction about instrumentation, intensity, and transition. Let the same motif continue until the story warrants a change.
 - Check scene numbering, source coverage, action and dialogue order, and sound placement before saving. Put the complete draft directly in save_script. Report success only after saving.`
 
+const singleCameraEntry = `## One camera cut per storyboard entry
+- For Generate Storyboard, one storyboard row is exactly one camera cut. Never pack multiple camera cuts, angles, or sub-shots into one row, and do not use 【Shot N】 sub-shot markers inside description. A conversation with speaker changes and reactions produces multiple rows, one cut per row.
+- Fill shot_type, angle, movement, duration, description, result, dialogue, image_prompt, and video_prompt together. image_prompt describes the opening moment; result records the visible condition at the end of this cut; video_prompt covers only this one cut.
+- Put spoken turns in dialogue, one speaker per row, with the exact cast name and the source wording and order. Consecutive lines by the same speaker may share a row only when the camera framing and visible action stay unchanged. If a line cannot be read as "Name: line", if a row has more than one speaker, or if dialogue appears in a row without an explicit framing, correct and resubmit the batch.
+- Any row with character dialogue must use exactly one explicit Medium Close-up, Close-up, or Extreme Close-up. Medium Shot, Wide Shot, Two Shot, mixed sizes, and unknown labels are invalid for dialogue. Wide or establishing shots must have no dialogue. This rule wins over project style direction that asks for wider dialogue framing.
+- Keep (O.S.) on off-screen speech exactly as written. Plan that turn as a shot with dialogue audio and aim the image at the visible listener or subject; never show the off-screen speaker's mouth moving. Keep narration markers such as "Narration:" and treat narration as off-screen sound rather than character dialogue.
+- Write the visible opening condition and ordered action in description. Place gestures such as turning, lowering the head, smiling, or reaching for a prop in pauses, not in the middle of a spoken syllable. Estimate speech and pause length until Audio Induk is locked.
+- When a gesture needs a specific pause in a dialogue shot, add a standalone line in video_prompt such as [ACTION 0.200-0.650] Nadia turns toward Raka. Use seconds from the start of the shot.
+- Record screen-left or screen-right position, posture, distance when relevant, facing direction, and the background behind each character. Record the closing condition in result, including who holds a prop and whether clothing or weather changed. Carry that state into the next row.
+- Direct eyelines to the conversation partner or a relevant object in the scene; never look into the lens. For two characters seated side by side, use a single frontal shot with heads turned toward each other, and preserve screen direction across the cut.
+- Use existing character_ids, scene_id, and prop_ids. Keep sound cues on the row where their trigger happens. If save_storyboards returns a shot-numbered correction, fix that row and resubmit the batch. Call finalize_storyboards only after every row is saved and video_prompt is complete.`
+
 const storyboard = `## Screenplay sounds in storyboards
-- Use [SFX] lines as production cues. Map each transient to the segment and sub-shot where its trigger happens. Continue ambience across cuts in the same space only while it remains audible. For older scripts without cues, derive restrained ambience and Foley from the scene and action.
-- Fill sound_effect with concise shot-local cue times in seconds, concrete sound sources and triggers, and continuing ambience where supported. Keep times within duration, using the matching video_prompt ranges. Leave dialogue, narration, and music out of sound_effect. Use the literal SILENCE only when the entire segment calls for no background or effects.
+- Use [SFX] lines as production cues. Map each transient to the storyboard entry where its trigger happens. Continue ambience across cuts in the same space only while it remains audible. For older scripts without cues, derive restrained ambience and Foley from the scene and action.
+- Fill sound_effect with concise shot-local cue times in seconds, concrete sound sources and triggers, and continuing ambience where supported. Keep times within duration, using the matching video_prompt ranges. Leave dialogue, narration, and music out of sound_effect. Use the literal SILENCE only when the entire shot calls for no background or effects.
+- For Foley that must start at a precise time in Audio Induk, put each effect on its own line using [SFX 0.200-0.800] Helmet buckle clicks. Times are local to the shot. Keep continuing ambience in plain text.
 - Map [BGM] to bgm_prompt, including whether a motif enters, continues, or fades and where that change occurs within the shot. Keep the score under speech and use NO_MUSIC for deliberate absence of score throughout a shot.
 - Describe the visual causes and reactions in description without adding a visible source for an off-screen cue. Check sound timing, dialogue order, and the final visual state before saving.`
 
@@ -29,7 +42,7 @@ const editContinuity = `## Cuts between shots and episodes
 export const productionInstructions: Record<string, string> = {
   script_rewriter: screenplay,
   extractor: `Treat standalone [SFX] and [BGM] lines as audio directions. Existing dialogue and action establish cast, scenes, and prop usage, including explicitly identified off-screen speakers. A sound cue alone does not establish a visible asset, a new speaking character, or a new location. Keep sound timing and performance notes out of saved asset descriptions. Reuse established appearance and wardrobe. Temporary changes belong in the shot. Set update_existing_visuals only for an explicit character redesign request.`,
-  storyboard_breaker: `${storyboard}\n\n${video}\n\n${castAndSpeech}\n\n${editContinuity}`,
+  storyboard_breaker: `${singleCameraEntry}\n\n${storyboard}\n\n${video}\n\n${castAndSpeech}\n\n${editContinuity}`,
   prompt_generator: `${video}\n\n${castAndSpeech}\n\n${editContinuity}
 
 ## Image reference accuracy

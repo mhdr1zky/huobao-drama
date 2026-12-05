@@ -69,7 +69,21 @@
               <button type="button" class="btn btn-xs" @click="changeRate(1)">1×</button>
               <button type="button" class="btn btn-xs" @click="changeRate(0.5)">0,5×</button>
               <a :href="source(entry.video)" download>{{ t('videoWorkspace.multi.download') }}</a>
+              <button v-if="entry.status === 'completed'" type="button" class="btn btn-xs"
+                :disabled="measuringCuts !== undefined" @click="measureCuts(entry.id)">
+                {{ t('videoWorkspace.multi.measureCuts') }}
+              </button>
             </div>
+            <p v-if="cutError?.id === entry.id" role="alert">{{ cutError.message }}</p>
+            <ul v-if="cutReviews[entry.id]">
+              <li v-for="cut in cutReviews[entry.id].cuts" :key="cut.shotNumber">
+                {{ t('videoWorkspace.multi.cutComparison', { shot: cut.shotNumber, planned: seconds(cut.expectedMs),
+                  measured: cut.actualMs === null ? t('videoWorkspace.multi.cutNotDetected') : seconds(cut.actualMs) }) }}
+              </li>
+              <li v-if="cutReviews[entry.id].extraCutsMs.length">
+                {{ t('videoWorkspace.multi.extraCuts', { times: cutReviews[entry.id].extraCutsMs.map(seconds).join(', ') }) }}
+              </li>
+            </ul>
             <template v-if="entry.review === 'ready'">
               <p>{{ t('videoWorkspace.multi.applyHelp') }}</p>
               <button type="button" class="btn btn-sm btn-primary" :disabled="approving !== undefined" @click="approve(entry.id)">
@@ -87,7 +101,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { episodeAPI, type MultishotHistory, type MultishotRequest, type MultishotSuggestion } from '~/composables/useApi'
+import { episodeAPI, type MultishotCutReview, type MultishotHistory, type MultishotRequest, type MultishotSuggestion } from '~/composables/useApi'
 
 const props = defineProps<{ episodeId: number; focusShotId: number; canRender: boolean; submitting: boolean; revision: number }>()
 const emit = defineEmits<{ render: [options: MultishotRequest]; finished: []; opened: []; openAudio: []; openExport: [] }>()
@@ -105,6 +119,9 @@ const approvalError = ref<{ id: number; message: string }>()
 const historyLoading = ref(false)
 const approving = ref<number>()
 const reviewing = ref<number>()
+const measuringCuts = ref<number>()
+const cutError = ref<{ id: number; message: string }>()
+const cutReviews = ref<Record<number, MultishotCutReview>>({})
 const player = ref<HTMLVideoElement[]>([])
 const running = computed(() => history.value.some(entry => ['pending', 'queued', 'processing', 'running'].includes(entry.status)))
 let timer: ReturnType<typeof setTimeout> | undefined
@@ -137,6 +154,19 @@ function changeRate(rate: number) {
   if (player.value[0]) player.value[0].playbackRate = rate
 }
 
+async function measureCuts(id: number) {
+  if (measuringCuts.value !== undefined) return
+  measuringCuts.value = id
+  cutError.value = undefined
+  try {
+    cutReviews.value[id] = await episodeAPI.reviewMultishotCuts(props.episodeId, id)
+  } catch (error) {
+    cutError.value = { id, message: error instanceof Error ? error.message : t('videoWorkspace.multi.checkFailed') }
+  } finally {
+    measuringCuts.value = undefined
+  }
+}
+
 async function approve(id: number) {
   if (approving.value !== undefined) return
   approving.value = id
@@ -151,6 +181,14 @@ async function approve(id: number) {
   finally { approving.value = undefined }
 }
 
+function newRequestId(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(16))
+  bytes[6] = (bytes[6]! & 0x0f) | 0x40
+  bytes[8] = (bytes[8]! & 0x3f) | 0x80
+  const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')
+  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-')
+}
+
 async function loadSuggestion() {
   const request = ++suggestionRequest
   const isCurrent = () => !disposed && request === suggestionRequest
@@ -162,7 +200,7 @@ async function loadSuggestion() {
     const result = await episodeAPI.suggestDialogueMultishot(props.episodeId, props.focusShotId)
     if (!isCurrent()) return
     suggestion.value = result.suggestion
-    if (result.suggestion) requestId.value = crypto.randomUUID()
+    if (result.suggestion) requestId.value = newRequestId()
   } catch (cause) {
     if (isCurrent()) previewError.value = cause instanceof Error ? cause.message : t('videoWorkspace.multi.checkFailed')
   }
@@ -196,7 +234,7 @@ async function readHistory() {
 onMounted(loadSuggestion)
 watch([() => props.focusShotId, () => props.canRender], loadSuggestion)
 watch(() => props.revision, () => {
-  requestId.value = crypto.randomUUID()
+  requestId.value = newRequestId()
   void readHistory()
 })
 onUnmounted(() => { disposed = true; clearTimeout(timer) })

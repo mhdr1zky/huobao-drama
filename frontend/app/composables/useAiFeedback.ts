@@ -10,7 +10,9 @@ export function startAiFeedback(action: string, params: Record<string, string | 
   const id = toast.loading(title('running'))
   return {
     success: () => toast.success(title('success'), { id, duration: 4500 }),
-    failure: (error?: unknown) => toast.error(title('failure'), { id, duration: 9000, description: error ? mapError(error) : undefined }),
+    failure: (error?: unknown, detail?: string) => toast.error(title('failure'), {
+      id, duration: 9000, description: detail || (error ? mapError(error) : undefined),
+    }),
     warning: () => toast.warning(title('unknown'), { id, duration: 9000, description: t('aiFeedback.checkTasks') }),
     cancelled: () => toast.info(title('cancelled'), { id, duration: 4500 }),
     dismiss: () => toast.dismiss(id),

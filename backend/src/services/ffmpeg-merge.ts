@@ -13,8 +13,9 @@ import { ffmpeg, checkFfmpegSuite } from '../utils/ffmpeg.js'
 import { DATA_ROOT, STORAGE_ROOT } from '../utils/paths.js'
 import { probeMedia, resolveMediaAbsPath } from './ffmpeg-audio-mix.js'
 import { verifyRenderInputs } from './render-input-review.js'
-import { getEpisodeAudioRevision, matchesLockedShot } from './episode-audio.js'
+import { AUDIO_MASTER_BGM_NAME, getEpisodeAudioRevision, matchesLockedShot } from './episode-audio.js'
 import { isNoMusicCue } from '../../../shared/video-audio.mjs'
+import { episodeSubtitlesAss, shotSubtitleCues } from './episode-subtitles.js'
 
 export interface MergeAudioOptions {
   useMixedAudio?: boolean
@@ -23,6 +24,8 @@ export interface MergeAudioOptions {
   autoDucking?: boolean
   keepVideoAudio?: boolean
   reviewedRenderToken?: string
+  includeSubtitles?: boolean
+  frameRate?: 24 | 60
 }
 
 export interface BgmSegmentSpec {
@@ -31,7 +34,6 @@ export interface BgmSegmentSpec {
   durationSec: number
 }
 
-const EXPORT_FPS = 24
 const EXPORT_SAMPLE_RATE = 48000
 
 interface MergeClip {
@@ -41,6 +43,7 @@ interface MergeClip {
   dialogueUrl?: string
   preferEmbeddedAudio?: boolean
   shotNumber: number | null
+  subtitles?: ReturnType<typeof shotSubtitleCues>
 }
 
 export async function failInterruptedMerges() {
@@ -146,7 +149,9 @@ export async function mergeEpisodeVideos(
   audioOptions: MergeAudioOptions = {},
 ): Promise<number> {
   const useMixedAudio = audioOptions.useMixedAudio ?? true
+  const frameRate = audioOptions.frameRate ?? 24
   const lockedAudio = getEpisodeAudioRevision(episodeId)
+  if (audioOptions.includeSubtitles && !lockedAudio) throw new Error('Kunci Audio Induk untuk membuat subtitle.')
   let storyboards = await db.select().from(schema.storyboards)
     .where(and(eq(schema.storyboards.episodeId, episodeId), isNull(schema.storyboards.deletedAt)))
     .orderBy(schema.storyboards.storyboardNumber, schema.storyboards.id)
@@ -182,13 +187,14 @@ export async function mergeEpisodeVideos(
     if (!locked || !matchesLockedShot(sb, locked)) throw new Error(`Audio Induk shot ${sb.storyboardNumber} berubah. Kunci ulang dan periksa hasil render.`)
     elapsedMs += locked.endMs - locked.startMs
     const endOfDialogue = (locked.turns.at(-1)?.endMs ?? locked.startMs) - locked.startMs
-    const neededFrames = Math.max(1, Math.ceil(endOfDialogue * EXPORT_FPS / 1000))
-    const endFrame = Math.max(previousFrames + neededFrames, Math.round(elapsedMs * EXPORT_FPS / 1000))
+    const neededFrames = Math.max(1, Math.ceil(endOfDialogue * frameRate / 1000))
+    const endFrame = Math.max(previousFrames + neededFrames, Math.round(elapsedMs * frameRate / 1000))
     const frames = endFrame - previousFrames
     previousFrames = endFrame
     // Keep a baked mix if it was explicitly selected. Otherwise use the original locked WAV.
     const hasMix = useMixedAudio && url === sb.composedVideoUrl && url !== sb.lipSyncVideoUrl
-    return { ...clip, frames, dialogueUrl: locked.audioUrl, preferEmbeddedAudio: hasMix }
+    return { ...clip, frames, dialogueUrl: locked.audioUrl, preferEmbeddedAudio: hasMix,
+      subtitles: audioOptions.includeSubtitles ? shotSubtitleCues(locked) : undefined }
   })
   verifyRenderInputs(clips.map(({ sb }) => sb), useMixedAudio, audioOptions.reviewedRenderToken, Boolean(lockedAudio))
 
@@ -227,8 +233,12 @@ export async function mergeEpisodeVideos(
   })
   const mergeId = getInsertId(res)
 
+  // The AI master may already contain BGM; mixing it again at export would double it.
+  const effectiveAudioOptions = lockedAudio?.audioName === AUDIO_MASTER_BGM_NAME
+    ? { ...audioOptions, includeBgm: false }
+    : audioOptions
   // 异步执行
-  doMerge(mergeId, episodeId, mergeClips, audioOptions).catch(async err => {
+  doMerge(mergeId, episodeId, mergeClips, effectiveAudioOptions).catch(async err => {
     logTaskError('MergeTask', 'episode-merge', { mergeId, episodeId, error: err.message })
     console.error(`[Merge] Failed:`, err)
     await db.update(schema.videoMerges)
@@ -239,21 +249,21 @@ export async function mergeEpisodeVideos(
   return mergeId
 }
 
-async function normalizeClipForConcat(clip: MergeClip, outputAbs: string, targetW: number, targetH: number): Promise<number> {
+async function normalizeClipForConcat(clip: MergeClip, outputAbs: string, targetW: number, targetH: number, frameRate: number): Promise<number> {
   const inputAbs = toAbsPath(clip.url)
   const info = await probeMedia(inputAbs)
   if (!info.hasVideo || !info.duration) throw new Error(`Video shot ${clip.shotNumber} tidak dapat dibaca.`)
-  const sourceFrames = Math.max(1, Math.round((info.videoDuration ?? info.duration) * EXPORT_FPS))
+  const sourceFrames = Math.max(1, Math.round((info.videoDuration ?? info.duration) * frameRate))
   const frames = clip.frames ?? sourceFrames
   if (clip.frames && sourceFrames + 1 < frames) {
     throw new Error(`Video shot ${clip.shotNumber} lebih pendek dari timeline Audio Induk.`)
   }
-  const samples = frames * (EXPORT_SAMPLE_RATE / EXPORT_FPS)
+  const samples = frames * (EXPORT_SAMPLE_RATE / frameRate)
   const dialoguePath = clip.dialogueUrl && !(clip.preferEmbeddedAudio && info.hasAudio) ? toAbsPath(clip.dialogueUrl) : undefined
   await new Promise<void>((resolve, reject) => {
     const cmd = ffmpeg().input(inputAbs)
     if (dialoguePath) cmd.input(dialoguePath)
-    const vf = `[0:v:0]setpts=PTS-STARTPTS,fps=${EXPORT_FPS},scale=${targetW}:${targetH}:force_original_aspect_ratio=decrease,` +
+    const vf = `[0:v:0]setpts=PTS-STARTPTS,fps=${frameRate},scale=${targetW}:${targetH}:force_original_aspect_ratio=decrease,` +
       `pad=${targetW}:${targetH}:(ow-iw)/2:(oh-ih)/2,setsar=1,tpad=stop_mode=clone:stop=1,trim=end_frame=${frames},format=yuv420p[v]`
     const audioOffset = (info.audioStartSec ?? 0) - (info.videoStartSec ?? 0)
     const audioSource = dialoguePath ? '[1:a:0]asetpts=PTS-STARTPTS,' : info.hasAudio
@@ -271,10 +281,10 @@ async function normalizeClipForConcat(clip: MergeClip, outputAbs: string, target
       .on('error', (err) => reject(err))
       .run()
   })
-  return frames / EXPORT_FPS
+  return frames / frameRate
 }
 
-function buildBgmSegmentsFromEpisode(
+export function buildBgmSegmentsFromEpisode(
   episode: typeof schema.episodes.$inferSelect | undefined,
   clipTimings: { startSec: number; endSec: number }[],
   totalDuration: number,
@@ -335,8 +345,14 @@ async function doMerge(
   try {
     // 1. Determine target resolution from the first clip
     const firstInfo = await probeMedia(toAbsPath(clips[0].url))
-    const targetW = firstInfo.width && firstInfo.width > 0 ? firstInfo.width : 720
-    const targetH = firstInfo.height && firstInfo.height > 0 ? firstInfo.height : 1280
+    let targetW = firstInfo.width && firstInfo.width > 0 ? firstInfo.width : 720
+    let targetH = firstInfo.height && firstInfo.height > 0 ? firstInfo.height : 1280
+    if (audioOptions.frameRate === 60) {
+      const others = await Promise.all(clips.slice(1).map(clip => probeMedia(toAbsPath(clip.url))))
+      const scale = Math.max(1, ...others.map(info => Math.min((info.width ?? 0) / targetW, (info.height ?? 0) / targetH)))
+      targetW = Math.round(targetW * scale / 2) * 2
+      targetH = Math.round(targetH * scale / 2) * 2
+    }
 
     // 2. Normalize all clips so every clip has uniform video & 48kHz stereo audio
     const normFiles: string[] = []
@@ -344,7 +360,7 @@ async function doMerge(
     let cursor = 0
     for (let i = 0; i < clips.length; i++) {
       const normPath = path.join(tempDir, `norm_${i}.mkv`)
-      const dur = await normalizeClipForConcat(clips[i], normPath, targetW, targetH)
+      const dur = await normalizeClipForConcat(clips[i], normPath, targetW, targetH, audioOptions.frameRate ?? 24)
       normFiles.push(normPath)
       clipTimings.push({ startSec: cursor, endSec: cursor + dur })
       cursor += dur
@@ -388,6 +404,15 @@ async function doMerge(
       autoDucking: audioOptions.autoDucking ?? true,
       keepVideoAudio: audioOptions.keepVideoAudio ?? true,
     })
+    const cues = clips.flatMap((clip, index) => {
+      const { startSec, endSec } = clipTimings[index]
+      const offset = Math.round(startSec * 1000)
+      const end = Math.round(endSec * 1000)
+      return (clip.subtitles ?? []).map(cue => ({
+        ...cue, startMs: cue.startMs + offset, endMs: Math.min(cue.endMs + offset, end),
+      })).filter(cue => cue.endMs > cue.startMs)
+    })
+    const mixedPath = cues.length ? path.join(tempDir, 'mixed.mp4') : outputPath
 
     if (mixPlan) {
       await new Promise<void>((resolve, reject) => {
@@ -408,13 +433,24 @@ async function doMerge(
             '-b:a', '192k',
             '-movflags', '+faststart',
           ])
-          .output(outputPath)
+          .output(mixedPath)
           .on('end', () => resolve())
           .on('error', (err) => reject(err))
           .run()
       })
-    } else {
+    } else if (!cues.length) {
       fs.renameSync(concatPath, outputPath)
+    }
+
+    if (cues.length) {
+      const subtitlePath = path.join(tempDir, 'captions.ass')
+      fs.writeFileSync(subtitlePath, episodeSubtitlesAss(cues, targetW, targetH), 'utf8')
+      const filterPath = subtitlePath.replace(/\\/g, '/').replace(/:/g, '\\:').replace(/'/g, "'\\\\\\''")
+      await new Promise<void>((resolve, reject) => {
+        ffmpeg(mixPlan ? mixedPath : concatPath).videoFilters(`ass=filename='${filterPath}'`)
+          .outputOptions(['-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'copy', '-movflags', '+faststart'])
+          .output(outputPath).on('end', () => resolve()).on('error', reject).run()
+      })
     }
 
     const duration = Math.round(totalDuration)

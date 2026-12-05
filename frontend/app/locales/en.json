@@ -23,6 +23,28 @@
     }
   },
   "videoWorkspace": {
+    "exportSubtitles": "Burn in subtitles from the locked audio",
+    "exportFrameRate": "Export frame rate",
+    "lipReview": {
+      "title": "Lip-sync measurement",
+      "cleanAudio": "Clean dialogue WAV, without music or effects",
+      "offset": "Shot start in the WAV (seconds)",
+      "measure": "Measure lip-sync",
+      "measuring": "Measuring…",
+      "correlation": "Correlation at zero offset",
+      "faceCoverage": "Face detected in frames",
+      "speakingOpening": "Average mouth opening while speaking",
+      "silentOpening": "Average mouth opening in silence",
+      "lag": "Best offset (frames)"
+    },
+    "post": {
+      "title": "H3 post-processing",
+      "help": "Use an active ComfyUI worker to interpolate 24 fps footage with RIFE. Preview the result before applying it to the shot.",
+      "faceRefine": "FaceRefine for small faces (up to two)",
+      "start": "Run post-processing",
+      "apply": "Use this version",
+      "applied": "Applied"
+    },
     "createScenes": "Split Script into Scenes",
     "recreateScenes": "Split Script Again",
     "noScenes": "No scenes yet",
@@ -57,6 +79,9 @@
       "preview": "Selected image preview",
       "crop": "Crop to {ratio}",
       "useImage": "Use This Image",
+      "positionStill": "Position still from this scene",
+      "noPositionStill": "Select a position still",
+      "reviewContactSheet": "Inspect 2 frames per second for up to 30 seconds",
       "discardPreview": "Discard Selection",
       "waitForVideo": "Wait for the video to finish before changing its opening image.",
       "options": "Advanced image settings",
@@ -66,6 +91,10 @@
       "saved": "Opening image saved for the next video."
     },
     "multi": {
+      "measureCuts": "Measure cuts",
+      "cutComparison": "Shot {shot} · planned {planned} s · detected {measured}",
+      "cutNotDetected": "no nearby cut",
+      "extraCuts": "Other detected cuts at {times} s",
       "title": "Conversation Clip (optional)",
       "suggestedTitle": "Suggested Conversation Clip · Shots {first}–{last}",
       "help": "Use this for a continuous conversation in one setting. For example, one person asks a question in the living room, the camera cuts to the listener's reaction, and then they answer. AI creates those shots as one new clip.",

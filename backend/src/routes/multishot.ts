@@ -5,7 +5,7 @@ import { z } from 'zod'
 import { db, schema } from '../db/index.js'
 import { PI_H3_PRESET } from '../services/comfyui-client.js'
 import { findVideoRequest, generateVideo } from '../services/generation.js'
-import { approveMultishot, planMultishot, suggestDialogueMultishot, verifyMultishotMedia } from '../services/multishot.js'
+import { approveMultishot, planMultishot, reviewMultishotCuts, suggestDialogueMultishot, verifyMultishotMedia } from '../services/multishot.js'
 import { queueSceneAnchor } from '../services/scene-anchor.js'
 import { safeTaskError } from '../services/video-download.js'
 import { badRequest, success } from '../utils/response.js'
@@ -62,6 +62,12 @@ app.post('/render', async c => {
       workflowPreset: PI_H3_PRESET, configId: configId ?? plan.configId ?? undefined, resolution: plan.resolution ?? undefined,
       aspectRatio, seed: randomInt(2 ** 32), vastInstanceId, vastOfferId, requestId, forceNew })
     return success(c, { id })
+  } catch (error) { return badRequest(c, (error as Error).message) }
+})
+
+app.get('/:taskId/cuts', async c => {
+  try {
+    return success(c, await reviewMultishotCuts(Number(c.req.param('id')), Number(c.req.param('taskId'))))
   } catch (error) { return badRequest(c, (error as Error).message) }
 })
 

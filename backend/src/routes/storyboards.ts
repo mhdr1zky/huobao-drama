@@ -12,6 +12,8 @@ import { dialogueLines, shotDialogueTiming, validDialogueTimings } from '../serv
 import { generateVideo } from '../services/generation.js'
 import { queueSceneAnchor } from '../services/scene-anchor.js'
 import { getEpisodeAudioRevision } from '../services/episode-audio.js'
+import { applyShotPostprocess, shotPostHistory, startShotPostprocess } from '../services/h3-postprocess.js'
+import { measureShotLipSync } from '../services/shot-lipsync-review.js'
 import shotReviews from './shot-reviews.js'
 
 const app = new Hono()
@@ -23,6 +25,47 @@ function timingShot(id: number) {
     .innerJoin(episodes, eq(storyboards.episodeId, episodes.id))
     .where(and(eq(storyboards.id, id), isNull(storyboards.deletedAt), isNull(episodes.deletedAt))).get()?.shot
 }
+
+const postprocessInput = z.object({
+  upscale: z.boolean().default(false),
+  faceIds: z.array(z.number().int().positive()).max(2).default([]),
+  configId: z.number().int().positive().optional(),
+  vastInstanceId: z.number().int().positive().optional(),
+})
+
+app.get('/:id/postprocess', c => {
+  const shot = timingShot(Number(c.req.param('id')))
+  return shot ? success(c, shotPostHistory(shot.id)) : badRequest(c, 'Shot tidak ditemukan.')
+})
+
+app.post('/:id/postprocess', async c => {
+  const shot = timingShot(Number(c.req.param('id')))
+  const input = postprocessInput.safeParse(await c.req.json().catch(() => null))
+  if (!shot || !input.success) return badRequest(c, 'Pilih shot dan pengaturan pascaproduksi yang valid.')
+  try {
+    const taskId = await startShotPostprocess(shot, { ...input.data, faceIds: [...new Set(input.data.faceIds)] })
+    return success(c, { taskId })
+  } catch (error) { return badRequest(c, (error as Error).message) }
+})
+
+app.post('/:id/postprocess/:taskId/apply', c => {
+  try {
+    applyShotPostprocess(Number(c.req.param('id')), Number(c.req.param('taskId')))
+    return success(c)
+  } catch (error) { return badRequest(c, (error as Error).message) }
+})
+
+app.post('/:id/lipsync-review', async c => {
+  const shot = timingShot(Number(c.req.param('id')))
+  if (!shot) return badRequest(c, 'Shot tidak ditemukan.')
+  if (Number(c.req.header('content-length')) > 32 * 1024 * 1024) return badRequest(c, 'Ukuran WAV maksimal 30 MB.')
+  const form = await c.req.formData().catch(() => null)
+  const audio = form?.get('audio')
+  const offset = Number(form?.get('offset') ?? 0)
+  if (!(audio instanceof File) || !Number.isFinite(offset) || offset < 0) return badRequest(c, 'Unggah WAV dan isi waktu mulai yang valid.')
+  try { return success(c, await measureShotLipSync(shot, audio, offset)) }
+  catch (error) { return badRequest(c, (error as Error).message) }
+})
 
 app.get('/:id/dialogue-timing', async c => {
   const shot = timingShot(Number(c.req.param('id')))

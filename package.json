@@ -9,5 +9,9 @@
     "dev:desktop": "cd desktop && npm run dev",
     "build:frontend": "cd frontend && npm run generate",
     "dist": "cd desktop && npm run dist"
+  },
+  "dependencies": {
+    "@homebridge/ciao": "1.3.11",
+    "httpxy": "0.5.6"
   }
 }

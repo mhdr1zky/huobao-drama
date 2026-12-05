@@ -1,6 +1,6 @@
 import { Hono, type Context } from 'hono'
 import { HTTPException } from 'hono/http-exception'
-import { episodeAudioInput, episodeAudioState, lockEpisodeAudio, releaseEpisodeAudio } from '../services/episode-audio.js'
+import { deleteEpisodeAudio, episodeAudioInput, episodeAudioState, lockEpisodeAudio, releaseEpisodeAudio } from '../services/episode-audio.js'
 import { generateEpisodeAudioMaster, verifyEpisodeAudioMaster } from '../services/episode-audio-generate.js'
 import { badRequest, success } from '../utils/response.js'
 
@@ -23,10 +23,24 @@ app.put('/', async c => {
   catch (error) { return failure(c, error) }
 })
 
+app.delete('/', async c => {
+  const version = c.req.query('version')
+  if (!version) return badRequest(c, 'Muat ulang Audio Induk sebelum menghapus.')
+  try { return success(c, await deleteEpisodeAudio(Number(c.req.param('id')), version)) }
+  catch (error) { return failure(c, error) }
+})
+
 app.post('/generate', async c => {
   const body = await c.req.json().catch(() => null)
-  const includeSfx = body && typeof body === 'object' && body.include_sfx !== undefined ? Boolean(body.include_sfx) : true
-  try { return success(c, await generateEpisodeAudioMaster(Number(c.req.param('id')), { includeSfx })) }
+  const flag = (key: string, fallback: boolean) =>
+    body && typeof body === 'object' && body[key] !== undefined ? Boolean(body[key]) : fallback
+  try {
+    return success(c, await generateEpisodeAudioMaster(Number(c.req.param('id')), {
+      includeSfx: flag('include_sfx', true),
+      includeBgm: flag('include_bgm', true),
+      autoExtract: flag('auto_extract', true),
+    }))
+  }
   catch (error) {
     if (error instanceof HTTPException) return c.json({ code: error.status, message: error.message }, error.status)
     return badRequest(c, (error as Error).message)

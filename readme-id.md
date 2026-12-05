@@ -130,6 +130,9 @@ Konfigurasi bersifat opsional dengan nilai bawaan siap pakai:
 git clone https://github.com/mhdr1zky/huobao-drama.git
 cd huobao-drama
 
+# Pasang dependensi launcher LAN
+npm ci
+
 # Pasang dependensi backend
 cd backend && npm install
 
@@ -146,12 +149,16 @@ Klik ganda file `start.bat` di folder utama proyek, atau jalankan via terminal:
 ```
 Skrip ini menyalakan layanan secara tersembunyi dan membuka `http://127.0.0.1:3013` setelah backend, frontend, serta koneksi API melalui frontend siap.
 
+Akses LAN aktif secara default. Dari perangkat yang terhubung ke jaringan yang sama, buka [http://aivideo.local](http://aivideo.local). Nama ini diumumkan lewat multicast DNS (mDNS). Jika perangkat tidak bisa menerjemahkan nama tersebut, buka `http://<IPv4-PC>` menggunakan alamat Wi-Fi atau Ethernet PC yang menjalankan aplikasi. Jika keduanya tidak bisa dibuka, periksa bahwa jaringan mengizinkan komunikasi antarperangkat dan Windows Firewall mengizinkan Node.js pada TCP 80 serta UDP 5353.
+
+Gunakan akses ini di jaringan tepercaya. Perangkat yang dapat membuka aplikasi berbagi proyek dan pengaturan di PC tersebut. Untuk memulai dengan akses LAN nonaktif, set `HUOBAO_LAN=0` sebelum menjalankan `start.bat restart`. Log akses LAN tersedia di `lan.runtime.log` dan `lan.error.log`.
+
 Saat launcher bekerja, jendela progres menampilkan pemeriksaan awal, status backend dan frontend, validasi koneksi API, serta waktu berjalan. Indikator bergerak selama menunggu layanan siap. Setelah berhasil, jendela menampilkan status siap lalu menutup otomatis; bila gagal, rincian masalah dan tombol **Buka log** tetap tersedia. Tombol **Sembunyikan** menyembunyikan progres sementara startup tetap berjalan. Untuk menjalankan launcher tanpa antarmuka progres, gunakan opsi PowerShell `-NoProgress`; `-NoDialogs` juga menonaktifkan antarmuka ini untuk pengujian otomatis.
 
-- Klik ganda: mulai aplikasi atau pulihkan layanan yang mati. Jika kedua layanan sudah sehat, muncul konfirmasi untuk menghentikannya.
-- `start.bat start`: pastikan kedua layanan berjalan; layanan yang sehat tetap dipertahankan.
+- Klik ganda: mulai aplikasi atau pulihkan layanan yang mati. Jika layanan yang diaktifkan sudah sehat, muncul konfirmasi untuk menghentikannya.
+- `start.bat start`: pastikan aplikasi berjalan dan mulai akses LAN jika diaktifkan.
 - `start.bat stop`: hentikan proses aplikasi dari folder proyek ini.
-- `start.bat restart`: mulai ulang kedua layanan.
+- `start.bat restart`: mulai ulang aplikasi beserta akses LAN.
 - `start.bat status`: tampilkan status kesiapan dan PID setiap layanan di terminal.
 
 Launcher memeriksa Node.js, berkas dependensi, dan modul SQLite sebelum menjalankan backend. Jika port digunakan aplikasi lain, launcher menampilkan PID pemilik port dan tidak menghentikannya. Kegagalan startup ditampilkan dengan lokasi log; browser tidak dibuka jika salah satu layanan belum siap.
@@ -207,6 +214,11 @@ npm run dist:win    # Menghasilkan Windows Setup.exe
 ```
 
 ---
+
+## Pascaproduksi H3 dan pengukuran lip-sync
+
+- Dari tab **Video**, buka **Pascaproduksi H3** pada shot yang sudah mempunyai video. Pilih wajah untuk FaceRefine bila diperlukan, lalu aktifkan **DLSS 2×** bila worker mendukungnya. RIFE dijalankan pada sumber 24 fps. Setelah hasil dapat diputar, pilih **Pakai versi ini** agar dipakai pada ekspor. Aplikasi memakai pod aktif atau endpoint ComfyUI yang sudah dikonfigurasi. Kebutuhan node dan model dijelaskan dalam [DRAMA-AI.md](DRAMA-AI.md#7-fase-5--sewa-dan-pasang-pod-gpu).
+- Untuk **Pengukuran lip-sync**, siapkan Python dengan MediaPipe, OpenCV, dan NumPy serta `face_landmarker.task`. Atur `HUOBAO_LIPSYNC_PYTHON` ke executable Python dan `HUOBAO_LIPSYNC_MODEL` ke model pada lingkungan backend. Unggah WAV bersih penutur dan isi waktu mulai shot di WAV. Bandingkan korelasi, cakupan wajah, dan bukaan mulut saat bicara dan hening. Periksa hasil bersama pemutaran video.
 
 ## 🎨 Tech Stack
 

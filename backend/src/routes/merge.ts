@@ -24,6 +24,8 @@ app.post('/episodes/:id/merge', async (c) => {
     }
     if (body && typeof body === 'object') {
       audioOptions = {
+        includeSubtitles: body.include_subtitles === true,
+        frameRate: body.frame_rate === 60 ? 60 : undefined,
         useMixedAudio: body.use_mixed_audio !== undefined ? Boolean(body.use_mixed_audio) : undefined,
         includeBgm: body.include_bgm !== undefined ? Boolean(body.include_bgm) : undefined,
         bgmVolume: typeof body.bgm_volume === 'number' ? body.bgm_volume : undefined,

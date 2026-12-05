@@ -131,6 +131,7 @@
 import { ref, computed } from 'vue'
 import { Volume2, X, Copy, Check, Mic, Music } from 'lucide-vue-next'
 import { toast } from 'vue-sonner'
+import { writeClipboardText } from '~/utils/clipboard'
 
 const props = defineProps({
   open: { type: Boolean, default: false },
@@ -214,7 +215,7 @@ const bgmTrackSpecs = [
 
 async function copyText(text, label = 'Teks') {
   try {
-    await navigator.clipboard.writeText(text)
+    await writeClipboardText(text)
     toast.success(`${label} berhasil disalin ke clipboard!`)
   } catch {
     toast.error('Gagal menyalin ke clipboard.')
@@ -237,7 +238,7 @@ async function copyAllAudioPrompts() {
   })
 
   try {
-    await navigator.clipboard.writeText(parts.join('\n'))
+    await writeClipboardText(parts.join('\n'))
     copiedAll.value = true
     toast.success('Seluruh Prompt Audio (TTS & BGM) disalin ke clipboard!')
     setTimeout(() => { copiedAll.value = false }, 3000)

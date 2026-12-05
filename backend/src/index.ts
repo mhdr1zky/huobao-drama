@@ -95,7 +95,7 @@ const server = createAdaptorServer({
     : Response.json({ status: 'starting' }, { status: 503 }),
 })
 const listening = once(server, 'listening')
-server.listen(port)
+server.listen({ port, host: process.env.HUOBAO_BIND_HOST })
 await listening
 
 await failInterruptedMerges()

@@ -18,6 +18,20 @@
           {{ t('videoWorkspace.opening.useAutomatic') }}
         </button>
       </div>
+      <label v-if="positionStills.length" class="field">
+        {{ t('videoWorkspace.opening.positionStill') }}
+        <select class="input" :value="positionStill" :disabled="saving || renderPending"
+          @change="emit('update:position-still', $event.target.value)">
+          <option value="">{{ t('videoWorkspace.opening.noPositionStill') }}</option>
+          <option v-for="still in positionStills" :key="still.path" :value="still.path">Shot {{ still.number }}</option>
+        </select>
+      </label>
+      <figure v-if="selectedPositionStill" class="current-opening">
+        <img :src="selectedPositionStill.url" :alt="t('videoWorkspace.opening.positionStill')" loading="lazy" />
+        <button type="button" class="btn btn-sm" :disabled="saving || renderPending" @click="usePositionStill">
+          {{ t('videoWorkspace.opening.useImage') }}
+        </button>
+      </figure>
       <label class="field import-field" @dragover.prevent @drop.prevent="readImage($event.dataTransfer.files[0])">
         {{ t('videoWorkspace.opening.upload') }}
         <input type="file" accept="image/png,image/jpeg,image/webp" :disabled="saving" @change="chooseImage" />
@@ -188,6 +202,10 @@
             </figure>
           </div>
           <p>Pilih bagian untuk melihatnya di pemutar video adegan.</p>
+          <label class="field">
+            <input v-model="denseReview" type="checkbox" />
+            {{ t('videoWorkspace.opening.reviewContactSheet') }}
+          </label>
           <div class="frame-review">
             <button v-for="(sample, index) in reviewSamples" :key="sample.label" type="button" class="btn btn-xs"
               @click="seekReviewFrame(sample.fraction)">
@@ -211,6 +229,7 @@
 
 <script setup>
 import { startAiFeedback, waitForAiTask, reportAiTask } from '~/composables/useAiFeedback'
+import { writeClipboardText } from '~/utils/clipboard'
 import { useI18n } from 'vue-i18n'
 import { blenderAPI, uploadAPI, storyboardAPI } from '~/composables/useApi'
 
@@ -221,6 +240,8 @@ const props = defineProps({
   generateBlocking: { type: Function, required: true },
   generationTask: { type: Object, default: null },
   references: { type: Array, required: true },
+  positionStills: { type: Array, default: () => [] },
+  positionStill: { type: String, default: '' },
   keyframeFromCharacter: Boolean,
   videoReferences: { type: Array, default: () => [] },
   facialContinuity: { type: String, default: '' },
@@ -236,8 +257,9 @@ const props = defineProps({
   renderedVideo: { type: String, default: '' },
   reviewPlayer: { type: Object, default: null },
 })
-const emit = defineEmits(['saved', 'update:keyframe-from-character', 'update:facial-continuity', 'save-facial-continuity'])
+const emit = defineEmits(['saved', 'update:keyframe-from-character', 'update:facial-continuity', 'save-facial-continuity', 'update:position-still'])
 const { t } = useI18n()
+const selectedPositionStill = computed(() => props.positionStills.find(still => still.path === props.positionStill))
 const draftPrompt = ref(props.prompt)
 watch(() => props.prompt, (next, previous) => {
   if (draftPrompt.value === previous) draftPrompt.value = next
@@ -253,11 +275,13 @@ async function changeKeyframeSource(fromCharacter) {
 }
 
 const referenceRole = { face: 'Potret wajah', costume: 'Gambar karakter', scene: 'Lokasi', prop: 'Properti', opening: 'Frame pembuka' }
-const reviewSamples = [
+const summarySamples = [
   { label: 'Awal', fraction: 0 },
   { label: 'Tengah', fraction: 0.5 },
   { label: 'Akhir', fraction: 1 },
 ]
+const reviewSamples = ref(summarySamples)
+const denseReview = ref(false)
 const reviewFrames = ref([])
 
 function frameTime(duration, fraction) {
@@ -277,12 +301,13 @@ const preview = ref('')
 const width = ref(0)
 const height = ref(0)
 const reviewExpanded = ref(false)
-watch([reviewExpanded, () => props.renderedVideo], async ([isOpen, url], _, onCleanup) => {
+watch([reviewExpanded, () => props.renderedVideo, denseReview], async ([isOpen, url, dense], _, onCleanup) => {
   reviewFrames.value = []
+  reviewSamples.value = summarySamples
   if (!url) reviewExpanded.value = false
   if (!isOpen || !url) return
   const controller = new AbortController()
-  const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(12000)])
+  const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(dense ? 30000 : 12000)])
   const video = document.createElement('video')
   video.crossOrigin = 'anonymous'
   video.preload = 'auto'
@@ -312,7 +337,12 @@ watch([reviewExpanded, () => props.renderedVideo], async ([isOpen, url], _, onCl
     canvas.height = Math.max(1, Math.round(canvas.width * video.videoHeight / video.videoWidth))
     const context = canvas.getContext('2d')
     if (!context) return
-    for (const sample of reviewSamples) {
+    reviewSamples.value = dense
+      ? Array.from({ length: Math.ceil(Math.min(video.duration, 30) * 2) }, (_, index) => ({
+        label: `${(index / 2).toFixed(1)} s`, fraction: index / 2 / video.duration,
+      }))
+      : summarySamples
+    for (const sample of reviewSamples.value) {
       const time = frameTime(video.duration, sample.fraction)
       if (Math.abs(video.currentTime - time) > 0.01) {
         const seeked = waitFor('seeked')
@@ -466,7 +496,7 @@ async function reviewGenerated() {
 
 async function copyPrompt() {
   try {
-    await navigator.clipboard.writeText(draftPrompt.value)
+    await writeClipboardText(draftPrompt.value)
     message.value = 'Prompt disalin.'
   } catch {
     message.value = 'Salin teks langsung dari kolom prompt.'
@@ -526,6 +556,22 @@ async function useAutomaticAnchor() {
     message.value = t('videoWorkspace.opening.autoSaved')
   } catch (error) {
     message.value = error.message || 'Gagal mengaktifkan jangkar otomatis.'
+  } finally {
+    saving.value = false
+  }
+}
+
+async function usePositionStill() {
+  const still = selectedPositionStill.value
+  if (!still || saving.value || props.renderPending) return
+  saving.value = true
+  message.value = ''
+  try {
+    await storyboardAPI.update(props.shotId, { first_frame_image: still.path.replace(/^\/+/, '') })
+    emit('saved')
+    message.value = t('videoWorkspace.opening.saved')
+  } catch (error) {
+    message.value = error.message || t('videoWorkspace.opening.generationFailed')
   } finally {
     saving.value = false
   }

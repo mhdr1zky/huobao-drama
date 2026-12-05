@@ -84,9 +84,13 @@ function New-AppConfiguration {
     $rootPath = [IO.Path]::GetFullPath($Root).TrimEnd('\')
     $backend = Join-Path $rootPath 'backend'
     $frontend = Join-Path $rootPath 'frontend'
+    $lan = [pscustomobject]@{ Name = 'lan'; Directory = $rootPath; Port = 80
+        Cli = (Join-Path $rootPath 'scripts\lan-access.mjs')
+        Arguments = @("$FrontendPort", '80'); HealthPath = '/api/v1/health' }
     [pscustomobject]@{
         Root = $rootPath
         Node = (Get-Command node.exe -ErrorAction Stop).Source
+        Lan = $lan
         Services = @(
             [pscustomobject]@{ Name = 'backend'; Directory = $backend; Port = $BackendPort
                 Cli = (Join-Path $backend 'node_modules\tsx\dist\loader.mjs')
@@ -104,6 +108,9 @@ function Test-AppProcess {
     $command = $Process.CommandLine.Replace('/', '\').ToLowerInvariant()
     $directory = $Service.Directory.Replace('/', '\').ToLowerInvariant() + '\'
     if (-not $command.Contains($directory)) { return $false }
+    if ($Service.Name -eq 'lan') {
+        return $command -match ([regex]::Escape($Service.Cli.ToLowerInvariant()) + '(?=["\s]|$)')
+    }
     if ($Service.Name -eq 'backend') {
         return $command.Contains('\node_modules\tsx\') -and $command -match 'src\\index\.ts(?=["\s]|$)'
     }
@@ -137,7 +144,7 @@ function Get-AppServiceState {
     $ready = $false
     if ($listeners.Count -and -not $foreign.Count) {
         $base = "http://127.0.0.1:$($Service.Port)"
-        $ready = Test-AppHttp "$base$($Service.HealthPath)" -Backend:($Service.Name -eq 'backend')
+        $ready = Test-AppHttp "$base$($Service.HealthPath)" -Backend:($Service.Name -ne 'frontend')
         if ($ready -and $Service.Name -eq 'frontend') { $ready = Test-AppHttp "$base/api/v1/health" -Backend }
     }
     [pscustomobject]@{ Name = $Service.Name; Port = $Service.Port; Ready = $ready; ProcessIds = $listeners; ForeignProcessIds = $foreign }
@@ -201,8 +208,12 @@ function Start-AppService {
     }
     $arguments = @(('"' + $supervisor + '"'), $Service.Name, ('"' + $lifecycleLog + '"')) + $serviceArguments
     $previousPort = $env:PORT
+    $previousBindHost = $env:HUOBAO_BIND_HOST
     try {
-        if ($Service.Name -eq 'backend') { $env:PORT = [string]$Service.Port }
+        if ($Service.Name -eq 'backend') {
+            $env:PORT = [string]$Service.Port
+            $env:HUOBAO_BIND_HOST = '127.0.0.1'
+        }
         $process = Start-Process -FilePath $Configuration.Node -ArgumentList $arguments -WorkingDirectory $Service.Directory -WindowStyle Hidden `
             -RedirectStandardOutput $outputLog -RedirectStandardError $errorLog -PassThru
         if ($Service.Name -eq 'backend') {
@@ -219,7 +230,10 @@ function Start-AppService {
             }
         }
         return $process
-    } finally { $env:PORT = $previousPort }
+    } finally {
+        $env:PORT = $previousPort
+        $env:HUOBAO_BIND_HOST = $previousBindHost
+    }
 }
 
 function Start-AppServices {
@@ -274,6 +288,37 @@ function Show-AppMessage {
     [void][System.Windows.MessageBox]::Show($Message, 'Huobao Drama', 'OK', $icon)
 }
 
+function Start-AppLan {
+    param($Configuration)
+    $service = $Configuration.Lan
+    $state = Get-AppServiceState $service
+    if ($state.ForeignProcessIds.Count) { throw "Port 80 dipakai proses lain (PID $($state.ForeignProcessIds -join ', '))." }
+    if ($state.Ready) { return }
+    foreach ($dependency in @('@homebridge/ciao', 'httpxy')) {
+        if (-not (Test-Path -LiteralPath (Join-Path $Configuration.Root "node_modules/$dependency/package.json"))) {
+            throw 'Dependensi LAN belum terpasang. Jalankan npm ci di folder utama proyek.'
+        }
+    }
+    Stop-AppService $service
+    $interfaces = @(Get-NetAdapter -Physical -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name)
+    if (-not $interfaces.Count) {
+        $interfaces = @(Get-NetIPConfiguration -ErrorAction SilentlyContinue | Where-Object IPv4DefaultGateway |
+            Select-Object -ExpandProperty InterfaceAlias)
+    }
+    $previousInterfaces = $env:HUOBAO_LAN_INTERFACES
+    try {
+        $env:HUOBAO_LAN_INTERFACES = ConvertTo-Json -InputObject $interfaces -Compress
+        $process = Start-AppService $Configuration $service
+    } finally { $env:HUOBAO_LAN_INTERFACES = $previousInterfaces }
+    $deadline = [DateTime]::UtcNow.AddSeconds(8)
+    while ([DateTime]::UtcNow -lt $deadline -and -not $process.HasExited) {
+        if ((Get-AppServiceState $service).Ready) { return }
+        Start-Sleep -Milliseconds 250
+    }
+    Stop-AppService $service
+    throw 'Layanan LAN gagal siap. Periksa lan.error.log di folder utama proyek.'
+}
+
 # Dot-sourcing exposes the functions for isolated launcher tests without starting services.
 if ($MyInvocation.InvocationName -eq '.') { return }
 
@@ -291,8 +336,9 @@ try {
     $root = Split-Path $PSScriptRoot -Parent
     if ($Action -ne 'Status' -and -not $NoProgress -and -not $NoDialogs) { Initialize-AppProgress $root }
     $configuration = New-AppConfiguration $root
+    $lanEnabled = $env:HUOBAO_LAN -ne '0'
     if ($Action -eq 'Status') {
-        @($configuration.Services | ForEach-Object { Get-AppServiceState $_ }) | ConvertTo-Json -Depth 4
+        @(($configuration.Services + $configuration.Lan) | ForEach-Object { Get-AppServiceState $_ }) | ConvertTo-Json -Depth 4
         exit 0
     }
     $lockDirectory = Join-Path $configuration.Root 'tmp\launcher'
@@ -303,7 +349,8 @@ try {
     $nextAction = $Action
     if ($Action -eq 'Toggle') {
         $states = @($configuration.Services | ForEach-Object { Get-AppServiceState $_ })
-        if (@($states | Where-Object { $_.Ready }).Count -eq 2) {
+        if (@($states | Where-Object { $_.Ready }).Count -eq 2 -and
+            (-not $lanEnabled -or (Get-AppServiceState $configuration.Lan).Ready)) {
             Report-AppProgress -Heading 'Aplikasi sudah berjalan' -Detail 'Menunggu konfirmasi penghentian aplikasi...'
             if (-not (Show-AppMessage 'Huobao Drama sedang berjalan. Hentikan aplikasi?' -Confirm)) {
                 Report-AppProgress -Status cancelled -Heading 'Aplikasi tetap berjalan' -Detail 'Penghentian dibatalkan.'
@@ -314,6 +361,8 @@ try {
     }
     if ($nextAction -in @('Stop', 'Restart')) {
         Report-AppProgress -Key checks -StepStatus done -Heading 'Menghentikan layanan' -Detail 'Memeriksa proses dari folder proyek ini.'
+        # Stop the gateway before stopping either upstream service.
+        Stop-AppService $configuration.Lan
         foreach ($service in @($configuration.Services[1], $configuration.Services[0])) {
             Report-AppProgress -Key $service.Name -Detail "Menghentikan $($service.Name)..."
             Stop-AppService $service
@@ -328,9 +377,19 @@ try {
     }
     Report-AppProgress -Heading 'Menyiapkan aplikasi'
     Start-AppServices $configuration $TimeoutSeconds
-    Report-AppProgress -Key finish -Detail 'Menyiapkan halaman aplikasi...'
+    $readyDetail = 'Backend, frontend, dan koneksi API siap.'
+    if ($lanEnabled) {
+        Report-AppProgress -Key finish -Detail 'Menyiapkan akses jaringan lokal...'
+        try {
+            Start-AppLan $configuration
+            $readyDetail = 'Akses LAN aktif di http://aivideo.local.'
+        } catch {
+            $readyDetail = "Aplikasi siap di PC ini. Akses LAN gagal: $($_.Exception.Message)"
+            Write-Warning $readyDetail
+        }
+    }
     if (-not $NoBrowser) { Start-Process "http://127.0.0.1:$($configuration.Services[1].Port)" }
-    Report-AppProgress -Key finish -StepStatus done -Status ready -Heading 'Aplikasi siap digunakan' -Detail 'Backend, frontend, dan koneksi API siap. Selamat berkarya!'
+    Report-AppProgress -Key finish -StepStatus done -Status ready -Heading 'Aplikasi siap digunakan' -Detail $readyDetail
 } catch {
     Report-AppProgress -Status error -Heading 'Proses belum berhasil' -Detail $_.Exception.Message
     if (-not (Test-AppProgressWindow)) { Show-AppMessage $_.Exception.Message -IsError }

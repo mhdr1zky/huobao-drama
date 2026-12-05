@@ -74,6 +74,13 @@ test('renders ordered shots in one T8 request and publishes the resulting per-sh
   const shotIds = [left.id, right.id]
   const selection = { shotIds, opening: 'keyframe' as const }
   assert.throws(() => planMultishot(ep.id, [right.id, left.id], 'keyframe'), /berurutan/)
+  db.update(schema.storyboards).set({ shotType: 'Wide Shot' }).where(eq(schema.storyboards.id, left.id)).run()
+  assert.match((await (await post('/preview', selection)).json()).message, /Shot 1.*Wide Shot/)
+  db.update(schema.storyboards).set({ shotType: left.shotType }).where(eq(schema.storyboards.id, left.id)).run()
+  db.update(schema.storyboards).set({ videoPrompt: '[ACTION 0.300-0.750] Jiang menoleh.' })
+    .where(eq(schema.storyboards.id, right.id)).run()
+  assert.match((await (await post('/preview', selection)).json()).message, /Shot 2.*giliran dialog 1/)
+  db.update(schema.storyboards).set({ videoPrompt: right.videoPrompt }).where(eq(schema.storyboards.id, right.id)).run()
   const preview = (await (await post('/preview', selection)).json()).data
   assert.equal(preview.frameCount, 175)
   assert.match(preview.prompt, /\[Shot 2\] At 00:03\.385 Cut to/)
@@ -146,6 +153,11 @@ test('renders ordered shots in one T8 request and publishes the resulting per-sh
   assert.equal(task().status, 'completed', task().errorMsg ?? undefined)
   assert.equal(byId(left.id).videoUrl, null)
   assert.equal(JSON.parse(task().params!).multishotReview, 'ready')
+  const cutResponse = await app.request(`${url}/${id}/cuts`)
+  assert.equal(cutResponse.status, 200)
+  const cutReview = (await cutResponse.json()).data
+  assert.equal(cutReview.cuts[0].expectedMs, 3385)
+  assert.ok(Math.abs(cutReview.cuts[0].actualMs - 3375) <= 42)
   db.update(schema.storyboards).set({ description: 'Angle changed' }).where(eq(schema.storyboards.id, right.id)).run()
   assert.equal((await post(`/${id}/approve`, {})).status, 409)
   db.update(schema.storyboards).set({ description: right.description }).where(eq(schema.storyboards.id, right.id)).run()
