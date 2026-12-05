@@ -67,7 +67,7 @@ onMounted(() => {
   border: 1px solid var(--border) !important;
   border-radius: var(--radius-lg) !important;
   box-shadow: var(--shadow-elevated) !important;
-  max-width: 340px;
+  max-width: min(340px, calc(100vw - 24px));
 }
 .huobao-tour-popover .driver-popover-title {
   color: var(--text-0) !important;

@@ -12,7 +12,7 @@
           <h1 class="studio-title">{{ drama.title }}</h1>
           <span class="studio-episode-chip">{{ t('episode.topbar.episodeN', { n: episodeNumber }) }}</span>
           <div class="studio-meta-row">
-            <span class="studio-meta-pill">{{ currentSubStageLabel }}</span>
+            <span class="studio-meta-pill is-stage">{{ currentSubStageLabel }}</span>
             <span class="studio-meta-pill is-progress">{{ pipelineProgress }}/{{ pipelineTotal }}</span>
             <span class="studio-meta-inline">{{ t('episode.topbar.meta', { roles: chars.length, shots: sbs.length }) }}</span>
           </div>
@@ -41,8 +41,9 @@
             v-if="videoModelOptions.length"
             v-model="videoModel"
             :label="t('common.serviceType.video')"
-            :options="videoModelOptions"
-            :default-label="t('episode.model.defaultWith', { model: videoModelOptions[0].model })"
+            :options="videoModelMenuOptions"
+            :default-label="t('episode.model.defaultWith', { model: defaultVideoModel })"
+            :default-disabled-reason="unsupportedNativeModel(defaultVideoConfig?.provider, defaultVideoModel)"
             :show-config="videoModelMultiCfg"
           />
           <ModelSelect
@@ -61,7 +62,7 @@
         </div>
         <div class="studio-actions">
           <LocaleSwitcher />
-          <button class="btn btn-icon tour-help-btn" :title="t('tour.helpTitle')" @click="startTour('episode', EPISODE_TOUR, t)">
+          <button class="btn btn-icon tour-help-btn" :title="t('tour.helpTitle')" @click="startTour('episode', episodeTourSteps(), t)">
             <CircleHelp :size="14" :stroke-width="1.8" />
           </button>
           <button class="btn" @click="refresh">
@@ -79,8 +80,20 @@
 
     <div class="studio-body">
     <!-- ========== LEFT SIDEBAR ========== -->
-    <aside class="sidebar" :class="{ collapsed: sidebarCollapsed }">
-      <nav class="pipeline">
+    <aside class="sidebar" :class="{ collapsed: sidebarCollapsed, 'pipeline-open': mobilePipelineOpen }">
+      <button
+        ref="mobilePipelineToggle"
+        type="button"
+        class="pipeline-toggle btn"
+        aria-controls="episode-pipeline"
+        :aria-expanded="mobilePipelineOpen"
+        @click="mobilePipelineOpen = !mobilePipelineOpen"
+      >
+        <Layers :size="15" aria-hidden="true" />
+        <span>{{ currentSubStageLabel }}</span>
+        <ChevronDown :size="16" aria-hidden="true" class="pipeline-chevron" />
+      </button>
+      <nav id="episode-pipeline" class="pipeline">
         <div
           v-for="section in sidebarSections"
           :key="section.id"
@@ -104,7 +117,9 @@
               doing: sectionState(section.id) === 'active',
             }]"
             :title="sidebarCollapsed ? item.label : undefined"
-            @click="goSubStep(item.key)"
+            :aria-label="item.label"
+            :aria-current="activeSubStepKey === item.key ? 'step' : undefined"
+            @click="selectPipelineStep(item.key)"
           >
             <span class="pipe-icon" :class="sectionState(section.id) === 'done' ? 'icon-done' : activeSubStepKey === item.key ? 'icon-active' : ''">
               <!-- 收起态：始终显示步骤图标，进行中用右上角小脉冲点表达 -->
@@ -541,22 +556,6 @@
           </div>
 
           <!-- Sub: Video Production（分镜拆分 + 视频生成 合并） -->
-          <section v-if="prodTab === 'audio'" class="audio-mode-card card">
-            <label class="field">
-              <span class="field-label">{{ t('audioIntegration.mode') }}</span>
-              <select class="input" :value="audioMode" :disabled="audioBusy || audioModeSaving" @change="saveAudioMode($event.target.value)">
-                <option value="native">{{ t('audioIntegration.native') }}</option>
-                <option value="separate">{{ t('audioIntegration.separate') }}</option>
-              </select>
-            </label>
-            <p class="dim">{{ t(audioMode === 'native' ? 'audioIntegration.nativeHelp' : 'audioIntegration.separateHelp') }}</p>
-            <p v-if="audioMode === 'native'" class="dim">{{ t('audioIntegration.nativeModelHelp') }}</p>
-            <details v-if="audioMode === 'native'">
-              <summary>{{ t('audioIntegration.cast') }} ({{ chars.length }})</summary>
-              <AudioVoiceSettings :characters="chars" mode="native" @saved="refresh" />
-            </details>
-          </section>
-
           <div v-if="prodTab === 'videos'" class="prod-content">
             <div v-if="!sbs.length" class="step-empty video-task-empty-state">
               <div class="empty-visual">
@@ -590,6 +589,7 @@
                   <Volume2 :size="13" aria-hidden="true" />
                   {{ t('videoWorkspace.audio') }}
                 </button>
+                <p v-if="nativeRenderUnavailable" class="dim">{{ t('audioIntegration.nativeModelHelp') }}</p>
               </div>
               <details class="video-episode-tools">
                 <summary>{{ t('videoWorkspace.episodeTools') }}</summary>
@@ -1043,11 +1043,30 @@
             </div>
 
             <div class="audio-workbench-body">
+              <section class="audio-mode-card card">
+                <label class="field">
+                  <span class="field-label">{{ t('audioIntegration.mode') }}</span>
+                  <select class="input" :value="audioMode" :disabled="!episode?.id || audioBusy || audioModeSaving" @change="saveAudioMode">
+                    <option value="native" :disabled="!selectedVideoSupportsNativeAudio">
+                      {{ t('audioIntegration.native') }}{{ !selectedVideoSupportsNativeAudio ? ` · ${t('audioIntegration.nativeUnsupported')}` : '' }}
+                    </option>
+                    <option value="separate">{{ t('audioIntegration.separate') }}</option>
+                  </select>
+                </label>
+                <p class="dim">{{ t(audioMode === 'native' ? 'audioIntegration.nativeHelp' : 'audioIntegration.separateHelp') }}</p>
+                <p v-if="audioModeError" class="text-danger" role="alert">{{ audioModeError }}</p>
+                <p v-else-if="audioMasterStatus === 'locked' || audioMasterStatus === 'stale'" class="dim">{{ t('audioIntegration.nativeLocked') }}</p>
+                <p v-if="!selectedVideoSupportsNativeAudio" class="dim">{{ t('audioIntegration.nativeModelHelp') }}</p>
+                <NuxtLink v-if="!hasMiniMaxNativeAudio" class="btn btn-sm" to="/settings?addVideo=minimax">
+                  {{ t('audioIntegration.addMiniMax') }}
+                </NuxtLink>
+                <details v-if="audioMode === 'native'">
+                  <summary>{{ t('audioIntegration.cast') }} ({{ chars.length }})</summary>
+                  <AudioVoiceSettings :characters="chars" mode="native" @saved="refresh" />
+                </details>
+              </section>
               <EpisodeAudioMaster v-if="audioMode !== 'native' && epId" :key="epId" :episode-id="epId"
-                @loaded="audioMasterStatus = $event" @saved="refresh" />
-              <p v-else-if="audioMode === 'native'" class="ac-card">
-                {{ t('audioIntegration.nativeHelp') }}
-              </p>
+                @loaded="audioMasterStatus = $event; audioModeError = ''" @saved="refresh" />
 
               <details v-if="audioMode === 'native' || audioMasterStatus === 'unlocked'" class="ac-card">
                 <summary>
@@ -1394,11 +1413,12 @@
                 <span class="export-section-title">{{ t('episode.export.shotAssets') }}</span>
                 <span class="dim" style="font-size:11px">{{ t('episode.export.shotStat', { done: shotVidCount, total: sbs.length, selected: exportSelectedReadyIds.length }) }}</span>
                 <div class="ml-auto flex flex-wrap items-center gap-2">
-                  <label class="flex items-center gap-1 text-xs" title="Utamakan video shot yang sudah di-mux dialog">
+                  <span v-if="audioMode === 'native'" class="text-xs">{{ t('audioIntegration.nativeExport') }}</span>
+                  <label v-else class="flex items-center gap-1 text-xs" title="Utamakan video shot yang sudah di-mux dialog">
                     <input v-model="mergeAudioOpts.use_mixed_audio" type="checkbox" />
                     <span>Audio Shot</span>
                   </label>
-                  <label class="flex items-center gap-1 text-xs" title="Campurkan BGM episode">
+                  <label v-if="audioMode !== 'native'" class="flex items-center gap-1 text-xs" title="Campurkan BGM episode">
                     <input v-model="mergeAudioOpts.include_bgm" type="checkbox" />
                     <span>BGM</span>
                   </label>
@@ -1413,11 +1433,11 @@
                       <option :value="60">60 fps</option>
                     </select>
                   </label>
-                  <label v-if="mergeAudioOpts.include_bgm && episodeHasBgm" class="flex items-center gap-1 text-xs">
+                  <label v-if="audioMode !== 'native' && mergeAudioOpts.include_bgm && episodeHasBgm" class="flex items-center gap-1 text-xs">
                     <span>Volume BGM {{ Math.round(mergeAudioOpts.bgm_volume * 100) }}%</span>
                     <input v-model.number="mergeAudioOpts.bgm_volume" type="range" min="0" max="1" step="0.05" />
                   </label>
-                  <label class="flex items-center gap-1 text-xs" title="Turunkan volume BGM otomatis saat ada dialog">
+                  <label v-if="audioMode !== 'native'" class="flex items-center gap-1 text-xs" title="Turunkan volume BGM otomatis saat ada dialog">
                     <input v-model="mergeAudioOpts.auto_ducking" type="checkbox" />
                     <span>Auto-Ducking</span>
                   </label>
@@ -1440,17 +1460,17 @@
                 <div
                   v-for="(sb, i) in sbs"
                   :key="sb.id"
-                  :class="['exp-card', { selected: isExportSelected(sb.id), playable: hasVid(sb) }]"
-                  :role="hasVid(sb) ? 'button' : undefined"
-                  :tabindex="hasVid(sb) ? 0 : undefined"
+                  :class="['exp-card', { selected: isExportSelected(sb.id), playable: exportVideoUrl(sb) }]"
+                  :role="exportVideoUrl(sb) ? 'button' : undefined"
+                  :tabindex="exportVideoUrl(sb) ? 0 : undefined"
                   @click="toggleExportSelect(sb)"
                   @keydown.enter.prevent="toggleExportSelect(sb)"
                 >
                   <div class="exp-thumb">
                     <video
-                      v-if="hasVid(sb)"
-                      :src="'/' + getVideoUrl(sb)"
-                      :poster="posterOf('/' + getVideoUrl(sb)) || undefined"
+                      v-if="exportVideoUrl(sb)"
+                      :src="videoSourceUrl(exportVideoUrl(sb))"
+                      :poster="posterOf(videoSourceUrl(exportVideoUrl(sb))) || undefined"
                       preload="none"
                       muted
                       playsinline
@@ -1462,20 +1482,20 @@
                     <span class="exp-thumb-index">#{{ String(i+1).padStart(2,'0') }}</span>
                     <span v-if="sb.duration" class="exp-thumb-duration">{{ sb.duration }}s</span>
                     <span
-                      v-if="hasVid(sb)"
+                      v-if="exportVideoUrl(sb)"
                       class="exp-play"
                       :title="t('episode.export.previewShot')"
                       @click.stop="previewShot = sb"
                     >
                       <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" stroke="none"><polygon points="6 3 20 12 6 21 6 3"/></svg>
                     </span>
-                    <span v-if="hasVid(sb)" :class="['exp-check', isExportSelected(sb.id) && 'on']">
+                    <span v-if="exportVideoUrl(sb)" :class="['exp-check', isExportSelected(sb.id) && 'on']">
                       <svg v-if="isExportSelected(sb.id)" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
                     </span>
                   </div>
                   <div class="exp-row-line">
                     <span class="truncate" style="flex:1;font-size:11px">{{ sb.description || sb.title || '—' }}</span>
-                    <span :class="['dot', hasVid(sb) && 'ok']" />
+                    <span :class="['dot', exportVideoUrl(sb) && 'ok']" />
                   </div>
                   <p v-if="sb.render_input_issues?.length" class="tag is-warning">{{ t('renderInputs.review') }}</p>
                 </div>
@@ -1827,7 +1847,7 @@
           <div class="image-viewer-head">
             <div class="image-viewer-title">{{ t('episode.export.shotPreview', { n: shotNumberOf(previewShot) }) }}</div>
             <span v-if="previewShot.duration" class="dim" style="font-size:11px">{{ previewShot.duration }}s</span>
-            <a :href="videoSourceUrl(getPlaybackVideoUrl(previewShot))" download class="btn btn-sm" style="margin-left:auto">
+            <a :href="videoSourceUrl(exportVideoUrl(previewShot))" download class="btn btn-sm" style="margin-left:auto">
               <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
               {{ t('common.download') }}
             </a>
@@ -1838,7 +1858,7 @@
           <div class="merge-viewer-body">
             <video
               :key="previewShot.id"
-              :src="videoSourceUrl(getPlaybackVideoUrl(previewShot))"
+              :src="videoSourceUrl(exportVideoUrl(previewShot))"
               controls
               autoplay
               playsinline
@@ -2065,7 +2085,7 @@ import {
   Users, FileText, FolderKanban, Clapperboard, Download, Loader2,
   Plus, X, ListTodo, CircleHelp, Sparkles, Film, Printer, Anchor, Volume2,
   Copy, Mic, Music, Upload, Trash2, Check, UploadCloud, FolderUp, Layers,
-  FileInput, RotateCcw,
+  FileInput, RotateCcw, ChevronDown,
 } from 'lucide-vue-next'
 import { ApiError, api, dramaAPI, episodeAPI, storyboardAPI, characterAPI, sceneAPI, propAPI, taskAPI, mergeAPI, aiConfigAPI, uploadAPI, settingsAPI, blenderAPI } from '~/composables/useApi'
 import { startTour, autoTour } from '~/composables/useTour'
@@ -2094,7 +2114,7 @@ import ShotPostprocess from '~/components/ShotPostprocess.vue'
 import ShotLipSyncReview from '~/components/ShotLipSyncReview.vue'
 import AudioImportModal from '~/components/AudioImportModal.vue'
 import AudioVoiceSettings from '~/components/AudioVoiceSettings.vue'
-import { isNoMusicCue, nativeAudioPrompt, parseDialogueSpeaker } from '../../../../shared/video-audio.mjs'
+import { isNoMusicCue, nativeAudioPrompt, parseDialogueSpeaker, supportsNativeAudio } from '../../../../shared/video-audio.mjs'
 
 definePageMeta({ layout: 'studio' })
 
@@ -2118,6 +2138,7 @@ const episodeNumber = Number(route.params.episodeNumber)
 const drama = ref(null), episode = ref(null), chars = ref([]), scenes = ref([]), propItems = ref([]), sbs = ref([])
 const audioMode = computed(() => episode.value?.audio_mode || episode.value?.audioMode || 'separate')
 const audioModeSaving = ref(false)
+const audioModeError = ref('')
 const audioBusy = ref(false)
 const audioMasterStatus = ref(null)
 const multishotSubmitting = ref(false)
@@ -2127,14 +2148,24 @@ const stopAudioBatch = ref(false)
 const audioProgress = reactive({ done: 0, total: 0 })
 const dialogueShots = computed(() => sbs.value.filter(sb => (sb.dialogue || '').trim()))
 const missingDialogueShots = computed(() => dialogueShots.value.filter(sb => !sb.audio_url && !sb.audioUrl))
-async function saveAudioMode(mode) {
-  if (audioBusy.value || !episode.value?.id) return
+async function saveAudioMode(event) {
+  const select = event.currentTarget
+  const mode = select.value
+  if (audioBusy.value || audioModeSaving.value || !episode.value?.id ||
+      (mode === 'native' && !selectedVideoSupportsNativeAudio.value)) {
+    select.value = audioMode.value
+    return
+  }
+  audioModeError.value = ''
   audioModeSaving.value = true
   try {
     await episodeAPI.update(episode.value.id, { audio_mode: mode })
     episode.value.audio_mode = mode
     toast.success(t('audioIntegration.audioChanged'))
-  } catch (error) { toast.error(error.message) }
+  } catch (error) {
+    select.value = audioMode.value
+    audioModeError.value = error.message
+  }
   finally { audioModeSaving.value = false }
 }
 async function renderShotAudio(sb, replace = false) {
@@ -2260,7 +2291,7 @@ let mergePollTimer
 let mergeListRequest = 0
 let exportSelTouched = false      // 用户手动操作过选择后,不再自动全选
 
-const exportReadyIds = computed(() => sbs.value.filter(s => hasVid(s)).map(s => s.id))
+const exportReadyIds = computed(() => sbs.value.filter(s => Boolean(exportVideoUrl(s))).map(s => s.id))
 const exportSelectedReadyIds = computed(() => exportSelectedIds.value.filter(id => exportReadyIds.value.includes(id)))
 
 watch(exportReadyIds, (ids) => {
@@ -2273,7 +2304,7 @@ watch(exportReadyIds, (ids) => {
 
 function isExportSelected(id) { return exportSelectedIds.value.includes(id) }
 function toggleExportSelect(sb) {
-  if (!hasVid(sb)) return
+  if (!exportVideoUrl(sb)) return
   exportSelTouched = true
   exportSelectedIds.value = isExportSelected(sb.id)
     ? exportSelectedIds.value.filter(x => x !== sb.id)
@@ -2358,6 +2389,17 @@ const SIDEBAR_COLLAPSED_KEY = 'huobao:sidebar-collapsed'
 const sidebarCollapsed = ref((() => {
   try { return localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === '1' } catch { return false }
 })())
+const mobilePipelineOpen = ref(false)
+const mobilePipelineToggle = ref(null)
+
+function selectPipelineStep(key) {
+  goSubStep(key)
+  if (mobilePipelineOpen.value) {
+    mobilePipelineOpen.value = false
+    mobilePipelineToggle.value?.focus()
+  }
+}
+
 function toggleSidebar() {
   sidebarCollapsed.value = !sidebarCollapsed.value
   try {
@@ -3015,15 +3057,32 @@ function hasMultiConfigs(options) {
 const textModelOptions = computed(() => collectModelOptions(textConfigs.value))
 const imageModelOptions = computed(() => collectModelOptions(imageConfigs.value))
 const videoModelOptions = computed(() => collectModelOptions(videoConfigs.value))
+const defaultVideoConfig = computed(() => {
+  const active = videoConfigs.value.filter(config => config.is_active)
+  return active.find(config => config.id === lockedVideoConfigId.value)
+    || active.sort((a, b) => (b.priority || 0) - (a.priority || 0))[0]
+})
+const defaultVideoModel = computed(() => configModels(defaultVideoConfig.value)[0] || videoModelOptions.value[0]?.model)
 const selectedVideoConfig = computed(() => {
   const selected = videoModelOptions.value.find(option => option.key === videoModel.value)
-  if (selected) return videoConfigs.value.find(config => config.id === selected.configId)
-  const locked = videoConfigs.value.find(config => config.id === lockedVideoConfigId.value && config.is_active)
-  if (locked) return locked
-  return [...videoConfigs.value]
-    .filter(config => config.is_active)
-    .sort((a, b) => (b.priority || 0) - (a.priority || 0))[0]
+  return selected ? videoConfigs.value.find(config => config.id === selected.configId) : defaultVideoConfig.value
 })
+const selectedVideoSupportsNativeAudio = computed(() => {
+  const config = selectedVideoConfig.value
+  return supportsNativeAudio(config?.provider, bareModelName(videoModel.value) || configModels(config)[0])
+})
+const nativeRenderUnavailable = computed(() => audioMode.value === 'native' && !selectedVideoSupportsNativeAudio.value)
+function unsupportedNativeModel(provider, model) {
+  return audioMode.value === 'native' && !supportsNativeAudio(provider, model)
+    ? t('audioIntegration.nativeUnsupported')
+    : ''
+}
+const videoModelMenuOptions = computed(() => videoModelOptions.value.map(option => ({
+  ...option, disabledReason: unsupportedNativeModel(option.provider, option.model),
+})))
+const hasMiniMaxNativeAudio = computed(() => videoModelOptions.value.some(
+  option => option.provider === 'minimax' && supportsNativeAudio(option.provider, option.model),
+))
 const isWan3Video = computed(() => selectedVideoConfig.value?.provider === 'aliyun'
   || bareModelName(videoModel.value).startsWith('wan3.0-video'))
 
@@ -3098,6 +3157,10 @@ async function confirmBatchVideos() {
   batchVideoConfirm.value = { open: false, shots: [], prompts: false }
   if (prompts && targets.length) return batchVideoPrompts(targets.map(shot => shot.id))
   if (!targets.length || batchVideoSubmitting.value) return
+  if (nativeRenderUnavailable.value) {
+    toast.error(t('audioIntegration.nativeModelHelp'))
+    return
+  }
   $renderNotifications?.requestPermission()
   const configId = selectedVideoConfig.value?.id
   const model = bareModelName(videoModel.value) || undefined
@@ -4260,6 +4323,11 @@ function batchPropImages() { return batchAssetImages('prop') }
 function getVideoUrl(s) { return s?.video_url || s?.videoUrl || s?.composed_video_url || s?.composedVideoUrl || null }
 function getPlaybackVideoUrl(s) { return s?.composed_video_url || s?.composedVideoUrl || s?.lip_sync_video_url || s?.lipSyncVideoUrl || getVideoUrl(s) }
 function hasVid(s) { return !!getVideoUrl(s) }
+function exportVideoUrl(s) {
+  if (audioMode.value === 'native') return s?.video_url || s?.videoUrl
+  if (mergeAudioOpts.use_mixed_audio) return getPlaybackVideoUrl(s)
+  return getVideoUrl(s)
+}
 
 // ===== 分镜视频历史（一个分镜可能生成多个视频,sys_task 留存全部记录）=====
 const sbVideoHistory = ref([])
@@ -4905,6 +4973,12 @@ async function genVid(sb, opts = {}) {
   if (isPendingVideo(sb.id)) return
   if (!opts.batchConfirmed && batchVideoSubmitting.value) return
   if (!opts.forceNew && canRecoverVideo(sb.id)) return recoverVideo(sb, opts)
+  if (nativeRenderUnavailable.value) {
+    const message = t('audioIntegration.nativeModelHelp')
+    if (opts.batchConfirmed) throw new ApiError(message, 400)
+    toast.error(message)
+    return
+  }
   if (needsShotDialogueAudio(sb, opts.isComfyProvider)) {
     const message = t('episode.vid.needDialogueAudio')
     if (opts.batchConfirmed) throw new ApiError(message, 400)
@@ -5116,6 +5190,7 @@ async function doMerge(ids) {
   const episodeId = epId.value
   const audioOptions = {
     ...mergeAudioOpts,
+    ...(audioMode.value === 'native' ? { use_mixed_audio: false, include_bgm: false } : {}),
     include_subtitles: audioMasterStatus.value === 'locked' && mergeAudioOpts.include_subtitles,
   }
   mergeSubmitting.value = true
@@ -5169,7 +5244,15 @@ const EPISODE_TOUR = [
   { element: '.pipe-section:nth-of-type(2) .pipe-item:last-child', titleKey: 'tour.episode.videos.title', descKey: 'tour.episode.videos.desc', popoverSide: 'right' },
   { element: '.studio-actions .tour-help-btn', titleKey: 'tour.episode.help.title', descKey: 'tour.episode.help.desc', popoverSide: 'bottom', popoverAlign: 'end' },
 ]
-onMounted(() => setTimeout(() => autoTour('episode', EPISODE_TOUR, t), 900))
+function episodeTourSteps() {
+  if (!mobilePipelineToggle.value?.offsetWidth) return EPISODE_TOUR
+  return [
+    EPISODE_TOUR[0],
+    { ...EPISODE_TOUR[1], element: '.pipeline-toggle', popoverSide: 'bottom' },
+    EPISODE_TOUR[4],
+  ]
+}
+onMounted(() => setTimeout(() => autoTour('episode', episodeTourSteps(), t), 900))
 
 // ===== MEJA KERJA PRODUKSI AUDIO MANDIRI =====
 const workbenchVoiceSpecs = computed(() => chars.value.map(c => ({
@@ -5825,7 +5908,7 @@ function dataURLtoFile(dataurl, filename) {
 .character-face-controls { display:flex; align-items:center; flex-wrap:wrap; gap:6px; }
 .character-face-preview { padding:0; border:0; background:none; cursor:pointer; }
 .character-face-preview img { display:block; width:36px; height:36px; object-fit:cover; border-radius:4px; }
-.audio-mode-card { padding:16px; margin-bottom:16px; }
+.audio-mode-card { padding:16px; }
 .audio-mode-card p { font-size:12px; line-height:1.6; margin:8px 0; }
 .audio-mode-card summary { cursor:pointer; margin:12px 0; }
 .audio-native-preview { white-space:pre-wrap; overflow-wrap:anywhere; font-size:11px; line-height:1.6; max-height:280px; overflow:auto; color:var(--text-1); }
@@ -6544,8 +6627,9 @@ function dataURLtoFile(dataurl, filename) {
 .studio {
   display: flex;
   flex-direction: column;
-  height: 100vh;
-  overflow: hidden;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
   padding: 8px;
   gap: 8px;
   background: var(--surface-base);
@@ -6559,7 +6643,8 @@ function dataURLtoFile(dataurl, filename) {
 
 .studio-topbar {
   display: flex;
-  align-items: center;
+  flex-direction: column;
+  align-items: stretch;
   justify-content: space-between;
   gap: 8px;
   flex-shrink: 0;
@@ -6583,7 +6668,7 @@ function dataURLtoFile(dataurl, filename) {
 
 .studio-topbar-main {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px;
   padding: 0;
   border: 0;
@@ -6598,7 +6683,7 @@ function dataURLtoFile(dataurl, filename) {
   width: auto;
   min-width: 72px;
   padding: 0 12px;
-  height: 26px;
+  min-height: 44px;
   border-radius: var(--radius-pill);
   white-space: nowrap;
   font-size: 11px;
@@ -6631,7 +6716,7 @@ function dataURLtoFile(dataurl, filename) {
   font-size: 13px;
   line-height: 1;
   letter-spacing: -0.04em;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .studio-episode-chip {
@@ -6650,7 +6735,7 @@ function dataURLtoFile(dataurl, filename) {
   display: flex;
   align-items: center;
   gap: 4px;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   min-width: 0;
 }
 
@@ -6668,8 +6753,7 @@ function dataURLtoFile(dataurl, filename) {
 }
 
 .studio-meta-pill.is-stage {
-  background: var(--accent-bg);
-  color: var(--accent-text);
+  display: none;
 }
 .studio-meta-pill.is-progress {
   background: var(--success-bg);
@@ -6684,33 +6768,36 @@ function dataURLtoFile(dataurl, filename) {
 
 .studio-topbar-side {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   flex-shrink: 0;
+  min-width: 0;
 }
 
 .studio-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
 }
 .studio-topbar .btn {
-  height: 26px;
+  min-height: 44px;
   padding: 0 9px;
   font-size: 10.5px;
   white-space: nowrap;
 }
+.studio-topbar .btn-icon { min-width: 44px; padding: 0; }
 
 .studio-body {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);  /* 列宽跟随侧栏实际宽度（收起时 46px） */
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
   gap: 8px;
-  min-height: 0;
-  flex: 1;
 }
 
 /* ===== Sidebar ===== */
 .sidebar {
-  width: 208px;
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
@@ -6718,6 +6805,19 @@ function dataURLtoFile(dataurl, filename) {
   min-height: 0;
   border-radius: var(--radius);
 }
+.pipeline-toggle {
+  width: 100%;
+  min-height: 44px;
+  justify-content: flex-start;
+  border-radius: 0;
+  text-align: left;
+  white-space: normal;
+}
+.pipeline-toggle svg { flex-shrink: 0; }
+.pipeline-toggle span { min-width: 0; overflow-wrap: anywhere; }
+.pipeline-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.pipeline-chevron { margin-inline-start: auto; }
+.pipeline-open .pipeline-chevron { transform: rotate(180deg); }
 .back-btn {
   min-width: 40px; width: auto; height: 40px; flex-shrink: 0;
   display: flex; align-items: center; justify-content: center;
@@ -6740,7 +6840,8 @@ function dataURLtoFile(dataurl, filename) {
 }
 
 /* Pipeline Nav */
-.pipeline { flex: 1; overflow-y: auto; padding: 12px 10px 8px; display: flex; flex-direction: column; gap: 8px; }
+.pipeline { display: none; flex: 1; min-height: 0; overflow-y: auto; padding: 8px 10px; flex-direction: column; gap: 8px; }
+.pipeline-open .pipeline { display: flex; max-height: min(48dvh, 360px); }
 .pipe-section { display: flex; flex-direction: column; gap: 2px; }
 .pipe-section-label {
   display: flex; align-items: center; gap: 5px;
@@ -6792,6 +6893,7 @@ function dataURLtoFile(dataurl, filename) {
   position: relative;
   display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px;
   padding: 7px 10px;
+  min-height: 44px;
   border-radius: var(--radius);
   font-size: 13px; font-weight: 600;
   background: transparent; border: 1px solid transparent; color: var(--text-2); cursor: pointer;
@@ -6897,18 +6999,6 @@ function dataURLtoFile(dataurl, filename) {
 .sidebar.collapsed .sidebar-toggle-icon { transform: rotate(180deg); }
 
 /* ===== 收起态：窄图标栏 ===== */
-.sidebar { transition: width 0.22s var(--ease-out); }
-.sidebar.collapsed { width: 46px; }
-.sidebar.collapsed .pipeline { padding: 12px 5px 8px; gap: 10px; }
-.sidebar.collapsed .pipe-section-label { justify-content: center; padding: 0 0 2px; }
-.sidebar.collapsed .pipe-section-label > span:not(.pipe-section-state) { display: none; }
-.sidebar.collapsed .pipe-item {
-  grid-template-columns: auto; justify-content: center;
-  padding: 6px 0; min-height: 0;
-}
-.sidebar.collapsed .pipe-item .pipe-copy { display: none; }
-.sidebar.collapsed .pipe-item-sub:not(:last-child)::after { display: none; }
-.sidebar.collapsed .pipe-icon { width: 22px; height: 22px; }
 /* 收起态：进行中步骤的角标脉冲点 */
 .pipe-mini-pulse {
   position: absolute; top: -3px; right: -3px;
@@ -6917,9 +7007,7 @@ function dataURLtoFile(dataurl, filename) {
   border: 1.5px solid var(--surface-raised);
   animation: pipeSectionPulse 1.6s var(--ease-out) infinite;
 }
-.sidebar.collapsed .sidebar-progress { display: none; }
-.sidebar.collapsed .sidebar-bottom { padding: 9px 6px 10px; align-items: center; }
-.sidebar.collapsed .refresh-btn { width: 28px; min-height: 28px; padding: 0; font-size: 0; gap: 0; }
+.sidebar-bottom { display: none; }
 /* 步骤跑马灯：四段主流程进度条，当前段流动光效 */
 .sidebar-progress {
   display: flex;
@@ -7027,8 +7115,8 @@ function dataURLtoFile(dataurl, filename) {
 }
 
 /* ===== Main Content ===== */
-.main { flex: 1; display: flex; flex-direction: column; overflow: hidden; min-width: 0; min-height: 0; border-radius: var(--radius); }
-.content-panel { flex: 1; display: flex; flex-direction: column; overflow: hidden; position: relative; min-height: 0; }
+.main { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; border-radius: var(--radius); }
+.content-panel { flex: 1; display: flex; flex-direction: column; position: relative; min-height: 0; }
 .stage-subnav {
   align-self: flex-start;
   margin: 4px 12px 0;
@@ -7065,7 +7153,7 @@ function dataURLtoFile(dataurl, filename) {
 
 /* Toolbar */
 .step-toolbar {
-  display: flex; align-items: center; gap: 10px;
+  display: flex; align-items: center; flex-wrap: wrap; gap: 10px;
   min-height: 44px;
   padding: 8px 12px; border-bottom: 1px solid var(--border);
   background: var(--surface-raised); flex-shrink: 0;
@@ -7086,8 +7174,8 @@ function dataURLtoFile(dataurl, filename) {
 /* Editor Area */
 .step-editor { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .fill-textarea {
-  flex: 1; border: none; border-radius: 0; padding: 26px 28px;
-  font-size: 13.5px; line-height: 1.9; resize: none; outline: none;
+  flex: 1; min-height: 16rem; border: none; border-radius: 0; padding: 14px 12px;
+  font-size: 16px; line-height: 1.9; resize: vertical; outline: none;
   font-family: var(--font-body); background: var(--bg-input); color: var(--text-0);
 }
 .fill-textarea:focus { box-shadow: none; }
@@ -7095,7 +7183,7 @@ function dataURLtoFile(dataurl, filename) {
 /* Step Empty State */
 .step-empty {
   display: flex; flex-direction: column; align-items: center; justify-content: center;
-  flex: 1; min-height: 300px; gap: 10px; padding: 46px;
+  flex: 1; min-height: 300px; gap: 10px; padding: 28px 12px;
   animation: fadeIn 0.3s var(--ease-out);
 }
 .empty-visual {
@@ -7243,7 +7331,7 @@ function dataURLtoFile(dataurl, filename) {
 .detail-body { padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; }
 .detail-hero {
   display: grid;
-  grid-template-columns: minmax(0, 1.2fr) minmax(220px, 0.9fr);
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
   padding: 12px;
   border-radius: var(--radius-lg);
@@ -7279,10 +7367,9 @@ function dataURLtoFile(dataurl, filename) {
 /* Field */
 .field { display: flex; flex-direction: column; gap: 5px; }
 .field-label { font-size: 12px; font-weight: 500; color: var(--text-1); }
-.field-row { display: flex; gap: 12px; }
+.field-row { display: flex; flex-wrap: wrap; gap: 12px; }
 .field-grid { display: grid; gap: 12px; }
-.field-grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.field-grid-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.field-grid-2, .field-grid-4 { grid-template-columns: minmax(0, 1fr); }
 .locked-config {
   display: inline-flex;
   align-items: center;
@@ -7460,10 +7547,10 @@ function dataURLtoFile(dataurl, filename) {
   font-size: 12px;
   text-align: center;
 }
-.asset-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; align-items: stretch; }
+.asset-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 190px), 1fr)); gap: 12px; align-items: stretch; }
 .character-asset-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(230px, 260px));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr));
   justify-content: start;
   gap: 10px;
 }
@@ -7536,6 +7623,7 @@ function dataURLtoFile(dataurl, filename) {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 8px;
   min-width: 0;
 }
@@ -7560,11 +7648,10 @@ function dataURLtoFile(dataurl, filename) {
 .character-asset-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .studio-model-picks {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
-  margin-right: 12px;
-  padding-right: 12px;
-  border-right: 1px solid var(--border);
+  min-width: 0;
+  gap: 6px 10px;
 }
 .asset-final-prompt {
   display: flex;
@@ -7673,12 +7760,12 @@ function dataURLtoFile(dataurl, filename) {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.asset-foot { display: flex; align-items: center; gap: 4px; padding: 7px 11px; border-top: 1px solid var(--border); }
+.asset-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; padding: 7px 11px; border-top: 1px solid var(--border); }
 
 /* Frame grid */
 .frame-grid { display: flex; flex-direction: column; gap: 8px; }
 .frame-row {
-  display: flex; align-items: center; gap: 14px;
+  display: flex; flex-direction: column; align-items: stretch; gap: 14px;
   padding: 12px 14px; cursor: pointer;
   border-radius: var(--radius-lg);
   transition: all 0.15s;
@@ -7710,10 +7797,10 @@ function dataURLtoFile(dataurl, filename) {
 }
 .frame-meta { display: flex; align-items: center; gap: 6px; }
 .frame-thumbs { display: flex; gap: 8px; flex-shrink: 0; }
-.frame-thumb-wrap { display: flex; flex-direction: column; gap: 3px; align-items: center; }
+.frame-thumb-wrap { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; align-items: center; }
 .frame-thumb-label { font-size: 10px; font-weight: 600; color: var(--text-3); }
 .frame-thumb {
-  position: relative; width: 130px; aspect-ratio: 16/9;
+  position: relative; width: 100%; aspect-ratio: 16/9;
   border-radius: 6px; overflow: hidden;
   background: var(--bg-2); cursor: pointer;
   transition: all 0.15s; border: 1.5px solid var(--border);
@@ -7765,16 +7852,14 @@ function dataURLtoFile(dataurl, filename) {
 }
 .video-task-workbench {
   display: grid;
-  grid-template-columns: minmax(210px, 26%) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   align-items: start;
   border: 1px solid var(--surface-outline);
   border-radius: var(--radius-lg);
   background: var(--surface-raised);
 }
 .video-task-workbench .video-task-list {
-  position: sticky;
-  top: 0;
-  max-height: min(68vh, 640px);
+  max-height: 220px;
 }
 .video-task-head .input { width: auto; max-width: 100%; font-size: 12px; }
 .video-empty-filter { margin: 12px; color: var(--text-2); }
@@ -7784,7 +7869,7 @@ function dataURLtoFile(dataurl, filename) {
   align-content: start;
   gap: 12px;
   padding: 14px;
-  border-inline-start: 1px solid var(--border);
+  border-top: 1px solid var(--border);
 }
 .video-task-side > .video-task-error { margin: 0; font-size: 13px; }
 .video-task-side .video-task-player { border-radius: var(--radius); }
@@ -7795,11 +7880,6 @@ function dataURLtoFile(dataurl, filename) {
 .video-task-side .video-player-history { padding: 0 0 10px; }
 .video-disclosure .video-player-history-head { display: list-item; }
 .video-disclosure .video-player-history-count { margin-inline-start: 6px; }
-@media (max-width: 720px) {
-  .video-task-workbench { grid-template-columns: minmax(0, 1fr); }
-  .video-task-workbench .video-task-list { position: static; max-height: 220px; }
-  .video-task-side { border-inline-start: 0; border-top: 1px solid var(--border); }
-}
 .video-remote-source {
   display: flex;
   flex-direction: column;
@@ -8007,10 +8087,8 @@ function dataURLtoFile(dataurl, filename) {
   color: var(--text-3);
 }
 .video-task-metrics {
-  margin-left: auto;
   display: flex;
   align-items: center;
-  justify-content: flex-end;
   gap: 6px;
   flex-wrap: wrap;
 }
@@ -8280,7 +8358,7 @@ button.video-task-metric.on { box-shadow: 0 0 0 2px var(--accent); }
 /* 绑定参考图：当前分镜已绑定素材的图片平铺（生成时作为参考图提交） */
 
 /* Prod grid */
-.prod-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; }
+.prod-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 190px), 1fr)); gap: 12px; }
 .prod-card {
   display: flex; flex-direction: column; overflow: hidden;
   transition: transform 0.18s var(--ease-out), box-shadow 0.18s var(--ease-out), border-color 0.18s var(--ease-out);
@@ -8317,16 +8395,15 @@ button.video-task-metric.on { box-shadow: 0 0 0 2px var(--accent); }
 /* Asset detail dialog */
 .asset-detail-overlay {
   z-index: 118;
-  padding: 28px;
 }
 .asset-detail-dialog {
-  width: min(1040px, calc(100vw - 56px));
-  max-height: calc(100vh - 56px);
+  width: 1040px;
 }
 .asset-detail-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 12px;
   padding: 14px 16px;
   border-bottom: 1px solid var(--surface-outline);
@@ -8364,7 +8441,7 @@ button.video-task-metric.on { box-shadow: 0 0 0 2px var(--accent); }
 }
 .asset-detail-shell {
   display: grid;
-  grid-template-columns: minmax(280px, 380px) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   gap: 14px;
   align-items: start;
 }
@@ -8374,10 +8451,6 @@ button.video-task-metric.on { box-shadow: 0 0 0 2px var(--accent); }
   display: flex;
   flex-direction: column;
   gap: 12px;
-}
-.asset-detail-preview-panel {
-  position: sticky;
-  top: 0;
 }
 .asset-detail-section-title {
   min-height: 24px;
@@ -8456,7 +8529,7 @@ button.video-task-metric.on { box-shadow: 0 0 0 2px var(--accent); }
 }
 .asset-detail-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
 }
 .asset-detail-field {
@@ -8489,12 +8562,12 @@ button.video-task-metric.on { box-shadow: 0 0 0 2px var(--accent); }
 }
 .asset-detail-text-block {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
 }
 .asset-detail-edit-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
 }
 .asset-detail-edit-grid--character,
@@ -8601,6 +8674,7 @@ button.video-task-metric.on { box-shadow: 0 0 0 2px var(--accent); }
 .asset-detail-primary-actions {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
 }
 .asset-detail-prompt-panel {
@@ -8695,11 +8769,9 @@ button.video-task-metric.on { box-shadow: 0 0 0 2px var(--accent); }
 /* Image viewer */
 .image-viewer-overlay {
   z-index: 120;
-  padding: 28px;
 }
 .image-viewer-dialog {
-  width: min(1100px, calc(100vw - 56px));
-  max-height: calc(100vh - 56px);
+  width: 1100px;
   background: var(--header-bg);
   backdrop-filter: blur(20px) saturate(180%);
   -webkit-backdrop-filter: blur(20px) saturate(180%);
@@ -8728,14 +8800,14 @@ button.video-task-metric.on { box-shadow: 0 0 0 2px var(--accent); }
 .image-viewer-img {
   display: block;
   max-width: 100%;
-  max-height: calc(100vh - 140px);
+  max-height: calc(100dvh - 140px);
   border-radius: 18px;
   box-shadow: var(--shadow-xl);
   background: var(--surface-muted);
 }
 
 /* Export */
-.export-split { flex: 1; display: flex; min-height: 0; }
+.export-split { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .export-main { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; align-items: stretch; gap: 18px; padding: 16px 20px 24px; }
 .export-section { display: flex; flex-direction: column; min-height: 0; }
 .export-section-grow { flex: 1; }
@@ -8924,7 +8996,7 @@ button.video-task-metric.on { box-shadow: 0 0 0 2px var(--accent); }
   cursor: pointer;
   transition: opacity 0.15s, transform 0.15s, background 0.15s;
 }
-.exp-card:hover .exp-play { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+.exp-card:hover .exp-play, .exp-play:focus-visible { opacity: 1; transform: translate(-50%, -50%) scale(1); }
 .exp-play:hover { background: var(--accent); }
 /* 导出完成手动标记按钮 */
 .export-done-btn.on {
@@ -8938,88 +9010,12 @@ button.video-task-metric.on { box-shadow: 0 0 0 2px var(--accent); }
 /* Shared */
 .dim { color: var(--text-3); }
 
-@media (max-width: 1080px) {
-  .studio-body {
-    grid-template-columns: 1fr;
-  }
-
-  .split-layout,
-  .export-split {
-    flex-direction: column;
-  }
-
-  .sb-scene-select { max-width: none; flex: 1; }
-
-  .detail-panel {
-    min-height: 420px;
-  }
-
-  .field-grid-4 {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .character-asset-grid {
-    grid-template-columns: repeat(auto-fill, minmax(420px, 1fr));
-  }
-
-  .video-task-head {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-
-  .video-task-metrics {
-    width: 100%;
-    margin-left: 0;
-    justify-content: flex-start;
-  }
-
-  .video-task-row {
-    grid-template-columns: 56px minmax(0, 1fr);
-  }
-
-  .video-task-action {
-    justify-self: start;
-  }
-
-  .image-viewer-overlay {
-    padding: 16px;
-  }
-
-  .image-viewer-dialog {
-    width: calc(100vw - 32px);
-    max-height: calc(100vh - 32px);
-  }
-
-  .asset-detail-overlay {
-    padding: 16px;
-  }
-
-  .asset-detail-dialog {
-    width: calc(100vw - 32px);
-    max-height: calc(100vh - 32px);
-  }
-
-  .asset-detail-shell {
-    grid-template-columns: 1fr;
-  }
-
-  .asset-detail-preview-panel {
-    position: static;
-  }
-
-  .asset-detail-grid,
-  .asset-detail-edit-grid,
-  .asset-detail-text-block {
-    grid-template-columns: 1fr;
-  }
-
-}
-
 /* ===== 任务列表面板 ===== */
 .gen-task-row {
-  grid-template-columns: 84px minmax(0, 1fr) auto;
+  grid-template-columns: 56px minmax(0, 1fr);
   cursor: default;
 }
+.gen-task-row > .video-task-status { grid-column: 2; justify-self: start; }
 .gen-task-row .video-task-preview img {
   cursor: zoom-in;
 }
@@ -9073,6 +9069,7 @@ button.video-task-metric.on { box-shadow: 0 0 0 2px var(--accent); }
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 12px;
   padding: 14px 16px;
   border-bottom: 1px solid var(--surface-outline);
@@ -9080,6 +9077,7 @@ button.video-task-metric.on { box-shadow: 0 0 0 2px var(--accent); }
 .task-drawer-head-actions {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
 }
 .task-drawer-metrics {
@@ -9088,6 +9086,7 @@ button.video-task-metric.on { box-shadow: 0 0 0 2px var(--accent); }
 }
 .task-drawer-body {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
 }
 .task-drawer-empty {
@@ -9095,96 +9094,69 @@ button.video-task-metric.on { box-shadow: 0 0 0 2px var(--accent); }
   justify-content: center;
 }
 
-@media (max-width: 860px) {
-  .studio {
-    padding: 8px;
-    gap: 8px;
-  }
+@media (pointer: coarse), (hover: none) {
+  .exp-play { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+}
 
-  .studio-topbar-main {
-    align-items: flex-start;
-  }
+@media (min-width: 36rem) {
+  .field-grid-2, .field-grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .frame-row { flex-direction: row; align-items: center; }
+  .frame-thumb { width: 130px; }
+  .gen-task-row { grid-template-columns: 84px minmax(0, 1fr) auto; }
+  .gen-task-row > .video-task-status { grid-column: auto; }
+}
 
-  .studio-topbar {
-    flex-direction: column;
-    align-items: stretch;
-  }
+@media (min-width: 48rem) {
+  .detail-hero { grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.9fr); }
+  .video-task-workbench { grid-template-columns: minmax(200px, 26%) minmax(0, 1fr); }
+  .video-task-workbench .video-task-list { position: sticky; top: 0; max-height: min(68dvh, 640px); }
+  .video-task-side { border-top: 0; border-inline-start: 1px solid var(--border); }
+  .video-task-metrics { margin-left: auto; justify-content: flex-end; }
+}
 
-  .studio-topbar-side {
-    justify-content: space-between;
-  }
+@media (min-width: 54rem) {
+  .asset-detail-shell { grid-template-columns: minmax(260px, 380px) minmax(0, 1fr); }
+  .asset-detail-preview-panel { position: sticky; top: 0; }
+  .asset-detail-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .asset-detail-edit-grid--prop, .asset-detail-text-block { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .asset-detail-overlay, .image-viewer-overlay { padding: 28px; }
+}
 
-  .sidebar {
-    max-height: 340px;
-  }
+@media (min-width: 68rem) {
+  .studio { overflow: hidden; }
+  .studio-topbar-main { align-items: center; }
+  .studio-topbar .topbar-back { min-height: 26px; }
+  .studio-topbar .btn { min-height: 30px; }
+  .studio-topbar .btn-icon { min-width: var(--button-height-icon); }
+  .studio-meta-pill.is-stage { display: inline-flex; }
+  .studio-body { flex: 1; min-height: 0; align-content: stretch; grid-template-columns: auto minmax(0, 1fr); }
+  .sidebar { width: 208px; transition: width 0.22s var(--ease-out); }
+  .sidebar-bottom { display: flex; }
+  .pipeline-toggle { display: none; }
+  .pipeline, .pipeline-open .pipeline { display: flex; max-height: none; padding: 12px 10px 8px; }
+  .pipe-item { min-height: 0; }
+  .sidebar.collapsed { width: 46px; }
+  .sidebar.collapsed .pipeline { padding: 12px 5px 8px; gap: 10px; }
+  .sidebar.collapsed .pipe-section-label { justify-content: center; padding: 0 0 2px; }
+  .sidebar.collapsed .pipe-section-label > span:not(.pipe-section-state) { display: none; }
+  .sidebar.collapsed .pipe-item { grid-template-columns: auto; justify-content: center; padding: 6px 0; }
+  .sidebar.collapsed .pipe-item .pipe-copy,
+  .sidebar.collapsed .pipe-item-sub:not(:last-child)::after,
+  .sidebar.collapsed .sidebar-progress { display: none; }
+  .sidebar.collapsed .pipe-icon { width: 22px; height: 22px; }
+  .sidebar.collapsed .sidebar-bottom { padding: 9px 6px 10px; align-items: center; }
+  .sidebar.collapsed .refresh-btn { width: 28px; min-height: 28px; padding: 0; font-size: 0; gap: 0; }
+  .main, .content-panel { overflow: hidden; }
+  .step-empty { padding: 46px; }
+  .fill-textarea { min-height: 0; padding: 26px 28px; font-size: 13.5px; resize: none; }
+  .field-grid-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .character-asset-grid { grid-template-columns: repeat(auto-fill, minmax(230px, 260px)); }
+  .export-split { flex-direction: row; }
+}
 
-  .studio-topbar-side,
-  .studio-actions {
-    flex-wrap: wrap;
-  }
-
-  .toolbar-right,
-  .export-bar {
-    flex-wrap: wrap;
-  }
-
-  .asset-grid,
-  .character-asset-grid,
-  .prod-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .character-asset-card {
-    min-height: 0;
-  }
-
-  .character-asset-overview {
-    grid-template-columns: 1fr;
-  }
-
-  .character-portrait {
-    width: auto;
-  }
-
-  .character-asset-main {
-    padding: 10px;
-  }
-
-  .character-asset-head {
-    align-items: stretch;
-    flex-direction: column;
-  }
-
-  .video-task-player {
-    flex: none; /* 禁止收缩：否则 stage 的 min-height 会使其溢出播放器并遮挡下方检查器 */
-  }
-
-  .video-player-stage {
-    flex: none;
-    max-height: 220px;
-  }
-
-  .frame-row {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
-  .detail-hero {
-    grid-template-columns: 1fr;
-  }
-
-  .field-grid-2,
-  .field-grid-4 {
-    grid-template-columns: 1fr;
-  }
-
-  .frame-thumbs {
-    width: 100%;
-  }
-
-  .frame-thumb {
-    width: 100%;
-  }
-
+@media (min-width: 80rem) {
+  .studio-topbar { flex-direction: row; align-items: center; }
+  .studio-topbar-side { flex-shrink: 1; justify-content: flex-end; }
+  .studio-model-picks { padding-right: 12px; border-right: 1px solid var(--border); }
 }
 </style>

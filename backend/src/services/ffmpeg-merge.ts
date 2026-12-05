@@ -42,6 +42,7 @@ interface MergeClip {
   frames?: number
   dialogueUrl?: string
   preferEmbeddedAudio?: boolean
+  requireEmbeddedAudio?: boolean
   shotNumber: number | null
   subtitles?: ReturnType<typeof shotSubtitleCues>
 }
@@ -148,7 +149,10 @@ export async function mergeEpisodeVideos(
   storyboardIds?: number[],
   audioOptions: MergeAudioOptions = {},
 ): Promise<number> {
-  const useMixedAudio = audioOptions.useMixedAudio ?? true
+  const episode = db.select({ audioMode: schema.episodes.audioMode }).from(schema.episodes)
+    .where(eq(schema.episodes.id, episodeId)).get()
+  const nativeAudio = episode?.audioMode === 'native'
+  const useMixedAudio = !nativeAudio && (audioOptions.useMixedAudio ?? true)
   const frameRate = audioOptions.frameRate ?? 24
   const lockedAudio = getEpisodeAudioRevision(episodeId)
   if (audioOptions.includeSubtitles && !lockedAudio) throw new Error('Kunci Audio Induk untuk membuat subtitle.')
@@ -165,7 +169,7 @@ export async function mergeEpisodeVideos(
   const clips = storyboards
     .map(sb => ({
       sb,
-      url: useMixedAudio
+      url: nativeAudio ? sb.videoUrl : useMixedAudio
         ? (sb.composedVideoUrl || sb.lipSyncVideoUrl || sb.videoUrl)
         : (sb.videoUrl || sb.composedVideoUrl),
     }))
@@ -181,7 +185,8 @@ export async function mergeEpisodeVideos(
   let elapsedMs = 0
   let previousFrames = 0
   const mergeClips: MergeClip[] = clips.map(({ sb, url }) => {
-    const clip = { url, bgmPrompt: sb.bgmPrompt, shotNumber: sb.storyboardNumber }
+    const clip = { url, bgmPrompt: sb.bgmPrompt, shotNumber: sb.storyboardNumber,
+      requireEmbeddedAudio: nativeAudio && Boolean(sb.dialogue?.trim()) }
     if (!lockedAudio) return clip
     const locked = timeline.get(sb.id)
     if (!locked || !matchesLockedShot(sb, locked)) throw new Error(`Audio Induk shot ${sb.storyboardNumber} berubah. Kunci ulang dan periksa hasil render.`)
@@ -234,7 +239,8 @@ export async function mergeEpisodeVideos(
   const mergeId = getInsertId(res)
 
   // The AI master may already contain BGM; mixing it again at export would double it.
-  const effectiveAudioOptions = lockedAudio?.audioName === AUDIO_MASTER_BGM_NAME
+  const effectiveAudioOptions = nativeAudio ? { ...audioOptions, includeBgm: false, keepVideoAudio: true }
+    : lockedAudio?.audioName === AUDIO_MASTER_BGM_NAME
     ? { ...audioOptions, includeBgm: false }
     : audioOptions
   // 异步执行
@@ -253,6 +259,9 @@ async function normalizeClipForConcat(clip: MergeClip, outputAbs: string, target
   const inputAbs = toAbsPath(clip.url)
   const info = await probeMedia(inputAbs)
   if (!info.hasVideo || !info.duration) throw new Error(`Video shot ${clip.shotNumber} tidak dapat dibaca.`)
+  if (clip.requireEmbeddedAudio && !info.hasAudio) {
+    throw new Error(`Shot ${clip.shotNumber} memiliki dialog, tetapi klip tidak memiliki jalur audio. Render ulang dengan model video bersuara.`)
+  }
   const sourceFrames = Math.max(1, Math.round((info.videoDuration ?? info.duration) * frameRate))
   const frames = clip.frames ?? sourceFrames
   if (clip.frames && sourceFrames + 1 < frames) {

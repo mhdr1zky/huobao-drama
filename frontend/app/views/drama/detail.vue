@@ -524,6 +524,7 @@
       </div>
     </div>
 
+    <Teleport to="body">
     <div v-if="addDialog" class="overlay" @click.self="addDialog = false">
       <div class="dialog ep-dialog">
         <div class="dialog-head">
@@ -553,6 +554,7 @@
         </div>
       </div>
     </div>
+    </Teleport>
     <ConfirmDialog
       :open="!!episodeToDelete"
       :title="t('detail.ep.deleteTitle')"
@@ -911,15 +913,16 @@ onMounted(load)
 
 <style scoped>
 .page {
-  padding: 20px 28px 40px;
+  padding: 16px 12px 32px;
   overflow-y: auto;
   height: 100%;
-  animation: fadeUp 0.35s var(--ease-out) both;
+  animation: fadeUp 0.35s var(--ease-out);
 }
 
 /* Header card：单行紧凑 */
 .page-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 12px;
   padding: 10px 16px;
@@ -927,10 +930,10 @@ onMounted(load)
   margin-bottom: 14px;
 }
 .head-info { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.head-action { flex-shrink: 0; }
+.head-action { flex: 1 0 100%; min-height: 44px; }
 
 .back-btn {
-  width: 30px; height: 30px; flex-shrink: 0;
+  width: 44px; height: 44px; flex-shrink: 0;
   display: flex; align-items: center; justify-content: center;
   border: none; border-radius: 50%;
   background: var(--overlay-track); color: var(--text-1);
@@ -947,12 +950,10 @@ onMounted(load)
   font-size: 17px; font-weight: 700;
   letter-spacing: -0.02em;
   line-height: 1.2;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 
-.page-meta { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.page-meta { display: flex; align-items: center; gap: 4px 10px; flex-wrap: wrap; }
 .meta-item {
   display: flex; align-items: center; gap: 5px;
   font-size: 12px; color: var(--text-2);
@@ -973,8 +974,9 @@ onMounted(load)
   gap: 7px;
   border: none;
   background: transparent;
+  min-height: 44px;
   padding: 8px 4px 10px;
-  margin-right: 20px;
+  margin-right: 8px;
   font-size: 13.5px;
   font-weight: 600;
   color: var(--text-2);
@@ -1013,7 +1015,7 @@ onMounted(load)
 /* Episode Grid — 横向紧凑卡片，多列 */
 .ep-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 360px), 1fr));
   gap: 10px;
 }
 
@@ -1079,6 +1081,7 @@ onMounted(load)
 /* 下区：常驻操作条 */
 .ep-card-foot {
   display: flex; align-items: center; gap: 6px;
+  flex-wrap: wrap;
   padding-top: 9px;
   border-top: 1px solid var(--border);
 }
@@ -1087,7 +1090,7 @@ onMounted(load)
 /* 进入制作 — 卡片主操作 */
 .ep-enter {
   display: inline-flex; align-items: center; gap: 4px;
-  padding: 4px 12px;
+  padding: 4px 12px; min-height: 36px;
   border: none; border-radius: var(--radius);
   background: var(--accent-bg); color: var(--accent-text);
   font-size: 12px; font-weight: 600;
@@ -1166,19 +1169,19 @@ onMounted(load)
 .field-hint { font-size: 12px; color: var(--text-3); }
 
 .dialog-foot-copy {
-  margin-right: auto;
+  flex: 1 0 100%;
   font-size: 12px;
   line-height: 1.6;
   color: var(--text-3);
 }
 
 /* ===== 素材库 ===== */
-.asset-filter { margin-bottom: 16px; }
+.asset-filter { max-width: 100%; flex-wrap: wrap; margin-bottom: 16px; }
 
-.asset-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; align-items: stretch; }
+.asset-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 190px), 1fr)); gap: 12px; align-items: stretch; }
 .character-asset-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(230px, 260px));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr));
   justify-content: start;
   gap: 10px;
 }
@@ -1460,13 +1463,13 @@ onMounted(load)
 .viewer-img { width: 100%; max-height: 76vh; object-fit: contain; border-radius: var(--radius); background: var(--bg-2); display: block; }
 
 /* ===== 素材详情 / 编辑对话框（与工作台资产卡片同款布局） ===== */
-.mat-detail-overlay { z-index: 118; padding: 28px; }
+.mat-detail-overlay { z-index: 118; }
 .mat-detail-dialog {
-  width: min(1040px, calc(100vw - 56px));
-  max-height: calc(100vh - 56px);
+  width: 1040px;
 }
 .mat-detail-head {
   display: flex; align-items: center; justify-content: space-between;
+  flex-wrap: wrap;
   gap: 12px; padding: 14px 16px;
   border-bottom: 1px solid var(--surface-outline);
 }
@@ -1478,25 +1481,25 @@ onMounted(load)
 .mat-detail-title {
   margin: 0; color: var(--text-0); font-size: 18px;
   line-height: 1.2; font-family: var(--font-display);
+  overflow-wrap: anywhere;
 }
 .mat-detail-head-actions {
-  display: flex; align-items: center; gap: 8px; flex-shrink: 0;
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
 }
 .mat-detail-body { min-height: 0; overflow: auto; padding: 16px; }
 .mat-detail-shell {
   display: grid;
-  grid-template-columns: minmax(280px, 380px) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   gap: 14px; align-items: start;
 }
 .mat-detail-preview-panel,
 .mat-detail-editor-panel {
   min-width: 0; display: flex; flex-direction: column; gap: 12px;
 }
-.mat-detail-preview-panel { position: sticky; top: 0; }
 
 .mat-detail-section-title {
   min-height: 24px; display: flex; align-items: center;
-  justify-content: space-between; gap: 10px;
+  justify-content: space-between; flex-wrap: wrap; gap: 10px;
   color: var(--text-1); font-size: 12px; font-weight: 820; letter-spacing: 0.02em;
 }
 .mat-detail-section-title .dim {
@@ -1583,7 +1586,7 @@ onMounted(load)
 
 /* 编辑区域 */
 .mat-detail-edit-grid {
-  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px;
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px;
 }
 .mat-detail-edit-grid--character,
 .mat-detail-edit-grid--scene { grid-template-columns: 1fr; }
@@ -1606,14 +1609,25 @@ onMounted(load)
   border-top: 1px solid var(--surface-outline);
 }
 .mat-detail-secondary-actions,
-.mat-detail-primary-actions { display: flex; align-items: center; gap: 8px; }
+.mat-detail-primary-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 
-@media (max-width: 860px) {
-  .page { padding: 16px 16px 32px; }
-  .page-head { flex-wrap: wrap; }
-  .ep-grid { grid-template-columns: 1fr; }
-  .ep-actions { opacity: 1; } /* 移动端始终显示操作按钮 */
-  .dialog-foot { flex-wrap: wrap; gap: 10px; }
-  .dialog-foot-copy { display: none; }
+@media (min-width: 36rem) {
+  .head-action { flex: 0 0 auto; }
+  .mat-detail-edit-grid--prop { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (min-width: 48rem) {
+  .page { padding: 20px 28px 40px; }
+  .back-btn { width: 30px; height: 30px; }
+  .tab-btn { margin-right: 20px; }
+  .ep-enter { min-height: 0; }
+  .dialog-foot-copy { flex: 1 1 12rem; margin-right: auto; }
+  .character-asset-grid { grid-template-columns: repeat(auto-fill, minmax(230px, 260px)); }
+}
+
+@media (min-width: 54rem) {
+  .mat-detail-overlay { padding: 28px; }
+  .mat-detail-shell { grid-template-columns: minmax(280px, 380px) minmax(0, 1fr); }
+  .mat-detail-preview-panel { position: sticky; top: 0; }
 }
 </style>

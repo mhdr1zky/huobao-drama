@@ -143,6 +143,7 @@
       <button v-if="!dramas.length" class="btn btn-primary" @click="showCreate = true">{{ t('index.create') }}</button>
     </div>
 
+    <Teleport to="body">
     <div v-if="showCreate" class="overlay" @click.self="showCreate = false">
       <div class="dialog create-dialog">
         <div class="dialog-head">
@@ -182,6 +183,7 @@
         </form>
       </div>
     </div>
+    </Teleport>
     <ConfirmDialog
       :open="!!dramaToDelete"
       :title="t('index.deleteDialog.title')"
@@ -371,12 +373,12 @@ onMounted(() => setTimeout(() => autoTour('index', INDEX_TOUR, t), 600))
 
 <style scoped>
 .page {
-  padding: 20px 28px 48px;
+  padding: 16px 12px 32px;
   overflow-y: auto;
   height: 100%;
   display: flex;
   flex-direction: column;
-  animation: fadeUp 0.35s var(--ease-out) both;
+  animation: fadeUp 0.35s var(--ease-out);
   background: var(--surface-base);
 }
 
@@ -384,7 +386,9 @@ onMounted(() => setTimeout(() => autoTour('index', INDEX_TOUR, t), 600))
 .launcher-head {
   display: flex;
   align-items: center;
-  gap: var(--sp-4);
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--sp-2);
   padding-bottom: var(--sp-4);
 }
 .head-left { display: flex; align-items: baseline; gap: 12px; min-width: 0; }
@@ -393,20 +397,21 @@ onMounted(() => setTimeout(() => autoTour('index', INDEX_TOUR, t), 600))
   font-weight: 650;
   letter-spacing: -0.02em;
   color: var(--text-0);
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
-.launcher-sub { color: var(--text-3); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.hero-stats { display: flex; gap: var(--sp-2); margin-left: auto; }
-.launcher-head .btn { flex-shrink: 0; }
-.head-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.launcher-sub { display: none; color: var(--text-3); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hero-stats { display: none; gap: var(--sp-2); margin-left: auto; }
+.head-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.head-actions .btn { min-height: 44px; }
 
 .toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--sp-3);
   margin-bottom: var(--sp-4);
 }
-.search-box { position: relative; width: 240px; flex: 0 0 auto; }
+.search-box { position: relative; flex: 1 1 100%; }
 .search-box svg {
   position: absolute;
   left: 12px;
@@ -416,17 +421,19 @@ onMounted(() => setTimeout(() => autoTour('index', INDEX_TOUR, t), 600))
   pointer-events: none;
 }
 .search-box .input {
+  min-height: 44px;
   padding-left: 34px;
   border-radius: var(--radius-pill);
   border-color: var(--border);
   background: var(--bg-hover);
 }
 .search-box .input:focus { background: var(--surface-input); }
-.chip-row { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 1px; }
+.chip-row { display: flex; flex-wrap: wrap; gap: 6px; }
 .filter-chip {
   appearance: none;
   cursor: pointer;
-  padding: 6px 14px;
+  min-height: 36px;
+  padding: 6px 12px;
   border: none;
   border-radius: var(--radius-pill);
   background: var(--overlay-track);
@@ -442,15 +449,17 @@ onMounted(() => setTimeout(() => autoTour('index', INDEX_TOUR, t), 600))
   box-shadow: 0 0 0 3.5px var(--button-focus);
 }
 .filter-chip.on { background: var(--inverse-surface); color: var(--on-inverse); }
-.sort-select-wrap { margin-left: auto; width: 132px; flex-shrink: 0; }
+.sort-select-wrap { flex: 1 1 9rem; min-width: 0; }
+.sort-select-wrap :deep(.base-select-trigger) { min-height: 44px; }
 
 /* 项目卡片网格 */
 .project-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-  gap: 16px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--project-card-width, 170px)), 1fr));
+  gap: 12px;
 }
 .project-card {
+  min-width: 0;
   position: relative;
   overflow: hidden;
   cursor: pointer;
@@ -609,7 +618,7 @@ onMounted(() => setTimeout(() => autoTour('index', INDEX_TOUR, t), 600))
 .empty-title { font-size: 14px; font-weight: 600; color: var(--text-1); }
 .empty-desc { font-size: 12px; color: var(--text-3); max-width: 240px; line-height: 1.6; }
 
-.create-dialog { width: 640px; max-width: calc(100vw - 32px); max-height: calc(100dvh - 32px); overflow: auto; }
+.create-dialog { width: 640px; }
 .dialog-head-copy { display: flex; flex-direction: column; gap: 2px; }
 .dialog-desc { font-size: 12.5px; color: var(--text-3); }
 .modal-icon {
@@ -634,22 +643,25 @@ onMounted(() => setTimeout(() => autoTour('index', INDEX_TOUR, t), 600))
 .field-label { font-size: 12px; font-weight: 600; color: var(--text-1); }
 .required { color: var(--error); }
 .field-hint { font-size: 11px; color: var(--text-3); line-height: 1.5; }
-.field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.field-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.dialog-foot .btn { flex: 1; min-height: 44px; }
 
-@media (max-width: 900px) {
-  .project-grid { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
+@media (min-width: 36rem) {
+  .field-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
-@media (max-width: 760px) {
-  .page { padding: 16px 16px 40px; }
-  .launcher-head { flex-wrap: wrap; }
-  .launcher-sub { display: none; }
-  .hero-stats { display: none; }
-  .toolbar { flex-wrap: wrap; }
-  .search-box { width: 100%; flex: 1 1 100%; }
-  .sort-select-wrap { margin-left: 0; flex: 1; }
-  .project-grid { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); }
-  .field-row { grid-template-columns: 1fr; }
-  .dialog-foot { flex-direction: column-reverse; }
-  .dialog-foot .btn { width: 100%; }
+
+@media (min-width: 48rem) {
+  .page { padding: 20px 28px 48px; }
+  .launcher-head { gap: var(--sp-4); }
+  .hero-stats { display: flex; }
+  .search-box { flex: 0 1 240px; }
+  .sort-select-wrap { flex: 0 0 132px; margin-left: auto; }
+  .project-grid { --project-card-width: 200px; }
+  .dialog-foot .btn { flex: initial; }
+}
+
+@media (min-width: 60rem) {
+  .launcher-sub { display: inline; }
+  .project-grid { --project-card-width: 240px; gap: 16px; }
 }
 </style>

@@ -152,6 +152,7 @@ test('audio generation distinguishes restricted voices, credit limits, and rate 
     [400, { status: 'free_users_not_allowed', message: 'provider-only detail' }, /Voice ID/],
     [401, { status: 'quota_exceeded', message: 'provider-only detail' }, /batas kredit API key/],
     [402, { code: 'insufficient_credits', message: 'provider-only detail' }, /Kredit untuk permintaan ini tidak mencukupi/],
+    [404, { code: 'voice_not_found', message: 'provider-only detail' }, /Suara karakter tidak tersedia/],
     [403, { code: 'feature_not_available', message: 'provider-only detail' }, /fitur atau model/],
     [429, { code: 'rate_limit_exceeded', message: 'provider-only detail' }, /Batas permintaan tercapai/],
   ] as const
@@ -322,6 +323,23 @@ test('shot audio retries with backup keys only after a confirmed credit rejectio
     const exhausted = await json(endpoint, 'POST', { replace: true })
     assert.match(await exhausted.text(), /semua API key ElevenLabs/)
     assert.deepEqual(calls.map(call => call.key), ['test-only-key', 'backup-test-key'])
+
+    calls.length = 0
+    const missingVoice = () => Response.json({ detail: { code: 'voice_not_found' } }, { status: 404 })
+    respond = key => key === 'test-only-key'
+      ? Response.json({ detail: { code: 'insufficient_credits' } }, { status: 402 })
+      : missingVoice()
+    const incompatible = await json(endpoint, 'POST', { replace: true })
+    assert.equal(incompatible.status, 400)
+    assert.match(await incompatible.text(), /Kredit ElevenLabs tidak mencukupi dan suara karakter tidak tersedia/)
+    assert.deepEqual(calls.map(call => call.key), ['test-only-key', 'backup-test-key'])
+
+    calls.length = 0
+    respond = missingVoice
+    const invalidVoice = await json(endpoint, 'POST', { replace: true })
+    assert.equal(invalidVoice.status, 400)
+    assert.match(await invalidVoice.text(), /Suara karakter tidak tersedia untuk API key ini/)
+    assert.deepEqual(calls.map(call => call.key), ['test-only-key'])
 
     for (const [code, status] of [['paid_plan_required', 402], ['payment_required', 402], ['rate_limit_exceeded', 429]] as const) {
       calls.length = 0

@@ -1435,7 +1435,11 @@
     "pdfTitle": "AUDIO & CHARACTER VOICE PLAN",
     "pdfNative": "Economy mode: generate character voices, dialogue, SFX and music together with video. No separate ElevenLabs generation is required.",
     "pdfSeparate": "Separate audio: use the attached shot audio as a reference when the video model supports it.",
-    "nativeModelHelp": "In-app economy mode supports Seedance 2.0, MiniMax H3 and Wan 3.0. For other tools, export this plan and select a model that generates sound.",
+    "nativeModelHelp": "The selected video model does not support Economy Mode. Select Seedance 2.0, the MiniMax H3 API, or Wan 3.0. Pi-H3 2-step on Vast.ai requires separate audio.",
+    "nativeLocked": "Release the master audio lock before switching to Economy Mode. Your existing audio slices will be kept.",
+    "nativeExport": "Export uses the audio embedded in the original clips.",
+    "nativeUnsupported": "Economy Mode not supported",
+    "addMiniMax": "Add MiniMax H3 API",
     "audioChanged": "Changing mode applies to future renders. Existing audio and videos are kept.",
     "longAudio": "Audio longer than 15 seconds may exceed the selected video model’s limits. Split the shot instead of trimming speech.",
     "presets": {

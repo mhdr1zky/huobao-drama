@@ -394,7 +394,7 @@ async function copyPrompt() {
 .prompt-dialog {
   width: 760px;
   max-width: calc(100vw - 32px);
-  max-height: calc(100vh - 48px);
+  max-height: calc(100dvh - 24px);
   background: var(--bg-1, #1e1e24);
   border: 1px solid var(--border-color, #2e2e38);
   border-radius: 12px;
@@ -404,8 +404,9 @@ async function copyPrompt() {
   box-shadow: 0 20px 40px rgba(0, 0, 0, 0.4);
 }
 .prompt-header {
-  padding: 16px 20px;
+  padding: 12px;
   display: flex;
+  gap: 8px;
   align-items: center;
   justify-content: space-between;
   border-bottom: 1px solid var(--border-color, #2e2e38);
@@ -416,7 +417,7 @@ async function copyPrompt() {
   gap: 12px;
 }
 .prompt-icon {
-  width: 38px;
+  flex: 0 0 38px;
   height: 38px;
   border-radius: 8px;
   background: var(--accent-bg, rgba(99, 102, 241, 0.15));
@@ -467,9 +468,9 @@ async function copyPrompt() {
 }
 .prompt-instructions {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 10px;
-  padding: 12px 20px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+  gap: 6px;
+  padding: 8px 12px;
   background: rgba(255, 255, 255, 0.02);
   border-bottom: 1px solid var(--border-color, #2e2e38);
 }
@@ -494,10 +495,11 @@ async function copyPrompt() {
   flex-shrink: 0;
 }
 .prompt-body {
-  padding: 16px 20px;
+  padding: 12px;
   flex: 1;
-  min-height: 240px;
+  min-height: 0;
   max-height: 400px;
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
 }
@@ -520,8 +522,10 @@ async function copyPrompt() {
   line-height: 1.6;
 }
 .prompt-footer {
-  padding: 12px 20px;
+  padding: 12px;
   display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
   align-items: center;
   justify-content: space-between;
   border-top: 1px solid var(--border-color, #2e2e38);
@@ -533,6 +537,12 @@ async function copyPrompt() {
 }
 .footer-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 10px;
+}
+
+@media (min-width: 48rem) {
+  .prompt-header, .prompt-body { padding: 16px 20px; }
+  .prompt-instructions, .prompt-footer { padding: 12px 20px; }
 }
 </style>

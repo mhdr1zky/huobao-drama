@@ -63,6 +63,7 @@ export function removeElevenLabsApiKey(id: string) {
 }
 
 class ElevenLabsCreditError extends Error {}
+class ElevenLabsVoiceError extends Error {}
 
 async function providerError(response: Response): Promise<Error> {
   const body = await response.json().catch(() => null) as {
@@ -71,6 +72,10 @@ async function providerError(response: Response): Promise<Error> {
   const detail = body?.detail
   const codes = [detail?.code, detail?.status]
   const error = (reason: string) => new Error(`ElevenLabs (${response.status}). ${reason}`)
+  if ((response.status === 400 || response.status === 404) &&
+      (codes.includes('voice_not_found') || codes.includes('invalid_voice_id'))) {
+    return new ElevenLabsVoiceError(`ElevenLabs (${response.status}). Suara karakter tidak tersedia untuk API key ini. Periksa Voice ID di workspace ElevenLabs yang terhubung.`)
+  }
   // Older responses can report only the generic status and the Voice Library restriction in the message.
   if (codes.includes('free_users_not_allowed') ||
       (response.status === 402 && (codes.includes('paid_plan_required') ||
@@ -115,12 +120,22 @@ async function request(endpoint: string, apiKey: string, payload?: object, timeo
 export async function withElevenLabsKeys<T>(operation: (apiKey: string) => Promise<T>): Promise<T> {
   const keys = readKeys(db)
   if (!keys.length) throw new Error('Simpan API key ElevenLabs pada pengaturan suara terlebih dahulu.')
+  let creditRejected = false
+  let backupVoiceUnavailable = false
   for (const key of keys) {
     try { return await operation(key.value) }
     catch (error) {
-      // Retry only when ElevenLabs explicitly rejected the request for insufficient credit.
-      if (!(error instanceof ElevenLabsCreditError) || keys.length === 1) throw error
+      if (error instanceof ElevenLabsCreditError && keys.length > 1) {
+        creditRejected = true
+      } else if (creditRejected && error instanceof ElevenLabsVoiceError) {
+        backupVoiceUnavailable = true
+      } else {
+        throw error
+      }
     }
+  }
+  if (backupVoiceUnavailable) {
+    throw new Error('Kredit ElevenLabs tidak mencukupi dan suara karakter tidak tersedia pada satu atau lebih API key cadangan. Gunakan API key dari workspace yang memiliki suara karakter dan kredit yang cukup.')
   }
   throw new Error('Kredit pada semua API key ElevenLabs tersimpan tidak mencukupi. Periksa saldo workspace dan batas kredit tiap API key.')
 }

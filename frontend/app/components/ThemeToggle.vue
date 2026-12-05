@@ -29,8 +29,8 @@ const modeLabel = computed(() => t(`layout.theme.${themeMode.value}`))
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
+  width: 44px;
+  height: 44px;
   border: none;
   border-radius: var(--radius-pill);
   background: transparent;
@@ -43,5 +43,8 @@ const modeLabel = computed(() => t(`layout.theme.${themeMode.value}`))
 .theme-toggle:focus-visible {
   outline: none;
   box-shadow: 0 0 0 3.5px var(--button-focus);
+}
+@media (min-width: 48rem) {
+  .theme-toggle { width: 32px; height: 32px; }
 }
 </style>

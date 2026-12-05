@@ -46,7 +46,10 @@ export function usePopover(opts: PopoverOptions = {}): PopoverReturn {
   async function position() {
     const rect = anchorEl.value?.getBoundingClientRect()
     if (!rect) return
-    const width = opts.matchWidth ? rect.width : Math.max(minWidth, rect.width)
+    const preferredWidth = opts.matchWidth ? rect.width : Math.max(minWidth, rect.width)
+    const width = Math.min(preferredWidth, Math.max(0, window.innerWidth - 2 * margin))
+    const below = Math.max(0, window.innerHeight - rect.bottom - offset - margin)
+    const above = Math.max(0, rect.top - offset - margin)
 
     let left = rect.left
     if (opts.placement === 'bottom-end') left = rect.right - width
@@ -59,20 +62,21 @@ export function usePopover(opts: PopoverOptions = {}): PopoverReturn {
       top: `${rect.bottom + offset}px`,
       left: `${left}px`,
       width: `${width}px`,
-      maxHeight: `${maxHeight}px`,
+      maxHeight: `${Math.min(maxHeight, Math.max(above, below))}px`,
     }
 
     // 面板渲染后测真实高度，下方不够且上方更大则翻转
     await nextTick()
     const h = panelEl.value?.offsetHeight ?? 0
-    const below = window.innerHeight - rect.bottom - margin
-    const above = rect.top - margin
-    if (below < Math.min(h, 240) && above > below) {
+    if (below < h && above > below) {
       placement.value = 'top'
       panelStyle.value = {
         ...panelStyle.value,
         top: `${Math.max(margin, rect.top - h - offset)}px`,
+        maxHeight: `${Math.min(maxHeight, above)}px`,
       }
+    } else {
+      panelStyle.value = { ...panelStyle.value, maxHeight: `${Math.min(maxHeight, below)}px` }
     }
   }
 

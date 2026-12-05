@@ -16,7 +16,7 @@
       </div>
 
       <nav class="header-nav">
-        <NuxtLink to="/" class="nav-link" :class="{ active: route.path === '/' }">
+        <NuxtLink to="/" class="nav-link" :class="{ active: route.path === '/' || route.path.startsWith('/drama/') }">
           <LayoutGrid :size="15" :stroke-width="1.8" />
           <span>{{ t('layout.nav.projects') }}</span>
         </NuxtLink>
@@ -93,16 +93,16 @@ watch(locale, checkAiConfigs)
 <style scoped>
 .shell {
   display: flex; flex-direction: column;
-  height: 100vh; overflow: hidden;
+  height: 100vh; height: 100dvh; overflow: hidden;
   background: var(--bg-base);
 }
 
 /* === Header === */
 .header {
-  display: flex; align-items: center;
-  height: 60px; flex-shrink: 0;
-  padding: 0 24px;
-  gap: 32px;
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center;
+  flex-shrink: 0;
+  padding: 4px 12px 6px;
+  gap: 4px 8px;
   background: var(--header-bg);
   backdrop-filter: blur(20px) saturate(180%);
   -webkit-backdrop-filter: blur(20px) saturate(180%);
@@ -110,10 +110,10 @@ watch(locale, checkAiConfigs)
   position: relative; z-index: 10;
 }
 
-.header-left { display: flex; align-items: center; }
+.header-left { display: flex; align-items: center; min-width: 0; }
 
 .brand {
-  display: flex; align-items: center; gap: 11px;
+  display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 44px;
   background: transparent; border: none; cursor: pointer; padding: 4px 8px 4px 4px;
   text-decoration: none; border-radius: var(--radius);
   transition: background 0.18s var(--ease-out);
@@ -124,7 +124,7 @@ watch(locale, checkAiConfigs)
   box-shadow: 0 0 0 3.5px var(--button-focus);
 }
 .brand-mark {
-  width: 32px; height: 32px;
+  width: 32px; height: 32px; flex-shrink: 0;
   display: flex; align-items: center; justify-content: center;
   border-radius: 9px;
   overflow: hidden;
@@ -141,7 +141,7 @@ watch(locale, checkAiConfigs)
   color: var(--text-0);
   line-height: 1;
 }
-.brand-text { display: flex; flex-direction: column; align-items: flex-start; line-height: 1.15; }
+.brand-text { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; line-height: 1.15; }
 .brand-name {
   font-size: 15px; font-weight: 700;
   /* ChatFire 签名：品牌字标火焰橙渐变 */
@@ -150,15 +150,20 @@ watch(locale, checkAiConfigs)
   background-clip: text;
   color: transparent;
   letter-spacing: -0.01em;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .brand-sub {
-  font-size: 10px; font-weight: 400;
+  display: none; font-size: 10px; font-weight: 400;
   color: var(--text-3); margin-top: 1px;
   letter-spacing: 0.04em;
 }
 
 /* Nav — pill segmented group */
 .header-nav {
+  grid-column: 1 / -1; grid-row: 2;
   display: flex; gap: 2px;
   padding: 3px;
   border-radius: var(--radius-pill);
@@ -167,6 +172,7 @@ watch(locale, checkAiConfigs)
 
 /* Header 右侧 — 语言切换器 */
 .header-right {
+  grid-column: 2; grid-row: 1;
   margin-left: auto;
   display: flex; align-items: center;
 }
@@ -175,8 +181,8 @@ watch(locale, checkAiConfigs)
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
+  width: 44px;
+  height: 44px;
   border-radius: var(--radius-pill);
   color: var(--text-2);
   transition: all 0.18s var(--ease-out);
@@ -189,14 +195,15 @@ watch(locale, checkAiConfigs)
 }
 .nav-link {
   display: flex; align-items: center; gap: 6px;
-  min-height: 32px;
-  padding: 0 16px; border-radius: var(--radius-pill);
+  flex: 1; justify-content: center; min-height: 44px;
+  padding: 4px 8px; border-radius: var(--radius-pill);
   font-size: 13px; font-weight: 600;
   color: var(--text-2); text-decoration: none;
   transition: all 0.18s var(--ease-out);
   border: none;
   line-height: 1;
 }
+.nav-link svg { flex-shrink: 0; }
 .nav-link:hover { color: var(--text-0); }
 .nav-link.active {
   background: var(--seg-active-bg);
@@ -210,18 +217,20 @@ watch(locale, checkAiConfigs)
 
 /* Config banner — AI 服务未配置引导 */
 .config-banner {
-  display: flex; align-items: center; gap: 8px;
-  padding: 8px 24px; flex-shrink: 0;
+  display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px;
+  padding: 6px 12px; flex-shrink: 0;
   font-size: 12.5px; color: var(--warn-text);
   background: var(--warn-bg);
   border-bottom: 1px solid var(--warn-border);
   position: relative; z-index: 9;
 }
+.config-banner > span { flex: 1 1 12rem; min-width: 0; }
+.config-banner > svg { flex-shrink: 0; }
 .config-banner-link {
   margin-left: auto;
   font-size: 12.5px; font-weight: 600;
   color: var(--warn-link); text-decoration: none;
-  padding: 2px 10px; border-radius: var(--radius-pill);
+  padding: 5px 10px; border-radius: var(--radius-pill);
   border: 1px solid var(--warn-border);
   transition: all 0.18s var(--ease-out);
   line-height: 1.6;
@@ -229,5 +238,15 @@ watch(locale, checkAiConfigs)
 .config-banner-link:hover { background: var(--warn-link-hover-bg); color: var(--warn-text); }
 
 /* Content */
-.content { flex: 1; overflow: hidden; display: flex; flex-direction: column; }
+.content { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
+
+@media (min-width: 48rem) {
+  .header { display: flex; height: 60px; padding: 0 24px; gap: 24px; }
+  .brand { gap: 11px; }
+  .brand-sub { display: block; }
+  .github-link { width: 32px; height: 32px; }
+  .nav-link { min-height: 32px; padding: 0 16px; white-space: nowrap; }
+  .config-banner { padding: 8px 24px; }
+  .config-banner-link { padding: 2px 10px; }
+}
 </style>

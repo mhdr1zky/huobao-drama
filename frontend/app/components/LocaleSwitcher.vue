@@ -43,8 +43,10 @@ function select(l) {
 <style scoped>
 .locale-trigger {
   display: flex; align-items: center; gap: 6px;
-  min-height: 32px;
-  padding: 0 12px;
+  min-width: 44px;
+  min-height: 44px;
+  justify-content: center;
+  padding: 0 8px;
   border: none; border-radius: var(--radius-pill);
   background: transparent;
   font-size: 13px; font-weight: 600;
@@ -57,5 +59,9 @@ function select(l) {
   outline: none;
   box-shadow: 0 0 0 3.5px var(--button-focus);
 }
-.locale-current { max-width: 88px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.locale-current { display: none; max-width: 88px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+@media (min-width: 48rem) {
+  .locale-trigger { min-height: 32px; padding: 0 12px; }
+  .locale-current { display: inline; }
+}
 </style>

@@ -583,15 +583,15 @@ async function applyAllVideos() {
   align-items: center;
   justify-content: center;
   z-index: 9999;
-  padding: 20px;
+  padding: 12px;
 }
 .ext-video-dialog {
   background: var(--surface-primary, #111827);
   border: 1px solid var(--border-color, #1f2937);
   border-radius: 12px;
   width: 950px;
-  max-width: 95vw;
-  max-height: 90vh;
+  max-width: 100%;
+  max-height: calc(100dvh - 24px);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -601,7 +601,8 @@ async function applyAllVideos() {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 16px 20px;
+  gap: 8px;
+  padding: 12px;
   border-bottom: 1px solid var(--border-color, #1f2937);
   background: rgba(255, 255, 255, 0.02);
 }
@@ -611,7 +612,7 @@ async function applyAllVideos() {
   gap: 12px;
 }
 .header-icon-badge {
-  width: 38px;
+  flex: 0 0 38px;
   height: 38px;
   border-radius: 8px;
   background: rgba(59, 130, 246, 0.15);
@@ -634,7 +635,7 @@ async function applyAllVideos() {
 .ext-modal-body {
   flex: 1;
   overflow-y: auto;
-  padding: 18px 20px;
+  padding: 12px;
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -693,6 +694,8 @@ async function applyAllVideos() {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
   border-bottom: 1px solid rgba(245, 158, 11, 0.2);
   padding-bottom: 8px;
 }
@@ -730,13 +733,13 @@ async function applyAllVideos() {
 }
 .anchor-card-content {
   display: grid;
-  grid-template-columns: 240px 1fr;
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
   align-items: center;
 }
 .anchor-frame-preview-box {
-  width: 240px;
-  height: 135px;
+  width: min(100%, 240px);
+  aspect-ratio: 16 / 9;
   background: #000000;
   border: 1px solid rgba(245, 158, 11, 0.3);
   border-radius: 6px;
@@ -782,6 +785,7 @@ async function applyAllVideos() {
 .anchor-actions-row {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 10px;
   margin-top: 6px;
 }
@@ -811,7 +815,7 @@ async function applyAllVideos() {
 }
 .shot-map-row {
   display: grid;
-  grid-template-columns: 260px 120px 1fr 140px;
+  grid-template-columns: minmax(0, 1fr);
   align-items: center;
   gap: 12px;
   background: rgba(255, 255, 255, 0.02);
@@ -897,10 +901,12 @@ async function applyAllVideos() {
 .assign-inputs-group {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
 }
 .url-input {
-  flex: 1;
+  flex: 1 1 9rem;
+  min-width: 0;
   font-size: 11px;
 }
 .target-select {
@@ -918,7 +924,9 @@ async function applyAllVideos() {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 14px 20px;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px;
   border-top: 1px solid var(--border-color, #1f2937);
   background: rgba(255, 255, 255, 0.02);
 }
@@ -928,6 +936,17 @@ async function applyAllVideos() {
 .footer-actions {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
+}
+
+@media (min-width: 48rem) {
+  .ext-modal-overlay { padding: 20px; }
+  .ext-modal-dialog { max-height: 90dvh; }
+  .ext-modal-header { padding: 16px 20px; }
+  .ext-modal-body { padding: 18px 20px; }
+  .ext-modal-footer { padding: 14px 20px; }
+  .anchor-card-content { grid-template-columns: 240px minmax(0, 1fr); }
+  .shot-map-row { grid-template-columns: minmax(0, 260px) minmax(0, 120px) minmax(0, 1fr) 132px; }
 }
 </style>

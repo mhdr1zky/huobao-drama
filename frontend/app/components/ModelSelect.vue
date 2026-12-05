@@ -11,18 +11,20 @@
         </button>
       </template>
 
-      <AppMenuItem v-if="!hideDefault" :selected="modelValue === ''" @click="pick('')">
+      <AppMenuItem v-if="!hideDefault" :selected="modelValue === ''" :disabled="Boolean(defaultDisabledReason)" @click="pick('')">
         <img v-if="defaultIcon" :src="defaultIcon" class="model-select-icon sm" alt="" />
-        <span class="model-select-dim">{{ effectiveDefaultLabel }}</span>
+        <span class="model-select-dim">{{ effectiveDefaultLabel }}{{ defaultDisabledReason ? ` · ${defaultDisabledReason}` : '' }}</span>
       </AppMenuItem>
       <AppMenuItem
         v-for="o in options"
         :key="o.key || o.model"
         :selected="modelValue === (o.key || o.model)"
+        :disabled="Boolean(o.disabledReason)"
         :title="`${o.model}${o.configName ? ` · ${o.configName}` : ''}`"
         @click="pick(o.key || o.model)"
       >
         <span class="model-select-option-name">{{ o.model }}</span>
+        <span v-if="o.disabledReason" class="model-select-dim">{{ o.disabledReason }}</span>
         <template v-if="modelIconUrl(o.provider, o.model)" #trailing>
           <img :src="modelIconUrl(o.provider, o.model)" class="model-select-icon sm" alt="" />
         </template>
@@ -42,6 +44,7 @@ const props = defineProps({
   modelValue: { type: String, default: '' },        // '' = 默认（配置首个模型）；选中值为 'provider/model' 复合键
   options: { type: Array, default: () => [] },      // [{ key, model, provider, configId, configName }]
   defaultLabel: { type: String, default: '' },      // 缺省回退 t('common.default')
+  defaultDisabledReason: { type: String, default: '' },
   showConfig: { type: Boolean, default: false },    // 多配置时显示来源配置名
   hideDefault: { type: Boolean, default: false },   // 无「默认」语义的选择器（如分辨率）隐藏默认项
 })
@@ -93,6 +96,9 @@ function pick(model) {
   font: 11px var(--font-body);
   cursor: pointer;
   transition: border-color 0.16s, box-shadow 0.16s, background 0.16s;
+}
+@media (pointer: coarse) {
+  .model-select-trigger { min-height: 36px; }
 }
 .model-select-trigger:hover { border-color: var(--border-hover); }
 .model-select-trigger.open,

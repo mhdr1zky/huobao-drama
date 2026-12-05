@@ -448,7 +448,7 @@ async function applyAudioImport() {
   border-radius: 12px;
   width: 100%;
   max-width: 960px;
-  max-height: 90vh;
+  max-height: calc(100dvh - 32px);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -460,7 +460,8 @@ async function applyAudioImport() {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 16px 20px;
+  gap: 8px;
+  padding: 12px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
 }
 .header-info {
@@ -469,7 +470,7 @@ async function applyAudioImport() {
   gap: 12px;
 }
 .header-icon-badge {
-  width: 40px;
+  flex: 0 0 40px;
   height: 40px;
   border-radius: 8px;
   background: rgba(56, 189, 248, 0.12);
@@ -493,7 +494,9 @@ async function applyAudioImport() {
 .aim-naming-guide {
   background: rgba(15, 23, 42, 0.6);
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-  padding: 12px 20px;
+  max-height: min(32dvh, 15rem);
+  overflow-y: auto;
+  padding: 12px;
 }
 .guide-title {
   display: flex;
@@ -505,13 +508,8 @@ async function applyAudioImport() {
 }
 .guide-columns {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
-}
-@media (max-width: 820px) {
-  .guide-columns {
-    grid-template-columns: 1fr;
-  }
 }
 .guide-col {
   background: rgba(255, 255, 255, 0.02);
@@ -568,7 +566,7 @@ async function applyAudioImport() {
 
 /* Body */
 .aim-body {
-  padding: 16px 20px;
+  padding: 12px;
   overflow-y: auto;
   flex: 1;
   display: flex;
@@ -639,7 +637,7 @@ async function applyAudioImport() {
   border-radius: 8px;
   padding: 8px 12px;
   display: grid;
-  grid-template-columns: 1.5fr 1.6fr 1fr auto;
+  grid-template-columns: minmax(0, 1fr);
   align-items: center;
   gap: 12px;
 }
@@ -726,7 +724,9 @@ async function applyAudioImport() {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 14px 20px;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px;
   border-top: 1px solid rgba(255, 255, 255, 0.08);
   background: rgba(15, 23, 42, 0.4);
 }
@@ -739,7 +739,16 @@ async function applyAudioImport() {
 }
 .footer-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+}
+
+@media (min-width: 48rem) {
+  .aim-header, .aim-body { padding: 16px 20px; }
+  .aim-naming-guide { padding: 12px 20px; max-height: none; }
+  .guide-columns { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .aim-item-row { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1.6fr) minmax(0, 1fr) auto; }
+  .aim-footer { padding: 14px 20px; }
 }
 </style>

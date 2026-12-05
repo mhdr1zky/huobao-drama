@@ -1468,7 +1468,11 @@
     "pdfTitle": "RENCANA AUDIO & SUARA KARAKTER",
     "pdfNative": "Mode hemat: suara karakter, dialog, SFX dan musik dibuat bersama video. Tidak perlu generate ElevenLabs terpisah.",
     "pdfSeparate": "Audio terpisah: gunakan audio shot sebagai referensi bila model video mendukungnya.",
-    "nativeModelHelp": "Mode hemat di aplikasi mendukung Seedance 2.0, MiniMax H3 dan Wan 3.0. Untuk alat lain, ekspor panduan ini dan pilih model yang menghasilkan suara.",
+    "nativeModelHelp": "Model video yang dipilih belum mendukung Mode Hemat. Pilih Seedance 2.0, MiniMax H3 API, atau Wan 3.0. Pi-H3 2 langkah di Vast.ai membutuhkan audio terpisah.",
+    "nativeLocked": "Lepas kunci Audio Induk sebelum memilih Mode Hemat. Potongan audio yang sudah dibuat tetap tersimpan.",
+    "nativeExport": "Ekspor memakai suara bawaan dari klip asli.",
+    "nativeUnsupported": "Mode Hemat tidak didukung",
+    "addMiniMax": "Tambahkan MiniMax H3 API",
     "audioChanged": "Pergantian mode berlaku untuk render berikutnya. Audio dan video yang sudah ada tetap tersimpan.",
     "longAudio": "Audio di atas 15 detik dapat melebihi batas model video. Bagi shot agar ucapan tidak terpotong.",
     "presets": {

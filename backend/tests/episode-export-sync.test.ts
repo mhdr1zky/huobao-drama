@@ -28,10 +28,13 @@ test('keeps short audio from ending a shot early and uses the locked timeline fo
   const finish = (command: ReturnType<typeof ffmpeg>) => new Promise<void>((resolve, reject) => {
     command.on('end', () => resolve()).on('error', reject).run()
   })
-  const awaitMerge = async (id: number) => {
+  const waitForMerge = async (id: number) => {
     const read = () => db.select().from(schema.videoMerges).where(eq(schema.videoMerges.id, id)).get()!
     for (let attempt = 0; read().status === 'processing' && attempt < 500; attempt++) await setTimeout(20)
-    const result = read()
+    return read()
+  }
+  const awaitMerge = async (id: number) => {
+    const result = await waitForMerge(id)
     assert.equal(result.status, 'completed', result.errorMsg ?? undefined)
     return resolveMediaAbsPath(result.mergedUrl!)
   }
@@ -68,6 +71,20 @@ test('keeps short audio from ending a shot early and uses the locked timeline fo
 
   const wav = `static/uploads/${randomUUID()}.wav`
   await finish(ffmpeg('sine=frequency=800:duration=3:sample_rate=48000').inputFormat('lavfi').output(resolveMediaAbsPath(wav)))
+
+  db.update(schema.episodes).set({ audioMode: 'native', bgmAudioUrl: wav }).where(eq(schema.episodes.id, episode.id)).run()
+  db.update(schema.storyboards).set({ composedVideoUrl: secondVideo }).where(eq(schema.storyboards.id, a.id)).run()
+  const native = await awaitMerge(await mergeEpisodeVideos(episode.id, drama.id, [a.id], {
+    useMixedAudio: true, includeBgm: true, keepVideoAudio: false,
+  }))
+  assert.ok(await rms(native, 0, 'native-leading-silence') < 20, 'Native export should skip the episode music track.')
+  assert.ok(await rms(native, 0.36, 'native-tone') > 100, 'Native export should use the embedded track from the original clip.')
+  const silentDialogue = await waitForMerge(await mergeEpisodeVideos(episode.id, drama.id, [b.id]))
+  assert.equal(silentDialogue.status, 'failed')
+  assert.match(silentDialogue.errorMsg ?? '', /Shot 2 memiliki dialog, tetapi klip tidak memiliki jalur audio/)
+  db.update(schema.storyboards).set({ composedVideoUrl: null }).where(eq(schema.storyboards.id, a.id)).run()
+  db.update(schema.episodes).set({ audioMode: 'separate', bgmAudioUrl: null }).where(eq(schema.episodes.id, episode.id)).run()
+
   const locked = await lockEpisodeAudio(episode.id, { version: episodeAudioState(episode.id).version, audioUrl: wav, audioName: 'take.wav', shots: [
     { shotId: a.id, startMs: 0, endMs: 1320, turns: [{ startMs: 200, endMs: 1000 }] },
     { shotId: b.id, startMs: 1320, endMs: 3000, turns: [{ startMs: 1500, endMs: 2800 }] },

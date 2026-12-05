@@ -1,15 +1,15 @@
 <template>
   <div class="settings-page">
     <div class="settings-layout">
-      <aside class="settings-nav">
+      <nav class="settings-nav" :aria-label="t('layout.nav.settings')">
         <div class="nav-group">
           <div class="nav-group-label">{{ t('settings.groupBase') }}</div>
-          <button v-for="nt in baseTabs" :key="nt.id" :class="['nav-item', { active: tab === nt.id }]" @click="tab = nt.id">
+          <button v-for="nt in baseTabs" :key="nt.id" type="button" :aria-pressed="tab === nt.id" :class="['nav-item', { active: tab === nt.id }]" @click="tab = nt.id">
             <component :is="nt.icon" :size="14" />
             {{ nt.label }}
           </button>
         </div>
-      </aside>
+      </nav>
 
       <div class="settings-content">
 
@@ -662,10 +662,10 @@
 
     <!-- AI Config Dialog -->
     <div v-if="cfgDialog" class="overlay" @click.self="cfgDialog = false">
-      <form class="dialog config-dialog" @submit.prevent="saveCfg">
+      <form class="dialog config-dialog" role="dialog" aria-modal="true" aria-labelledby="ai-config-dialog-title" @submit.prevent="saveCfg">
         <div class="dialog-head">
           <div>
-            <div class="dialog-title">{{ cfgEditId ? t('settings.cfg.editTitle') : t('settings.cfg.addTitle', { type: serviceMeta[cfgForm.service_type].label }) }}</div>
+            <div id="ai-config-dialog-title" class="dialog-title">{{ cfgEditId ? t('settings.cfg.editTitle') : t('settings.cfg.addTitle', { type: serviceMeta[cfgForm.service_type].label }) }}</div>
             <div class="dialog-sub">{{ t('settings.cfg.sub') }}</div>
           </div>
           <span class="tag tag-accent ml-auto">{{ serviceMeta[cfgForm.service_type].label }}</span>
@@ -899,6 +899,7 @@ import { startTour, autoTour } from '~/composables/useTour'
 import { confirmUnifiedLanguage } from '~/composables/useUnifiedLanguage'
 
 const { t, locale } = useI18n()
+const route = useRoute()
 
 const efficiencyExpanded = ref(true)
 const showBrandImage = ref(true)
@@ -972,7 +973,7 @@ const providerPresets = {
   video: {
     aliyun: { label: '阿里云百炼 Wan 3.0', baseUrl: 'https://{WorkspaceId}.cn-beijing.maas.aliyuncs.com', models: ['wan3.0-video', 'wan3.0-video-prime'] },
     volcengine: { label: 'Seedance 2.0 官方', baseUrl: 'https://ark.cn-beijing.volces.com', models: ['doubao-seedance-2-0-mini-260615', 'doubao-seedance-2-0-fast-260128', 'doubao-seedance-2-0-260128'] },
-    minimax: { label: 'MiniMax H3 官方', baseUrl: 'https://api.minimaxi.com', models: ['MiniMax-H3'] },
+    minimax: { label: 'MiniMax H3 API', baseUrl: locale.value?.startsWith('zh') ? 'https://api.minimaxi.com' : 'https://api.minimax.io', models: ['MiniMax-H3'] },
     vastai: { label: 'Vast.ai (Auto-Rent Cloud GPU)', baseUrl: 'https://console.vast.ai/api/v0', models: ['MiniMax-H3-Multishot', 'Wan-2.1-Multishot'] },
     runpod_direct: { provider: 'runpod', label: 'RunPod Dedicated Pod (ComfyUI Direct)', baseUrl: 'https://api.runpod.io/graphql', models: ['runpod-comfyui-rtx4090', 'runpod-video-wan', 'runpod-video-minimax'] },
     runpod_serverless: { provider: 'runpod', label: 'RunPod Serverless (Pay-per-Second)', baseUrl: 'https://api.runpod.ai/v2/{ENDPOINT_ID}', models: ['runpod-serverless-video', 'runpod-serverless-comfyui'] },
@@ -1127,12 +1128,13 @@ async function applyHuobaoQuickConfig() {
     huobaoSaving.value = false
   }
 }
-function startAddCfg(t) {
+function startAddCfg(t, preferredPreset) {
   cfgEditId.value = null
   cfgTestResult.value = null
   Object.assign(cfgForm, { name: '', provider: '', api_key: '', base_url: '', models: [], service_type: t, priority: 0, temperature: '' })
-  const firstPreset = presetsByType(t)[0]
-  if (firstPreset) applyProviderPreset(t, firstPreset.provider)
+  const presets = presetsByType(t)
+  const preset = presets.find(option => option.key === preferredPreset) || presets[0]
+  if (preset) applyProviderPreset(t, preset.key)
   cfgDialog.value = true
 }
 function startEditCfg(c) {
@@ -1531,14 +1533,23 @@ async function saveStyle() {
   } catch (e) { toastError(e) }
 }
 
-onMounted(() => { loadCfgs(); loadAgents(); loadAllSkills(); loadAgentPrompt(selectedAgent.value); loadStylePresets() })
+onMounted(() => {
+  loadCfgs()
+  loadAgents()
+  loadAllSkills()
+  loadAgentPrompt(selectedAgent.value)
+  loadStylePresets()
+  if (route.query.addVideo === 'minimax') startAddCfg('video', 'minimax')
+})
 
 // ===== 应用内引导（设置页）：快捷配置 + 手动模板两步 =====
 const SETTINGS_TOUR = [
   { element: '.quick-card', titleKey: 'tour.settings.quick.title', descKey: 'tour.settings.quick.desc', popoverSide: 'bottom' },
   { element: '.nav-item:has(.lucide-cpu), .nav-item:nth-of-type(1)', titleKey: 'tour.settings.nav.title', descKey: 'tour.settings.nav.desc', popoverSide: 'right' },
 ]
-onMounted(() => setTimeout(() => autoTour('settings', SETTINGS_TOUR, t), 800))
+onMounted(() => {
+  if (route.query.addVideo !== 'minimax') setTimeout(() => autoTour('settings', SETTINGS_TOUR, t), 800)
+})
 function replaySettingsTour() { startTour('settings', SETTINGS_TOUR, t) }
 
 // ===== 存储位置 =====
@@ -1705,32 +1716,34 @@ onBeforeUnmount(stopUsagePoll)
 <style scoped>
 .banned-body { display: flex; flex-direction: column; gap: 8px; padding: 4px 2px 2px; }
 .banned-textarea { width: 100%; min-height: 120px; font-family: var(--font-mono); font-size: 12.5px; line-height: 1.7; resize: vertical; }
-.banned-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.banned-foot { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
 .settings-page { display: flex; flex-direction: column; height: 100%; background: var(--bg-base); }
 
-.settings-layout { display: flex; flex: 1; min-height: 0; }
+.settings-layout { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 
 .settings-nav {
-  width: 220px; flex-shrink: 0; padding: 16px 12px 16px; border-right: 1px solid var(--border);
-  display: flex; flex-direction: column; gap: 14px;
+  flex-shrink: 0; padding: 4px 12px; border-bottom: 1px solid var(--border);
+  overflow-x: auto;
 }
-.nav-group { display: flex; flex-direction: column; gap: 2px; }
+.nav-group { display: flex; gap: 2px; }
 .nav-group-label {
+  display: none;
   font-size: 11px; font-weight: 650; color: var(--text-3);
   letter-spacing: 0.06em; padding: 8px 12px 4px;
 }
 .nav-item {
-  display: flex; align-items: center; gap: 8px;
+  display: flex; align-items: center; flex: 0 0 auto; gap: 8px;
+  min-height: 44px; white-space: nowrap;
   padding: 8px 12px; font-size: 13px; font-weight: 550;
   border: none; border-radius: var(--radius); background: transparent; color: var(--text-1);
-  cursor: pointer; transition: all 0.16s var(--ease-out); text-align: left; width: 100%;
+  cursor: pointer; transition: all 0.16s var(--ease-out); text-align: left;
 }
 .nav-item:hover { background: var(--bg-hover); color: var(--text-0); }
 .nav-item.active { background: var(--accent-bg); color: var(--accent-text); font-weight: 650; }
-.nav-item:focus-visible { outline: none; box-shadow: 0 0 0 3.5px var(--button-focus); }
+.nav-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
 .settings-content { flex: 1; min-width: 0; min-height: 0; overflow: hidden; }
-.settings-scroll { height: 100%; overflow-y: auto; padding: 20px 28px 48px; animation: fadeUp 0.3s var(--ease-out); }
+.settings-scroll { height: 100%; overflow-y: auto; padding: 16px 12px 32px; animation: fadeUp 0.3s var(--ease-out); }
 /* 各分组卡片之间的间距（通用页内容语言/外观等） */
 .settings-scroll > .card + .card { margin-top: 14px; }
 /* 宽屏下内容列限宽居中，两侧留出呼吸空间 */
@@ -1741,7 +1754,7 @@ onBeforeUnmount(stopUsagePoll)
 
 /* 火宝快捷配置 */
 .quick-card {
-  padding: 20px;
+  padding: 12px;
   margin-bottom: 16px;
   border: 1.5px solid var(--accent);
 }
@@ -1758,7 +1771,7 @@ onBeforeUnmount(stopUsagePoll)
 .huobao-site-link:hover { text-decoration: underline; }
 .huobao-quick-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
   align-items: center;
 }
@@ -1888,7 +1901,7 @@ onBeforeUnmount(stopUsagePoll)
 .template-type-chip:focus-visible { outline: none; box-shadow: 0 0 0 3.5px var(--button-focus); }
 
 /* ===== 内容语言选择器（通用 tab） ===== */
-.lang-picker { display: flex; gap: 2px; padding: 3px; border-radius: var(--radius-pill); background: var(--overlay-track); }
+.lang-picker { display: flex; flex-wrap: wrap; gap: 2px; padding: 3px; border-radius: var(--radius); background: var(--overlay-track); }
 .lang-option {
   min-height: 30px;
   padding: 0 14px;
@@ -1911,14 +1924,15 @@ onBeforeUnmount(stopUsagePoll)
 .sections { display: flex; flex-direction: column; gap: 16px; }
 .svc-group { overflow: hidden; }
 .svc-group-head {
-  display: flex; align-items: center; gap: 10px;
-  padding: 14px 20px;
+  display: flex; align-items: center; flex-wrap: wrap; gap: 10px;
+  padding: 12px;
   border-bottom: 1px solid var(--border);
 }
 .svc-group-heading { min-width: 0; }
 .svc-group-title { font-size: 14px; font-weight: 700; color: var(--text-0); }
 .svc-group-sub { font-size: 11.5px; color: var(--text-3); margin-top: 2px; }
-.config-row { display: flex; align-items: center; gap: 12px; padding: 12px 20px; }
+.config-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 12px; }
+.config-row > .lang-picker { flex: 1 0 100%; }
 .config-row + .config-row { border-top: 1px solid var(--border); }
 .provider-badge {
   width: 36px; height: 36px; border-radius: 10px; flex-shrink: 0;
@@ -1934,8 +1948,8 @@ onBeforeUnmount(stopUsagePoll)
 .provider-badge.has-icon { background: var(--bg-2); }
 .provider-badge-icon { width: 20px; height: 20px; object-fit: contain; }
 .config-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
-.config-line { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.config-name { font-size: 13.5px; font-weight: 650; color: var(--text-0); }
+.config-line { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-width: 0; }
+.config-name { font-size: 13.5px; font-weight: 650; color: var(--text-0); overflow-wrap: anywhere; }
 .config-sub { font-size: 11.5px; color: var(--text-3); }
 .config-models { display: flex; flex-wrap: wrap; gap: 4px; margin: 3px 0; }
 .cfg-model-chip {
@@ -1979,7 +1993,7 @@ onBeforeUnmount(stopUsagePoll)
 
 /* Agent 右侧子 tab（System Prompt / Skills）：作为卡片头，与卡片同宽，不再单独悬浮 */
 .agent-pane-tabs {
-  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
   padding: 10px 16px;
   border-bottom: 1px solid var(--border);
 }
@@ -2014,21 +2028,22 @@ onBeforeUnmount(stopUsagePoll)
 .skill-content-input { min-height: max(300px, calc(100vh - 420px)); resize: vertical; }
 
 /* Skills 布局 */
-.skills-layout { display: flex; height: 100%; overflow: hidden; }
+.skills-layout { display: flex; flex-direction: column; height: 100%; overflow: hidden; }
 .skills-agent-list {
-  width: 210px; flex-shrink: 0; border-right: 1px solid var(--border);
-  display: flex; flex-direction: column; gap: 4px;
-  overflow-y: auto; padding: 20px 10px 16px;  /* 顶 padding 与右侧标题行起点对齐 */
+  flex-shrink: 0; border-bottom: 1px solid var(--border);
+  display: flex; align-items: center; gap: 4px;
+  overflow-x: auto; padding: 4px 12px;
 }
 .skills-agent-title {
+  display: none;
   font-size: 11px; font-weight: 650; letter-spacing: 0.06em;
   color: var(--text-3); padding: 8px 10px 4px;
 }
 .skills-agent-item {
-  display: flex; align-items: center; gap: 8px;
+  display: flex; align-items: center; flex-shrink: 0; gap: 8px;
   padding: 7px 10px; font-size: 13px; font-weight: 550; cursor: pointer;
   border: none; border-radius: var(--radius); background: transparent; color: var(--text-1);
-  transition: all 0.16s var(--ease-out); width: 100%; text-align: left;
+  transition: all 0.16s var(--ease-out); text-align: left;
 }
 .skills-agent-item:hover { background: var(--bg-hover); color: var(--text-0); }
 .skills-agent-item.active { background: var(--accent-bg); color: var(--accent-text); font-weight: 650; }
@@ -2041,9 +2056,10 @@ onBeforeUnmount(stopUsagePoll)
   padding: 1px 6px; border-radius: 99px;
 }
 .skills-agent-item.active .skill-count-badge { background: var(--accent-bg); color: var(--accent-text); }
-.skills-main { flex: 1; min-width: 0; }
+.skills-main { flex: 1; min-width: 0; min-height: 0; }
 .skills-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;   /* 以标题块顶部为基线，徽章/按钮对齐标题第一行 */
   gap: 12px;
 }
@@ -2073,7 +2089,7 @@ onBeforeUnmount(stopUsagePoll)
 .field-label { font-size: 12px; font-weight: 550; color: var(--text-1); }
 .field-hint { font-size: 11px; color: var(--text-3); margin-top: 2px; }
 .required { color: var(--error); }
-.field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.field-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 
 /* Dialogs */
 .config-dialog { width: min(720px, calc(100vw - 40px)); }
@@ -2134,7 +2150,7 @@ onBeforeUnmount(stopUsagePoll)
   color: var(--error);
 }
 .update-bar {
-  width: 220px;
+  width: min(220px, 100%);
   height: 5px;
   border-radius: 3px;
   background: var(--overlay-track);
@@ -2167,4 +2183,29 @@ onBeforeUnmount(stopUsagePoll)
 .efficiency-tip { margin-top: 12px; padding: 10px 14px; background: var(--bg-hover); border-radius: var(--radius); border-left: 3px solid var(--accent); font-size: 12px; line-height: 1.6; }
 .tip-title { font-weight: 700; color: var(--text-0); margin-bottom: 2px; }
 .tip-body { color: var(--text-2); }
+
+@media (min-width: 36rem) {
+  .field-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .huobao-quick-row { grid-template-columns: minmax(0, 1fr) auto auto; }
+}
+
+@media (min-width: 48rem) {
+  .settings-layout { flex-direction: row; }
+  .settings-nav { width: 190px; padding: 16px 12px; border-bottom: 0; border-right: 1px solid var(--border); overflow-y: auto; }
+  .nav-group { flex-direction: column; }
+  .nav-group-label { display: block; }
+  .nav-item { min-height: 0; white-space: normal; }
+  .settings-scroll { padding: 20px 28px 48px; }
+  .quick-card { padding: 20px; }
+  .svc-group-head { padding: 14px 20px; }
+  .config-row { padding: 12px 20px; gap: 12px; }
+  .config-row > .lang-picker { flex: 0 1 auto; }
+}
+
+@media (min-width: 64rem) {
+  .settings-nav { width: 220px; }
+  .skills-layout { flex-direction: row; }
+  .skills-agent-list { width: 210px; flex-direction: column; align-items: stretch; padding: 20px 10px 16px; border-bottom: 0; border-right: 1px solid var(--border); overflow-y: auto; }
+  .skills-agent-title { display: block; }
+}
 </style>
