@@ -6,6 +6,7 @@ import { eq } from 'drizzle-orm'
 import { db, schema } from '../db/index.js'
 import { getContentLanguage, setContentLanguage, getToursSeen, setToursSeen, getBannedWords, setBannedWords, CONTENT_LANGUAGES, type ContentLanguage } from '../services/app-settings.js'
 import { addElevenLabsApiKeys, getElevenLabsSettings, listElevenLabsVoices, MAX_ELEVENLABS_KEYS, removeElevenLabsApiKey, setElevenLabsPrimaryKey, withElevenLabsKeys } from '../services/elevenlabs.js'
+import { getGeminiTtsKey, setGeminiTtsKey } from '../services/gemini-tts.js'
 import { checkLocalNetwork } from '../utils/network-check.js'
 import {
   checkVastAccount, searchBestGPUOffers, searchVastGpuChoices, listInstances, rentInstance, destroyInstance,
@@ -38,6 +39,17 @@ const validElevenLabsKey = (key: unknown): key is string =>
   typeof key === 'string' && key.length <= 512 && !/[\r\n]/.test(key)
 
 app.get('/elevenlabs', c => success(c, getElevenLabsSettings()))
+
+app.get('/gemini-tts', c => success(c, { configured: Boolean(getGeminiTtsKey()) }))
+app.put('/gemini-tts', async c => {
+  const body = await c.req.json().catch(() => null)
+  if (typeof body?.api_key !== 'string' || body.api_key.length > 512 || !/^[\x20-\x7e]*$/.test(body.api_key)) {
+    return badRequest(c, 'API key Google AI Studio tidak valid.')
+  }
+  const key = body.api_key.trim()
+  setGeminiTtsKey(key)
+  return success(c, { configured: Boolean(key) })
+})
 
 app.get('/blender', async c => {
   const suite = await checkBlenderSuite(true)

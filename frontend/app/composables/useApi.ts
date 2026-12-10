@@ -22,7 +22,7 @@ async function req<T = any>(method: string, path: string, body?: any): Promise<T
   } else if (body) opts.body = JSON.stringify(body)
 
   const start = performance.now()
-  console.log(`%c[API] %c${method} %c${path}`, 'color:#888', 'color:#4fc3f7;font-weight:bold', 'color:#ccc', path === '/settings/elevenlabs' ? '[redacted]' : body || '')
+  console.log(`%c[API] %c${method} %c${path}`, 'color:#888', 'color:#4fc3f7;font-weight:bold', 'color:#ccc', /^\/settings\/(elevenlabs|gemini-tts)$/.test(path) ? '[redacted]' : body || '')
 
   try {
     const resp = await fetch(`${BASE}${path}`, opts)
@@ -80,7 +80,7 @@ export const episodeAPI = {
   deleteAudioMaster: (id: number, version: string) =>
     api.del<EpisodeAudioState & { cleanupFailed: boolean }>(`/episodes/${id}/audio-master?version=${encodeURIComponent(version)}`),
   releaseAudioMaster: (id: number, version: string) => api.post<EpisodeAudioState>(`/episodes/${id}/audio-master/release`, { version }),
-  generateAudioMaster: (id: number, opts?: { include_sfx?: boolean; include_bgm?: boolean; auto_extract?: boolean }) =>
+  generateAudioMaster: (id: number, opts?: { provider?: 'elevenlabs' | 'gemini'; include_sfx?: boolean; include_bgm?: boolean; auto_extract?: boolean }) =>
     api.post<EpisodeAudioState>(`/episodes/${id}/audio-master/generate`, opts || {}),
   verifyAudioMaster: (id: number, version: string) =>
     api.post<EpisodeAudioState>(`/episodes/${id}/audio-master/verify`, { version }),
@@ -419,6 +419,8 @@ export interface VastGpuChoice {
 }
 
 export const settingsAPI = {
+  geminiTts: () => api.get<{ configured: boolean }>('/settings/gemini-tts'),
+  setGeminiTtsKey: (api_key: string) => api.put<{ configured: boolean }>('/settings/gemini-tts', { api_key }),
   elevenLabs: () => api.get<ElevenLabsSettings>('/settings/elevenlabs'),
   addElevenLabsKeys: (api_keys: string[]) => api.post<ElevenLabsSettings>('/settings/elevenlabs', { api_keys }),
   removeElevenLabsKey: (id: string) => api.del<ElevenLabsSettings>(`/settings/elevenlabs/keys/${encodeURIComponent(id)}`),

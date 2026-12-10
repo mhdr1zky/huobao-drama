@@ -34,7 +34,8 @@ test('generates one take, measures the final WAV, and keeps a revision if verifi
   if (!suite.ffmpeg || !suite.ffprobe) return t.skip('FFmpeg and FFprobe are required')
   const { db, schema } = await import('../src/db/index.js')
   close = () => db.$client.close()
-  const { setElevenLabsPrimaryKey } = await import('../src/services/elevenlabs.js')
+  const { addElevenLabsApiKeys, getElevenLabsSettings, removeElevenLabsApiKey, setElevenLabsPrimaryKey } = await import('../src/services/elevenlabs.js')
+  const { setGeminiTtsKey } = await import('../src/services/gemini-tts.js')
   const { default: route } = await import('../src/routes/episode-audio.js')
   const { localShotTimings } = await import('../src/services/episode-audio.js')
   const { shotLipSyncPrompt } = await import('../src/services/shot-lip-sync.js')
@@ -55,6 +56,7 @@ test('generates one take, measures the final WAV, and keeps a revision if verifi
     { ...timestamps, episodeId: episode.id, storyboardNumber: 3, dialogue: 'B: Selamat datang.' },
   ]).run()
   setElevenLabsPrimaryKey('fixture-api-key')
+  addElevenLabsApiKeys(['fixture-backup-key'])
 
   const take = path.join(root, 'take.wav')
   await new Promise<void>((resolve, reject) => {
@@ -74,13 +76,29 @@ test('generates one take, measures the final WAV, and keeps a revision if verifi
   let scribeCalls = 0
   let mismatched = false
   let longShot = false
+  let rejectDialogue = true
+  const geminiTurns: { text: string; voice: string; style: string }[] = []
   t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    if (url === 'https://generativelanguage.googleapis.com/v1beta/interactions') {
+      assert.equal(new Headers(init.headers).get('x-goog-api-key'), 'gemini-fixture-key')
+      const request = JSON.parse(init.body as string)
+      assert.equal(request.model, 'gemini-3.8-flash-tts')
+      const [line] = request.input[0].content
+      geminiTurns.push({ text: line.text, voice: request.generation_config.speech_config[0].voice,
+        style: line.annotations[0].style })
+      return Response.json({ steps: [{ type: 'model_output', content: [{ type: 'audio', data: effectBytes.toString('base64') }] }] })
+    }
     if (url.includes('/text-to-dialogue/')) {
       ttsCalls++
       const inputs: { voice_id: string; text: string }[] = JSON.parse(init.body as string).inputs
       assert.ok(inputs.reduce((size, input) => size + input.text.length, 0) <= 2000)
       assert.deepEqual(inputs.map(input => input.voice_id), longShot
         ? [ttsCalls === 1 ? 'voice-A' : 'voice-B'] : ['voice-A', 'voice-B'])
+      if (rejectDialogue) {
+        return new Headers(init.headers).get('xi-api-key') === 'fixture-api-key'
+          ? Response.json({ detail: { code: 'insufficient_credits' } }, { status: 402 })
+          : Response.json({ detail: { code: 'voice_access_denied' } }, { status: 403 })
+      }
       return Response.json({ audio_base64: audio })
     }
     if (url.includes('/sound-generation')) {
@@ -111,6 +129,18 @@ test('generates one take, measures the final WAV, and keeps a revision if verifi
   const send = (route: string, data: object) => app.request(base + route, {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data),
   })
+  const denied = await send('/generate', { include_sfx: true })
+  assert.equal(denied.status, 400)
+  const { message } = await denied.json()
+  assert.match(message, /^Pembuatan dialog \(bagian 1\/1\) gagal\./)
+  assert.match(message, /Key utama — kredit tidak mencukupi/)
+  assert.match(message, /Key cadangan 1 — ElevenLabs \(403\)\. API key ini tidak punya izin mengakses Voice ID tersimpan/)
+  assert.equal(ttsCalls, 2)
+  assert.equal(scribeCalls, 0)
+  assert.equal(sfxCalls, 0)
+  rejectDialogue = false
+  ttsCalls = 0
+
   const response = await send('/generate', { include_sfx: true })
   const generated = await response.json()
   assert.equal(response.status, 200, JSON.stringify(generated))
@@ -169,4 +199,30 @@ test('generates one take, measures the final WAV, and keeps a revision if verifi
   assert.equal(ttsCalls, 2)
   assert.equal(scribeCalls, 2)
   assert.deepEqual(multi.data.revision.timeline[0].turns.map((turn: { startMs: number }) => turn.startMs), [250, 3400])
+
+  assert.equal((await send('/release', { version: multi.data.version })).status, 200)
+  setGeminiTtsKey('gemini-fixture-key')
+  ttsCalls = scribeCalls = sfxCalls = 0
+  const geminiResponse = await send('/generate', { provider: 'gemini', include_sfx: true })
+  const gemini = await geminiResponse.json()
+  assert.equal(geminiResponse.status, 200, JSON.stringify(gemini))
+  assert.equal(gemini.data.revision.audioName, 'audio-induk-gemini.wav')
+  assert.deepEqual(geminiTurns.map(turn => turn.text), ['Halo.', 'Selamat datang.'])
+  assert.notEqual(geminiTurns[0].voice, geminiTurns[1].voice)
+  assert.match(geminiTurns[0].style, /delivery/)
+  assert.deepEqual(gemini.data.revision.timeline[0].turns, [{ startMs: 0, endMs: 500 }, { startMs: 500, endMs: 1000 }])
+  assert.equal(sfxCalls, 1)
+  assert.equal(ttsCalls, 0)
+  assert.equal(scribeCalls, 0)
+
+  assert.equal((await send('/release', { version: gemini.data.version })).status, 200)
+  for (const key of getElevenLabsSettings().keys) removeElevenLabsApiKey(key.id)
+  const requestedSfx = await send('/generate', { provider: 'gemini', include_sfx: true })
+  assert.equal(requestedSfx.status, 400)
+  assert.match((await requestedSfx.json()).message, /Efek suara memerlukan API key ElevenLabs/)
+  assert.equal(geminiTurns.length, 2)
+  const dialogueOnly = await send('/generate', { provider: 'gemini', include_sfx: false })
+  assert.equal(dialogueOnly.status, 200, await dialogueOnly.text())
+  assert.equal(geminiTurns.length, 4)
+  assert.equal(sfxCalls, 1)
 })

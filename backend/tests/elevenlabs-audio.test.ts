@@ -127,6 +127,24 @@ test('request logging does not expose ElevenLabs API keys', async () => {
   } finally { console.log = original }
 })
 
+test('Google AI Studio settings save a key and return only its configured status', async t => {
+  const logged: string[] = []
+  t.mock.method(console, 'log', (...args: unknown[]) => { logged.push(args.join(' ')) })
+  const loggedApp = new Hono().use('*', requestLogger).route('/', app)
+  const endpoint = '/settings/gemini-tts'
+  const fixtureKey = 'google-tts-fixture-key'
+  const update = (api_key: string) => loggedApp.request(endpoint, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ api_key }),
+  })
+  const saved = await update(fixtureKey)
+  assert.equal(saved.status, 200)
+  assert.deepEqual((await saved.json()).data, { configured: true })
+  const loaded = await loggedApp.request(endpoint)
+  assert.deepEqual((await loaded.json()).data, { configured: true })
+  assert.deepEqual((await (await update('')).json()).data, { configured: false })
+  assert.ok(!logged.join('\n').includes(fixtureKey))
+})
+
 test('voice listing follows pagination and returns only display fields', async () => {
   const original = globalThis.fetch
   let requests = 0
@@ -147,14 +165,20 @@ test('audio generation distinguishes restricted voices, credit limits, and rate 
   const { callTextToDialogue } = await import('../src/services/elevenlabs.ts')
   const original = globalThis.fetch
   const responses = [
-    [402, { code: 'paid_plan_required', message: 'provider-only detail' }, /Voice ID/],
+    [402, { code: 'paid_plan_required', message: 'provider-only detail' }, /memerlukan paket ElevenLabs berbayar/],
     [402, { status: 'payment_required', message: 'Free users cannot use library voices via the API. provider-only detail' }, /Voice ID/],
     [400, { status: 'free_users_not_allowed', message: 'provider-only detail' }, /Voice ID/],
     [401, { status: 'quota_exceeded', message: 'provider-only detail' }, /batas kredit API key/],
     [402, { code: 'insufficient_credits', message: 'provider-only detail' }, /Kredit untuk permintaan ini tidak mencukupi/],
     [404, { code: 'voice_not_found', message: 'provider-only detail' }, /Suara karakter tidak tersedia/],
+    [400, { code: 'invalid_voice_id', message: 'provider-only detail' }, /Format Voice ID tersimpan tidak valid/],
+    [403, { code: 'voice_access_denied', message: 'provider-only detail' }, /tidak punya izin mengakses Voice ID/],
+    [403, { code: 'insufficient_permissions', message: 'provider-only detail' }, /izin yang diperlukan untuk operasi ini/],
+    [401, { status: 'invalid_api_key', message: 'provider-only detail' }, /API key dinyatakan tidak valid/],
     [403, { code: 'feature_not_available', message: 'provider-only detail' }, /fitur atau model/],
     [429, { code: 'rate_limit_exceeded', message: 'provider-only detail' }, /Batas permintaan tercapai/],
+    [429, { code: 'system_busy', message: 'provider-only detail' }, /sedang sibuk/],
+    [429, { status: 'too_many_concurrent_requests', message: 'provider-only detail' }, /permintaan sedang berjalan bersamaan/],
   ] as const
   try {
     for (const [status, detail, expected] of responses) {
@@ -332,9 +356,20 @@ test('shot audio retries with backup keys only after a confirmed credit rejectio
     const incompatible = await json(endpoint, 'POST', { replace: true })
     assert.equal(incompatible.status, 400)
     const failure = await incompatible.text()
-    assert.match(failure, /Dari 3 API key ElevenLabs yang dicoba, 2 ditolak karena kredit tidak mencukupi dan 1 key cadangan ditolak karena Voice ID/)
+    assert.match(failure, /Semua 3 API key ElevenLabs sudah dicoba/)
+    assert.match(failure, /Key utama — kredit tidak mencukupi/)
+    assert.match(failure, /Key cadangan 1 — ElevenLabs \(404\).*tidak menemukan Voice ID tersimpan/)
+    assert.match(failure, /Key cadangan 2 — kredit tidak mencukupi/)
     assert.doesNotMatch(failure, /test-only-key|backup-test-key/)
     assert.deepEqual(calls.map(call => call.key), ['test-only-key', 'backup-test-key', 'second-backup-test-key'])
+
+    calls.length = 0
+    respond = key => key === 'test-only-key'
+      ? Response.json({ detail: { code: 'insufficient_credits' } }, { status: 402 })
+      : Response.json({ detail: { code: 'system_busy' } }, { status: 429 })
+    const busy = await json(endpoint, 'POST', { replace: true })
+    assert.match(await busy.text(), /Key utama — kredit tidak mencukupi.*Key cadangan 1 — ElevenLabs \(429\).*sedang sibuk.*1 key cadangan belum dicoba/)
+    assert.deepEqual(calls.map(call => call.key), ['test-only-key', 'backup-test-key'])
 
     calls.length = 0
     respond = missingVoice

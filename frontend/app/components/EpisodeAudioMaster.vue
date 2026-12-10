@@ -9,12 +9,33 @@
     <p v-if="state?.stale" role="status">{{ t('staleHelp') }}</p>
     <p v-else-if="state?.revision && !message">{{ t('readyHelp') }}</p>
     <div v-if="state?.shots.length && !state.revision" class="audio-master-ai">
-      <button type="button" class="btn btn-sm btn-primary" :disabled="busy || generating" @click="generateAi">
-        {{ generating ? t('generatingShort') : t('generateAi') }}
-      </button>
-      <p class="dim">{{ t('generateAiHelp') }}</p>
+      <label class="audio-master-range">
+        {{ t('dialogueProvider') }}
+        <select v-model="provider" :disabled="busy || generating || geminiKeyBusy" @change="loadGeminiKey">
+          <option value="elevenlabs">ElevenLabs</option>
+          <option value="gemini">Google AI Studio</option>
+        </select>
+      </label>
+      <template v-if="provider === 'gemini'">
+        <p class="dim">{{ t('geminiHelp') }}</p>
+        <form class="audio-master-range gemini-key" @submit.prevent="saveGeminiKey(geminiKey)">
+          <label>
+            {{ geminiConfigured ? t('replaceGeminiKey') : 'API key' }}
+            <input v-model="geminiKey" type="password" autocomplete="off" spellcheck="false" maxlength="512" :disabled="geminiKeyBusy || generating" />
+          </label>
+          <button type="submit" class="btn btn-xs" :disabled="geminiKeyBusy || generating || !geminiKey.trim()">
+            {{ t(geminiKeySaving ? 'savingKey' : 'saveKey') }}
+          </button>
+          <button v-if="geminiConfigured" type="button" class="btn btn-xs" :disabled="geminiKeyBusy || generating"
+            @click="saveGeminiKey('')">{{ t('removeKey') }}</button>
+          <a href="https://aistudio.google.com/api-keys" target="_blank" rel="noopener noreferrer">{{ t('getGeminiKey') }}</a>
+        </form>
+        <p v-if="geminiKeyError" role="alert">{{ geminiKeyError }}</p>
+        <p v-else-if="geminiKeyNotice" class="dim" role="status">{{ geminiKeyNotice }}</p>
+      </template>
+      <p v-else class="dim">{{ t('generateAiHelp') }}</p>
       <label class="audio-master-sfx-toggle">
-        <input v-model="includeSfx" type="checkbox" /> {{ t('includeSfx') }}
+        <input v-model="includeSfx" type="checkbox" :disabled="generating" /> {{ t(provider === 'gemini' ? 'includeElevenSfx' : 'includeSfx') }}
       </label>
       <label class="audio-master-sfx-toggle">
         <input v-model="includeBgm" type="checkbox" /> {{ t('includeBgm') }}
@@ -22,6 +43,10 @@
       <label class="audio-master-sfx-toggle">
         <input v-model="autoExtract" type="checkbox" /> {{ t('autoExtract') }}
       </label>
+      <button type="button" class="btn btn-sm btn-primary"
+        :disabled="busy || generating || geminiKeyBusy || (provider === 'gemini' && !geminiConfigured)" @click="generateAi">
+        {{ generating ? t('generatingShort') : t('generateAi') }}
+      </button>
     </div>
     <Teleport to="body">
       <div v-if="generating" class="am-overlay" role="status" aria-live="polite">
@@ -109,7 +134,7 @@ import ConfirmDialog from '~/components/ConfirmDialog.vue'
 import { startAiFeedback } from '~/composables/useAiFeedback'
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { episodeAPI, uploadAPI, type EpisodeAudioShot, type EpisodeAudioState, type EpisodeAudioTurn } from '~/composables/useApi'
+import { ApiError, episodeAPI, settingsAPI, uploadAPI, type EpisodeAudioShot, type EpisodeAudioState, type EpisodeAudioTurn } from '~/composables/useApi'
 import { parseDialogueSpeaker } from '../../../shared/video-audio.mjs'
 
 const { t } = useI18n({ useScope: 'local', fallbackLocale: 'id', messages: {
@@ -140,6 +165,14 @@ const { t } = useI18n({ useScope: 'local', fallbackLocale: 'id', messages: {
     deleteCleanupFailed: 'Audio Induk sudah dilepas dari episode, tetapi sebagian file WAV gagal dihapus dari penyimpanan.',
     generateAi: 'Buat Audio Induk dengan AI', generatingShort: 'Membuat…', generatingTitle: 'Membuat Audio Induk dengan AI',
     generateAiHelp: 'Jika dialog masih kosong, aplikasi mengekstraknya dari naskah. Dialog panjang dibagi di batas giliran, lalu digabung. Waktu kata, jeda, efek suara, dan BGM diselaraskan sebelum audio dikunci. Proses memakai kredit ElevenLabs.',
+    dialogueProvider: 'Penyedia dialog',
+    geminiHelp: 'Gemini membuat WAV per giliran dengan suara yang ditetapkan menurut urutan kemunculan tokoh. Aplikasi menyusun WAV per shot dan mengunci Audio Induk.',
+    geminiKeySaved: 'API key Google AI Studio tersimpan.',
+    geminiKeyRemoved: 'API key Google AI Studio dihapus.',
+    geminiKeyRouteMissing: 'Backend belum memuat pengaturan Google AI Studio. Mulai ulang backend Huobao Drama, lalu coba lagi.',
+    savingKey: 'Menyimpan…',
+    replaceGeminiKey: 'API key baru', saveKey: 'Simpan key', removeKey: 'Hapus key', getGeminiKey: 'Buat API key di Google AI Studio',
+    includeElevenSfx: 'Sertakan efek suara (memakai API key dan kredit ElevenLabs)',
     includeSfx: 'Sertakan efek suara', includeBgm: 'Sertakan BGM (jika diunggah)',
     autoExtract: 'Isi dialog otomatis dari naskah (bila semua shot masih kosong)',
     genSub: '{n} shot berdialog', genSubPrepare: 'Menyiapkan dialog dari naskah, lalu membuat audio…',
@@ -173,6 +206,14 @@ const { t } = useI18n({ useScope: 'local', fallbackLocale: 'id', messages: {
     deleteCleanupFailed: 'The master audio was removed from the episode, but some WAV files could not be deleted from storage.',
     generateAi: 'Generate master audio with AI', generatingShort: 'Generating…', generatingTitle: 'Generating master audio with AI',
     generateAiHelp: 'If all dialogue fields are empty, the app extracts dialogue from the script. Long dialogue is split between turns and joined. Word timing, pauses, sound effects, and BGM are aligned before locking. This uses ElevenLabs credits.',
+    dialogueProvider: 'Dialogue provider',
+    geminiHelp: 'Gemini generates one WAV per turn and assigns voices in order of first appearance. The app assembles WAVs by shot and locks the master audio.',
+    geminiKeySaved: 'Google AI Studio API key saved.',
+    geminiKeyRemoved: 'Google AI Studio API key removed.',
+    geminiKeyRouteMissing: 'The backend has not loaded Google AI Studio settings. Restart the Huobao Drama backend and try again.',
+    savingKey: 'Saving…',
+    replaceGeminiKey: 'New API key', saveKey: 'Save key', removeKey: 'Remove key', getGeminiKey: 'Create a Google AI Studio API key',
+    includeElevenSfx: 'Include sound effects (uses an ElevenLabs API key and credits)',
     includeSfx: 'Include sound effects', includeBgm: 'Include BGM (when uploaded)',
     autoExtract: 'Fill dialogue from the script automatically (when all shots are empty)',
     genSub: '{n} shots with dialogue', genSubPrepare: 'Preparing dialogue from the script, then generating audio…',
@@ -197,6 +238,13 @@ const message = ref('')
 const showDeleteConfirm = ref(false)
 const generating = ref(false)
 const verifying = ref(false)
+const provider = ref<'elevenlabs' | 'gemini'>('elevenlabs')
+const geminiKey = ref('')
+const geminiConfigured = ref(false)
+const geminiKeyBusy = ref(false)
+const geminiKeySaving = ref(false)
+const geminiKeyError = ref('')
+const geminiKeyNotice = ref('')
 const includeSfx = ref(true)
 const includeBgm = ref(true)
 const autoExtract = ref(true)
@@ -239,6 +287,37 @@ function verifyTiming() {
   })
 }
 
+async function updateGeminiKey(operation: () => Promise<{ configured: boolean }>, saving = false) {
+  if (geminiKeyBusy.value) return
+  geminiKeyBusy.value = true
+  geminiKeySaving.value = saving
+  geminiKeyError.value = ''
+  geminiKeyNotice.value = ''
+  try {
+    geminiConfigured.value = (await operation()).configured
+    geminiKey.value = ''
+    if (geminiConfigured.value || saving) {
+      geminiKeyNotice.value = t(geminiConfigured.value ? 'geminiKeySaved' : 'geminiKeyRemoved')
+    }
+  } catch (cause) {
+    geminiKeyError.value = cause instanceof ApiError && cause.status === 404
+      ? t('geminiKeyRouteMissing')
+      : cause instanceof Error ? cause.message : t('failed')
+  } finally {
+    geminiKeyBusy.value = false
+    geminiKeySaving.value = false
+  }
+}
+
+function loadGeminiKey() {
+  if (provider.value === 'gemini') return updateGeminiKey(settingsAPI.geminiTts)
+  geminiKey.value = ''
+}
+
+function saveGeminiKey(key: string) {
+  return updateGeminiKey(() => settingsAPI.setGeminiTtsKey(key.trim()), true)
+}
+
 async function generateAi() {
   if (busy.value || generating.value) return
   generating.value = true
@@ -248,6 +327,7 @@ async function generateAi() {
   const hadDialogue = dialogueShotCount.value
   try {
     const result = await episodeAPI.generateAudioMaster(props.episodeId, {
+      provider: provider.value,
       include_sfx: includeSfx.value,
       include_bgm: includeBgm.value,
       auto_extract: autoExtract.value,
@@ -420,6 +500,7 @@ audio { display: block; max-width: 100%; margin: 8px 0; }
 .audio-master-turn { margin: 6px 0; padding: 4px 0; border-top: 1px solid var(--border); }
 .audio-master-range { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 6px 0; }
 .audio-master-range input { width: 7rem; }
+.gemini-key input { width: min(16rem, 100%); }
 
 .audio-master-ai { margin: 10px 0; padding: 10px; border: 1px dashed var(--border); border-radius: 8px; background: var(--bg-soft, #fafafa); }
 .audio-master-ai .btn { gap: 6px; }

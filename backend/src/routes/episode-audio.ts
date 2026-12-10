@@ -32,10 +32,15 @@ app.delete('/', async c => {
 
 app.post('/generate', async c => {
   const body = await c.req.json().catch(() => null)
+  const provider = body?.provider
+  if (provider !== undefined && provider !== 'elevenlabs' && provider !== 'gemini') {
+    return badRequest(c, 'Pilih penyedia dialog ElevenLabs atau Google AI Studio.')
+  }
   const flag = (key: string, fallback: boolean) =>
     body && typeof body === 'object' && body[key] !== undefined ? Boolean(body[key]) : fallback
   try {
     return success(c, await generateEpisodeAudioMaster(Number(c.req.param('id')), {
+      provider,
       includeSfx: flag('include_sfx', true),
       includeBgm: flag('include_bgm', true),
       autoExtract: flag('auto_extract', true),
