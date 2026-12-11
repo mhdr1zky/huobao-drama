@@ -319,7 +319,7 @@ test('lip-sync timing scopes each continuation to its actual speakers and leaves
   assert.match(shotLipSyncPrompt('', { silentShot: true }), /silent/)
 })
 
-test('shot audio retries with backup keys only after a confirmed credit rejection', async () => {
+test('shot audio tries backup keys in order when ElevenLabs rejects a key', async () => {
   const settings = await json('/settings/elevenlabs', 'POST', { api_keys: ['backup-test-key', 'second-backup-test-key'] })
   const backups = (await settings.json()).data.keys.slice(1) as { id: string }[]
   const sb = shot()
@@ -372,13 +372,7 @@ test('shot audio retries with backup keys only after a confirmed credit rejectio
     assert.deepEqual(calls.map(call => call.key), ['test-only-key', 'backup-test-key'])
 
     calls.length = 0
-    respond = missingVoice
-    const invalidVoice = await json(endpoint, 'POST', { replace: true })
-    assert.equal(invalidVoice.status, 400)
-    assert.match(await invalidVoice.text(), /Suara karakter tidak tersedia untuk API key ini/)
-    assert.deepEqual(calls.map(call => call.key), ['test-only-key'])
-
-    for (const [code, status] of [['paid_plan_required', 402], ['payment_required', 402], ['rate_limit_exceeded', 429]] as const) {
+    for (const [code, status] of [['invalid_voice_id', 400], ['internal_error', 500]] as const) {
       calls.length = 0
       respond = () => Response.json({ detail: { code } }, { status })
       assert.equal((await json(endpoint, 'POST', { replace: true })).status, 400)
@@ -389,6 +383,25 @@ test('shot audio retries with backup keys only after a confirmed credit rejectio
     assert.equal((await json(endpoint, 'POST', { replace: true })).status, 400)
     assert.deepEqual(calls.map(call => call.key), ['test-only-key'])
     assert.equal(read(sb.id).audioUrl, previousAudio)
+
+    for (const [code, status] of [
+      ['invalid_api_key', 401],
+      ['paid_plan_required', 402],
+      ['payment_required', 402],
+      ['voice_not_found', 404],
+      ['rate_limit_exceeded', 429],
+    ] as const) {
+      calls.length = 0
+      respond = key => {
+        if (key === 'test-only-key') return Response.json({ detail: { code } }, { status })
+        if (key === 'backup-test-key') return Response.json({ detail: { code: 'insufficient_permissions' } }, { status: 403 })
+        return timedAudioSample()
+      }
+      const result = await json(endpoint, 'POST', { replace: true })
+      assert.equal(result.status, 200, await result.clone().text())
+      assert.deepEqual(calls.map(call => call.key), ['test-only-key', 'backup-test-key', 'second-backup-test-key'])
+      assert.ok(calls.every(call => call.body === calls[0].body))
+    }
   } finally {
     globalThis.fetch = original
     for (const backup of backups) {

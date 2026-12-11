@@ -1398,7 +1398,7 @@
     "configured": "API key saved",
     "noKey": "API key required",
     "keySettings": "Manage ElevenLabs API keys",
-    "keyFallbackHelp": "When credits run out, the app tries the next key in the list. Keys in the same workspace share its balance. Make sure each key can use the characters’ Voice IDs.",
+    "keyFallbackHelp": "The app tries the next key in order when a key is rejected, credits run out, permissions or the account plan restrict access, or a request limit is reached. Keys in the same workspace share its balance. Make sure each key can use the characters’ Voice IDs.",
     "primaryKey": "Primary key",
     "backupKey": "Backup key {n}",
     "addKeyField": "Add API key field",

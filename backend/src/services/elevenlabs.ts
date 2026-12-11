@@ -62,8 +62,8 @@ export function removeElevenLabsApiKey(id: string) {
   updateKeys(keys => keys.filter(key => key.id !== id))
 }
 
-class ElevenLabsCreditError extends Error {}
-class ElevenLabsVoiceError extends Error {}
+class ElevenLabsKeyError extends Error {}
+class ElevenLabsCreditError extends ElevenLabsKeyError {}
 
 async function providerError(response: Response): Promise<Error> {
   const body = await response.json().catch(() => null) as {
@@ -72,50 +72,51 @@ async function providerError(response: Response): Promise<Error> {
   const detail = body?.detail
   const codes = [detail?.code, detail?.status]
   const error = (reason: string) => new Error(`ElevenLabs (${response.status}). ${reason}`)
+  const keyError = (reason: string) => new ElevenLabsKeyError(`ElevenLabs (${response.status}). ${reason}`)
+  if (response.status >= 500) return error('Layanan ElevenLabs gagal memproses permintaan.')
   if (response.status >= 400 && response.status < 500) {
     if (codes.includes('voice_access_denied')) {
-      return new ElevenLabsVoiceError(`ElevenLabs (${response.status}). API key ini tidak punya izin mengakses Voice ID tersimpan.`)
+      return keyError('API key ini tidak punya izin mengakses Voice ID tersimpan.')
     }
     if (codes.includes('invalid_voice_id')) {
-      return new ElevenLabsVoiceError(`ElevenLabs (${response.status}). Format Voice ID tersimpan tidak valid.`)
+      return error('Format Voice ID tersimpan tidak valid.')
     }
     if (codes.includes('voice_not_found')) {
-      return new ElevenLabsVoiceError(`ElevenLabs (${response.status}). Suara karakter tidak tersedia untuk API key ini. ElevenLabs tidak menemukan Voice ID tersimpan.`)
+      return keyError('Suara karakter tidak tersedia untuk API key ini. ElevenLabs tidak menemukan Voice ID tersimpan.')
     }
   }
   // Older responses can report only the generic status and the Voice Library restriction in the message.
   if (codes.includes('free_users_not_allowed') ||
       (response.status === 402 && typeof detail?.message === 'string' && /^Free users cannot use library voices via the API\b/i.test(detail.message))) {
-    return error('Paket ElevenLabs membatasi akses API untuk suara ini. Masukkan Voice ID yang dapat dipakai lewat API pada pengaturan suara karakter, atau unggah audio yang dibuat di situs ElevenLabs.')
+    return keyError('Paket ElevenLabs membatasi akses API untuk suara ini. Masukkan Voice ID yang dapat dipakai lewat API pada pengaturan suara karakter, atau unggah audio yang dibuat di situs ElevenLabs.')
   }
-  if (codes.includes('paid_plan_required')) return error('Operasi ini memerlukan paket ElevenLabs berbayar.')
-  if (codes.includes('model_access_denied')) return error('Akses ke model yang diminta ditolak.')
+  if (codes.includes('paid_plan_required')) return keyError('Operasi ini memerlukan paket ElevenLabs berbayar.')
+  if (codes.includes('model_access_denied')) return keyError('Akses ke model yang diminta ditolak.')
   if (codes.includes('subscription_required') || codes.includes('feature_not_available')) {
-    return error('Paket ElevenLabs untuk API key ini membatasi akses ke fitur atau model yang diminta. Periksa paket di workspace ElevenLabs.')
+    return keyError('Paket ElevenLabs untuk API key ini membatasi akses ke fitur atau model yang diminta. Periksa paket di workspace ElevenLabs.')
   }
   if (response.status >= 400 && response.status < 500 &&
       (codes.includes('quota_exceeded') || codes.includes('insufficient_credits'))) {
     return new ElevenLabsCreditError(`ElevenLabs (${response.status}). Kredit untuk permintaan ini tidak mencukupi. Periksa sisa kredit workspace dan batas kredit API key di Developers → API Keys.`)
   }
   if (response.status === 402) {
-    return error('Pembayaran diperlukan. ElevenLabs tidak merinci apakah penyebabnya pembatasan paket atau kredit.')
+    return keyError('Pembayaran diperlukan. ElevenLabs tidak merinci apakah penyebabnya pembatasan paket atau kredit.')
   }
   if (response.status === 429) {
     if (codes.includes('system_busy')) return error('Layanan ElevenLabs sedang sibuk.')
     if (codes.includes('concurrent_limit_exceeded') || codes.includes('too_many_concurrent_requests')) {
-      return error('Terlalu banyak permintaan sedang berjalan bersamaan.')
+      return keyError('Terlalu banyak permintaan sedang berjalan bersamaan.')
     }
-    if (codes.includes('rate_limit_exceeded')) return error('Batas permintaan tercapai. Tunggu sebentar sebelum mencoba lagi.')
-    return error('ElevenLabs membatasi permintaan sementara dan tidak merinci penyebabnya.')
+    if (codes.includes('rate_limit_exceeded')) return keyError('Batas permintaan tercapai. Tunggu sebentar sebelum mencoba lagi.')
+    return keyError('ElevenLabs membatasi permintaan sementara dan tidak merinci penyebabnya.')
   }
-  if (codes.includes('invalid_api_key')) return error('API key dinyatakan tidak valid oleh ElevenLabs.')
+  if (codes.includes('invalid_api_key')) return keyError('API key dinyatakan tidak valid oleh ElevenLabs.')
   if (codes.includes('missing_permissions') || codes.includes('insufficient_permissions')) {
-    return error('API key tidak memiliki izin yang diperlukan untuk operasi ini.')
+    return keyError('API key tidak memiliki izin yang diperlukan untuk operasi ini.')
   }
-  if (codes.includes('workspace_access_denied')) return error('Akses ke workspace ElevenLabs ditolak.')
-  if (response.status === 401) return error('Autentikasi gagal. Periksa API key ElevenLabs.')
-  if (response.status === 403) return error('Akses ke operasi ini ditolak. ElevenLabs tidak merinci izin yang kurang.')
-  if (response.status >= 500) return error('Layanan ElevenLabs gagal memproses permintaan.')
+  if (codes.includes('workspace_access_denied')) return keyError('Akses ke workspace ElevenLabs ditolak.')
+  if (response.status === 401) return keyError('Autentikasi gagal. Periksa API key ElevenLabs.')
+  if (response.status === 403) return keyError('Akses ke operasi ini ditolak. ElevenLabs tidak merinci izin yang kurang.')
   return error('Permintaan ditolak. Penyebab spesifik belum dapat dikenali dari respons ElevenLabs.')
 }
 
@@ -153,13 +154,10 @@ export async function withElevenLabsKeys<T>(operation: (apiKey: string) => Promi
     catch (error) {
       if (!(error instanceof Error)) throw error
       const label = index === 0 ? 'Key utama' : `Key cadangan ${index}`
-      if (error instanceof ElevenLabsCreditError && keys.length > 1) {
-        creditRejected++
-        failures.push(`${label} — kredit tidak mencukupi.`)
-        continue
-      }
-      failures.push(`${label} — ${error.message}`)
-      if (creditRejected > 0 && error instanceof ElevenLabsVoiceError) continue
+      const creditError = error instanceof ElevenLabsCreditError && keys.length > 1
+      if (creditError) creditRejected++
+      failures.push(`${label} — ${creditError ? 'kredit tidak mencukupi.' : error.message}`)
+      if (error instanceof ElevenLabsKeyError && keys.length > 1) continue
 
       const remaining = keys.length - failures.length
       const untried = remaining > 0 ? ` ${remaining} key cadangan belum dicoba.` : ''

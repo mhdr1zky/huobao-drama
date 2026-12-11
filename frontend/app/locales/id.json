@@ -1431,7 +1431,7 @@
     "configured": "API key tersimpan",
     "noKey": "API key diperlukan",
     "keySettings": "Kelola API key ElevenLabs",
-    "keyFallbackHelp": "Saat kuota kredit habis, aplikasi mencoba key berikutnya sesuai urutan daftar. Key dalam workspace yang sama berbagi saldo workspace. Pastikan setiap key dapat memakai Voice ID karakter.",
+    "keyFallbackHelp": "Aplikasi mencoba key berikutnya sesuai urutan jika key ditolak, kredit habis, izin atau paket akun membatasi akses, atau batas permintaan tercapai. Key dalam workspace yang sama berbagi saldo. Pastikan setiap key dapat memakai Voice ID karakter.",
     "primaryKey": "Key utama",
     "backupKey": "Key cadangan {n}",
     "addKeyField": "Tambah kolom API key",
