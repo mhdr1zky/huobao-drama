@@ -14,6 +14,7 @@ import { canContinueScene, previousSceneShot } from './scene-anchor.js'
 import { dialogueLines } from './shot-lip-sync.js'
 import { validateDialogueFraming } from './storyboard-draft.js'
 import { checkShotActionTiming, offsetShotActionTimings } from './shot-action-timing.js'
+import { customOpeningMessage, shotVisualContinuityPrompt } from './shot-visual-continuity.js'
 
 export const MULTISHOT_FPS = 24
 export const MULTISHOT_MAX_FRAMES = 345
@@ -74,6 +75,9 @@ export function suggestDialogueMultishot(episodeId: number, focusShotId: number)
       continue
     }
     const opening: MultishotOpening = first.shot.firstFrameImage ? 'keyframe' : 'continue'
+    if (opening === 'continue' && first.shot.visualContinuity?.customOpening) {
+      throw new Error(customOpeningMessage(first.shot.storyboardNumber))
+    }
     if (opening === 'continue' && !previousSceneShot(first.shot)?.lastFrameImage) {
       throw new Error(`Siapkan gambar pembuka pada potongan kamera ${first.shot.storyboardNumber}.`)
     }
@@ -108,6 +112,11 @@ export function planMultishot(episodeId: number, shotIds: number[], opening: Mul
   if (frameCount > MULTISHOT_MAX_FRAMES) throw new Error('Klip melebihi 345 frame. Pilih batas klip di jeda sebelumnya.')
 
   const first = selected[0]
+  for (const [i, shot] of selected.entries()) {
+    if (shot.visualContinuity?.customOpening && (!shot.firstFrameImage || (i === 0 && opening !== 'keyframe'))) {
+      throw new Error(customOpeningMessage(shot.storyboardNumber))
+    }
+  }
   if (opening === 'continue' && first.firstFrameImage) {
     throw new Error('Shot pertama sudah punya still pembuka. Pilih still tersebut atau hapus acuannya untuk melanjutkan dari frame akhir.')
   }
@@ -151,7 +160,8 @@ export function planMultishot(episodeId: number, shotIds: number[], opening: Mul
     if (endFrame <= startFrame) throw new Error(`Durasi shot ${shot.storyboardNumber} lebih pendek dari satu frame.`)
     return { shotId: shot.id, number: shot.storyboardNumber, startMs: item.startMs - startMs, endMs: item.endMs - startMs,
       startFrame, endFrame, audioUrl: item.audioUrl, turns, visual, facialContinuity: shot.facialContinuity,
-      firstFrameUrl: shot.firstFrameImage, shotType, angle: shot.angle, sourceVideoUrl: shot.videoUrl }
+      firstFrameUrl: shot.firstFrameImage, shotType, angle: shot.angle, sourceVideoUrl: shot.videoUrl,
+      ...(shot.visualContinuity ? { visualContinuity: shot.visualContinuity } : {}) }
   })
   const refs = [{ url: openingUrl, label: 'Still pembuka' }]
   const castById = new Map(cast.map(character => [character.id, character]))
@@ -183,7 +193,7 @@ export function planMultishot(episodeId: number, shotIds: number[], opening: Mul
       return [
         `[Shot ${i + 1}] At ${promptTime(shot.startMs)} ${camera} ${framing}.`,
         refIndex >= 0 ? `Frame composition follows <Picture ${refIndex + 1}>.` : '',
-        shot.visual, shot.facialContinuity,
+        shot.visual, shot.facialContinuity, shotVisualContinuityPrompt(shot.visualContinuity),
         ...shot.turns.flatMap(turn => [
           `${promptTime(turn.startMs)}–${promptTime(turn.endMs)} ${turn.speaker}${turn.offscreen ? ' (off-screen)' : ''}: <d>${turn.text}</d>`,
           turn.words?.length ? `Word timing: ${turn.words.map(word => `${word.text} [${promptTime(word.startMs)}–${promptTime(word.endMs)}]`).join(', ')}` : '',

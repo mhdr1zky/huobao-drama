@@ -12,6 +12,7 @@ import { getComfyRenderProgress } from '../services/comfyui-progress.js'
 import { canCancelVideoTask } from '../services/generation.js'
 import { canContinueScene, incomingSceneAnchor, resolveSceneAnchor, sceneAnchorTarget } from '../services/scene-anchor.js'
 import { reviewRenderInputs } from '../services/render-input-review.js'
+import { episodeKeyframeReviews } from '../services/keyframe-review.js'
 import { getEpisodeAudioRevision } from '../services/episode-audio.js'
 import episodeReviews from './episode-reviews.js'
 import episodeAudio from './episode-audio.js'
@@ -267,14 +268,16 @@ app.get('/:episode_id/storyboards', async (c) => {
     const previous = rows[index - 1]
     return previous ? (canContinueScene(previous, row) ? previous.lastFrameImage || undefined : undefined) : incoming
   })
+  const keyframeReviews = episodeKeyframeReviews(episodeId, rows)
 
   return success(c, rows.map((row, index) => ({
     ...toSnakeCase(row),
+    keyframe_review: keyframeReviews.get(row.id),
     previous_shot_anchor_image: incomingFrames[index],
-    continuity_first_frame_image: row.firstFrameImage ? undefined : incomingFrames[index],
+    continuity_first_frame_image: row.firstFrameImage || row.visualContinuity?.customOpening ? undefined : incomingFrames[index],
     render_input_issues: reviewRenderInputs(row).reasons,
     continuity_target_status: row.id === anchor?.id && row.lastFrameImage
-      ? !target ? 'waiting' : target.firstFrameImage ? 'manual' : 'applied'
+      ? !target ? 'waiting' : target.firstFrameImage || target.visualContinuity?.customOpening ? 'manual' : 'applied'
       : undefined,
     character_ids: charIdsByStoryboard.get(row.id) || [],
     prop_ids: propIdsByStoryboard.get(row.id) || [],

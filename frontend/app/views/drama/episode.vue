@@ -555,8 +555,7 @@
             </template>
           </div>
 
-          <!-- Sub: Video Production（分镜拆分 + 视频生成 合并） -->
-          <div v-if="prodTab === 'videos'" class="prod-content">
+          <div v-if="isKeyframeStage || prodTab === 'videos'" class="prod-content">
             <div v-if="!sbs.length" class="step-empty video-task-empty-state">
               <div class="empty-visual">
                 <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><rect x="2" y="2" width="20" height="20" rx="2.5"/><line x1="7" y1="8" x2="7" y2="16"/><line x1="10" y1="8" x2="10" y2="16"/><line x1="13" y1="8" x2="13" y2="16"/></svg>
@@ -577,7 +576,7 @@
                   <Film :size="13" />
                   {{ t('videoWorkspace.importScenes') }}
                 </button>
-                <button class="btn btn-ghost" @click="showExtVideoModal = true">
+                <button v-if="!isKeyframeStage" class="btn btn-ghost" @click="showExtVideoModal = true">
                   <UploadCloud :size="13" />
                   Impor Video Luar (Google Flow / Muse)
                 </button>
@@ -585,13 +584,21 @@
             </div>
             <template v-else>
               <div class="video-production-bar">
+                <template v-if="isKeyframeStage">
+                  <strong>{{ t('keyframes.title') }}</strong>
+                  <span class="dim" role="status">{{ t('keyframes.progress', { done: approvedKeyframeCount, total: sbs.length }) }}</span>
+                </template>
+                <button v-else type="button" class="btn btn-sm" @click="prodTab = 'keyframes'">
+                  <ImageIcon :size="13" aria-hidden="true" /> {{ t('keyframes.title') }}
+                </button>
                 <button type="button" class="btn btn-sm video-audio-link" @click="prodTab = 'audio'">
                   <Volume2 :size="13" aria-hidden="true" />
                   {{ t('videoWorkspace.audio') }}
                 </button>
-                <p v-if="nativeRenderUnavailable" class="dim">{{ t('audioIntegration.nativeModelHelp') }}</p>
+                <p v-if="!isKeyframeStage && nativeRenderUnavailable" class="dim">{{ t('audioIntegration.nativeModelHelp') }}</p>
               </div>
-              <details class="video-episode-tools">
+              <p v-if="isKeyframeStage" class="keyframe-stage-help dim">{{ t('keyframes.workflowHelp') }}</p>
+              <details v-else class="video-episode-tools">
                 <summary>{{ t('videoWorkspace.episodeTools') }}</summary>
                 <div class="video-episode-tools-body">
                   <div class="video-episode-actions">
@@ -644,8 +651,8 @@
                 <section class="video-task-list" :aria-label="t('videoWorkspace.sceneList')">
                   <div class="video-task-head">
                     <strong class="video-task-title">{{ t('videoWorkspace.sceneList') }}</strong>
-                    <label class="sr-only" for="video-scene-filter">{{ t('videoWorkspace.filter') }}</label>
-                    <select id="video-scene-filter" v-model="videoListFilter" class="input">
+                    <label v-if="!isKeyframeStage" class="sr-only" for="video-scene-filter">{{ t('videoWorkspace.filter') }}</label>
+                    <select v-if="!isKeyframeStage" id="video-scene-filter" v-model="videoListFilter" class="input">
                       <option value="">{{ t('videoWorkspace.allScenes', { n: allVideoTaskRows.length }) }}</option>
                       <option value="pending">{{ t('episode.vid.metricPending', { n: pendingVideoIds.length }) }}</option>
                       <option value="done">{{ t('episode.vid.metricDone', { n: videoTaskDoneCount }) }}</option>
@@ -653,14 +660,19 @@
                     </select>
                   </div>
                   <div class="video-task-table">
-                    <p v-if="!videoTaskRows.length" class="video-empty-filter">{{ t('videoWorkspace.emptyFilter') }}</p>
-                    <button v-for="task in videoTaskRows" :key="task.id" type="button"
-                      :class="['video-task-row', 'is-' + task.state, { active: selectedSb?.id === task.id }]"
+                    <p v-if="!isKeyframeStage && !videoTaskRows.length" class="video-empty-filter">{{ t('videoWorkspace.emptyFilter') }}</p>
+                    <button v-for="task in isKeyframeStage ? allVideoTaskRows : videoTaskRows" :key="task.id" type="button"
+                      :class="['video-task-row', !isKeyframeStage && 'is-' + task.state, { active: selectedSb?.id === task.id }]"
                       :aria-current="selectedSb?.id === task.id ? 'true' : undefined"
                       :title="task.title" @click="onVideoTaskRowClick(task.storyboard)">
                       <span class="video-task-preview">
+                        <template v-if="isKeyframeStage">
+                          <img v-if="task.storyboard.keyframe_review?.openingFrame" class="keyframe-row-image"
+                            :src="videoSourceUrl(task.storyboard.keyframe_review.openingFrame)" alt="" loading="lazy" />
+                          <span v-else class="video-task-empty"><ImageIcon :size="18" aria-hidden="true" /></span>
+                        </template>
                         <video
-                          v-if="hasVid(task.storyboard)"
+                          v-else-if="hasVid(task.storyboard)"
                           :src="'/' + getVideoUrl(task.storyboard)"
                           :poster="posterOf('/' + getVideoUrl(task.storyboard)) || undefined"
                           preload="none"
@@ -678,7 +690,8 @@
                           <strong class="video-task-name">{{ task.title }}</strong>
                         </span>
                         <span class="video-task-meta-line">
-                          <span :class="['video-task-state', 'is-' + task.state]">
+                          <span v-if="isKeyframeStage" class="video-task-state">{{ keyframeStatusLabel(task.storyboard) }}</span>
+                          <span v-else :class="['video-task-state', 'is-' + task.state]">
                             <i :class="['dot', task.state === 'done' && 'ok', task.state === 'pending' && 'pending']" />{{ videoTaskStatusLabel(task.storyboard) }}
                           </span>
                           <span class="video-task-sep">·</span>
@@ -690,7 +703,14 @@
                 </section>
 
                 <section v-if="selectedSb" class="video-task-side">
-                  <section class="video-task-player">
+                  <ShotKeyframeContext v-if="isKeyframeStage" :key="selectedSb.id" :shot-id="selectedSb.id"
+                    :title="`#${selectedVideoTaskNumber} · ${selectedVideoRow?.title || ''}`"
+                    :location="keyframeLocation" :camera="[selectedSb.shot_type || selectedSb.shotType, selectedSb.angle].filter(Boolean).join(' · ')"
+                    :description="selectedSb.description || ''" :dialogue="selectedSb.dialogue || ''"
+                    :audio-url="videoSourceUrl(selectedSb.audio_url || selectedSb.audioUrl)"
+                    :review="selectedSb.keyframe_review" :assets="keyframeAssets" :saving="keyframeBusy"
+                    @bind="saveKeyframeAsset(selectedSb, $event)" />
+                  <section v-else class="video-task-player">
                     <div class="video-player-head">
                       <div class="video-player-head-info">
                         <div class="video-player-title">{{ t('videoWorkspace.sceneNumber', { n: selectedVideoTaskNumber }) }}</div>
@@ -764,7 +784,7 @@
                       <button v-if="!previewVideoUrl && canRecoverVideo(selectedSb?.id)" class="btn btn-sm" @click="recoverVideo(selectedSb)">{{ t('episode.recovery.restoreDownload') }}</button>
                     </div>
                   </section>
-                  <div v-if="selectedVideoRow?.error" class="video-task-error" role="alert" :title="selectedVideoRow.error">
+                  <div v-if="!isKeyframeStage && selectedVideoRow?.error" class="video-task-error" role="alert" :title="selectedVideoRow.error">
                     {{ videoErrorLabel(selectedSb.id, selectedVideoRow.error) }}
                     <div class="flex gap-2">
                       <button class="btn btn-sm" @click="copyVideoDiagnostics(selectedSb.id)">{{ t('episode.recovery.diagnostics') }}</button>
@@ -772,14 +792,15 @@
                     </div>
                     <div v-if="videoModerationHint(selectedVideoRow.error)" class="video-task-error-hint">{{ videoModerationHint(selectedVideoRow.error) }}</div>
                   </div>
-                  <section v-if="selectedSb.render_input_issues?.length" class="video-inspector-section" role="status">
+                  <section v-if="!isKeyframeStage && selectedSb.render_input_issues?.length" class="video-inspector-section" role="status">
                     <strong>{{ t('renderInputs.review') }}</strong>
                     <ul>
                       <li v-for="reason in selectedSb.render_input_issues" :key="reason">{{ t(`renderInputs.${reason}`) }}</li>
                     </ul>
                   </section>
                   <ShotKeyframePanel
-                    :key="`opening-${selectedSb.id}`"
+                    :key="`opening-${prodTab}-${selectedSb.id}`"
+                    :standalone="isKeyframeStage"
                     :shot-id="selectedSb.id"
                     :prompt="keyframePrompt"
                     :generate="generateShotKeyframe"
@@ -791,9 +812,9 @@
                     @update:position-still="positionStillPath = $event"
                     :keyframe-from-character="keyframeFromCharacter"
                     :video-references="videoReferencePreview"
-                    :facial-continuity="shotFacialContinuity"
-                    :facial-continuity-dirty="facialContinuityDrafts[selectedSb.id] !== undefined"
-                    :saving-facial-continuity="facialContinuitySaves.has(selectedSb.id)"
+                    :continuity="shotContinuity"
+                    :continuity-dirty="continuityDrafts[selectedSb.id] !== undefined"
+                    :saving-continuity="continuitySaves.has(selectedSb.id)"
                     :aspect-ratio="dramaAspectRatio"
                     :active-frame="videoSourceUrl(selectedSb.first_frame_image || selectedSb.firstFrameImage)"
                     :incoming-anchor="incomingKeyframeAnchor"
@@ -801,13 +822,27 @@
                     :rendered-keyframe="renderedKeyframe"
                     :stale-rendered-keyframe="staleRenderedKeyframe"
                     :rendered-references="renderedReferences"
-                    :rendered-video="previewVideoUrl ? '' : videoSourceUrl(getVideoUrl(selectedSb))"
+                    :rendered-video="isKeyframeStage || previewVideoUrl ? '' : videoSourceUrl(getVideoUrl(selectedSb))"
                     :review-player="selectedVideoPlayer"
                     @update:keyframe-from-character="keyframeFromCharacter = $event"
-                    @update:facial-continuity="facialContinuityDrafts[selectedSb.id] = $event"
-                    @save-facial-continuity="saveFacialContinuity(selectedSb)"
-                    @saved="refresh"
+                    @update:continuity="continuityDrafts[selectedSb.id] = $event"
+                    @save-continuity="saveShotContinuity(selectedSb)"
+                    @saved="refreshOpeningFrame"
                   />
+                  <section v-if="isKeyframeStage" class="keyframe-approval">
+                    <strong role="status">{{ keyframeStatusLabel(selectedSb) }}</strong>
+                    <p>{{ t('keyframes.checkHelp') }}</p>
+                    <div>
+                      <template v-if="selectedSb.keyframe_review?.status === 'approved'">
+                        <button type="button" class="btn btn-sm" :disabled="keyframeBusy" @click="saveKeyframeReview(selectedSb, false)">{{ t('keyframes.unapprove') }}</button>
+                        <button type="button" class="btn btn-sm btn-primary" @click="prodTab = 'videos'">{{ t('keyframes.toVideo') }}</button>
+                      </template>
+                      <button v-else type="button" class="btn btn-sm btn-primary"
+                        :disabled="keyframeBusy || !selectedSb.keyframe_review?.openingFrame || selectedSb.keyframe_review?.timelineStale"
+                        @click="saveKeyframeReview(selectedSb, true)">{{ t('keyframes.approve') }}</button>
+                    </div>
+                  </section>
+                  <template v-else>
                   <ShotPostprocess v-if="isComfyPodVideo && hasVid(selectedSb)" :key="`post-${selectedSb.id}`"
                     :shot-id="selectedSb.id" :faces="getStoryboardCharacters(selectedSb).filter(characterFaceReference)"
                     :config-id="selectedVideoConfig?.id" :managed-vast="usesManagedVast(selectedVideoConfig)"
@@ -816,7 +851,7 @@
                     :shot-id="selectedSb.id" />
                   <EpisodeMultishot v-if="canShowMultishot" :key="`multishot-${epId}`" :episode-id="epId"
                     :focus-shot-id="selectedSb.id"
-                    :can-render="isComfyPodVideo" :revision="multishotRevision"
+                    :can-render="isComfyPodVideo" :revision="multishotRevision" :opening-revision="multishotOpeningRevision"
                     :submitting="multishotSubmitting || batchVideoSubmitting || vastConfirmOpen || vastConfirmLoading"
                     @opened="selectedVideoPlayer?.pause()"
                     @open-audio="goMainStage('audio')" @open-export="goMainStage('export')"
@@ -1026,6 +1061,7 @@
                       </p>
                     </div>
                   </details>
+                  </template>
                 </section>
               </div>
             </template>
@@ -1039,7 +1075,7 @@
                 {{ t('videoWorkspace.audioSettings') }}
               </button>
               <button class="btn btn-sm ml-auto" :class="{ 'btn-primary': audioMode === 'native' || audioMasterStatus === 'locked' }"
-                @click="prodTab = 'videos'">{{ t('audioIntegration.toVideo') }}</button>
+                @click="prodTab = 'keyframes'">{{ t('keyframes.toKeyframes') }}</button>
             </div>
 
             <div class="audio-workbench-body">
@@ -2085,7 +2121,7 @@ import {
   Users, FileText, FolderKanban, Clapperboard, Download, Loader2,
   Plus, X, ListTodo, CircleHelp, Sparkles, Film, Printer, Anchor, Volume2,
   Copy, Mic, Music, Upload, Trash2, Check, UploadCloud, FolderUp, Layers,
-  FileInput, RotateCcw, ChevronDown,
+  FileInput, RotateCcw, ChevronDown, Image as ImageIcon,
 } from 'lucide-vue-next'
 import { ApiError, api, dramaAPI, episodeAPI, storyboardAPI, characterAPI, sceneAPI, propAPI, taskAPI, mergeAPI, aiConfigAPI, uploadAPI, settingsAPI, blenderAPI } from '~/composables/useApi'
 import { startTour, autoTour } from '~/composables/useTour'
@@ -2097,6 +2133,7 @@ import LocaleSwitcher from '~/components/LocaleSwitcher.vue'
 import ConfirmDialog from '~/components/ConfirmDialog.vue'
 import VastGpuConfirmDialog from '~/components/VastGpuConfirmDialog.vue'
 import ShotKeyframePanel from '~/components/ShotKeyframePanel.vue'
+import ShotKeyframeContext from '~/components/ShotKeyframeContext.vue'
 import EpisodeReviewPanel from '~/components/EpisodeReviewPanel.vue'
 import ShotReviewPanel from '~/components/ShotReviewPanel.vue'
 import ShotDialogueTiming from '~/components/ShotDialogueTiming.vue'
@@ -2115,6 +2152,7 @@ import ShotLipSyncReview from '~/components/ShotLipSyncReview.vue'
 import AudioImportModal from '~/components/AudioImportModal.vue'
 import AudioVoiceSettings from '~/components/AudioVoiceSettings.vue'
 import { isNoMusicCue, nativeAudioPrompt, parseDialogueSpeaker, supportsNativeAudio } from '../../../../shared/video-audio.mjs'
+import { isNarratorCharacter, matchShotAssetMentions, selectShotReferences } from '../../../../shared/shot-reference-selection.mjs'
 
 definePageMeta({ layout: 'studio' })
 
@@ -2143,6 +2181,7 @@ const audioBusy = ref(false)
 const audioMasterStatus = ref(null)
 const multishotSubmitting = ref(false)
 const multishotRevision = ref(0)
+const multishotOpeningRevision = ref(0)
 const generatingAudioId = ref(null)
 const stopAudioBatch = ref(false)
 const audioProgress = reactive({ done: 0, total: 0 })
@@ -2345,7 +2384,12 @@ async function loadExportMerges() {
 const scriptStep = ref(storedPanel ? (storedPanel.scriptStep === 0 ? 0 : 1) : 0)
 // 旧版本地存储的 'storyboard' 子步骤已并入 'videos'（视频制作）
 const storedProdTab = storedPanel?.prodTab === 'storyboard' ? 'videos' : storedPanel?.prodTab
-const prodTab = ref(['assets', 'videos', 'audio'].includes(storedProdTab) ? storedProdTab : 'assets')
+const productionTabs = ['assets', 'audio', 'keyframes', 'videos']
+const prodTab = ref(productionTabs.includes(storedProdTab) ? storedProdTab : 'assets')
+const isKeyframeStage = computed(() => prodTab.value === 'keyframes')
+watch(isKeyframeStage, active => {
+  if (active && epId.value) void refresh()
+})
 watch([prodTab, epId, audioMode], () => { audioMasterStatus.value = null }, { flush: 'sync' })
 // 面板位置变化即持久化
 watch([panel, scriptStep, prodTab], ([p, s, pt]) => {
@@ -2966,12 +3010,6 @@ function onVideoTaskRowClick(sb) {
   selectedSb.value = sb
 }
 
-// 旁白角色识别：按内容语言的关键词匹配（提取产物中的旁白角色不参与画面生成）
-function isNarratorCharacter(char) {
-  const text = `${char?.name || ''} ${char?.role || ''}`.toLowerCase()
-  return ['旁白', '画外音', 'narrator', 'ナレーター', 'ナレーション', '내레이션', '해설'].some(k => text.includes(k))
-}
-
 const visualChars = computed(() => chars.value.filter(c => !isNarratorCharacter(c)))
 const lockedVideoConfigId = computed(() => episode.value?.video_config_id || episode.value?.videoConfigId || null)
 // 集视频分辨率：顶栏直接修改（持久化 episodes.resolution，生成任务按此值锁定）。
@@ -3161,6 +3199,7 @@ async function confirmBatchVideos() {
     toast.error(t('audioIntegration.nativeModelHelp'))
     return
   }
+  if (!await confirmKeyframesForRender(targets)) return
   $renderNotifications?.requestPermission()
   const configId = selectedVideoConfig.value?.id
   const model = bareModelName(videoModel.value) || undefined
@@ -3548,6 +3587,7 @@ const charImgCount = computed(() => visualChars.value.filter(c => c.image_url ||
 const sceneImgCount = computed(() => scenes.value.filter(s => s.image_url || s.imageUrl).length)
 const propImgCount = computed(() => propItems.value.filter(p => p.image_url || p.imageUrl).length)
 const shotVidCount = computed(() => sbs.value.filter(s => s.video_url || s.videoUrl).length)
+const approvedKeyframeCount = computed(() => sbs.value.filter(s => s.keyframe_review?.status === 'approved').length)
 const visualCharTotal = computed(() => visualChars.value.length)
 const pendingCharacterImageCount = computed(() => Math.max(visualCharTotal.value - charImgCount.value, 0))
 const pendingSceneImageCount = computed(() => Math.max(scenes.value.length - sceneImgCount.value, 0))
@@ -3558,6 +3598,7 @@ const assetReadyCount = computed(() => charImgCount.value + sceneImgCount.value 
 const prodTabDefs = computed(() => [
   { id: 'assets', label: t('episode.prod.assets'), icon: FolderKanban, badge: assetTotalCount.value ? `${assetReadyCount.value}/${assetTotalCount.value}` : '' },
   { id: 'audio', label: 'Produksi Audio', icon: Volume2, badge: `${chars.value.length} Suara` },
+  { id: 'keyframes', label: t('keyframes.title'), icon: ImageIcon, badge: sbs.value.length ? `${approvedKeyframeCount.value}/${sbs.value.length}` : '' },
   { id: 'videos', label: t('episode.prod.videos'), icon: Clapperboard, badge: sbs.value.length ? `${shotVidCount.value}/${sbs.value.length}` : '' },
 ])
 
@@ -3565,6 +3606,7 @@ const mainStageDefs = computed(() => ([
   { id: 'script', label: t('episode.stage.script'), desc: t('episode.stage.scriptDesc'), icon: FileText },
   { id: 'assets', label: t('episode.prod.assets'), desc: t('episode.stage.assetsDesc'), icon: FolderKanban },
   { id: 'audio', label: 'Produksi Audio', desc: 'Dialog, suara karakter & Lip-Sync', icon: Volume2 },
+  { id: 'keyframes', label: t('keyframes.title'), desc: t('keyframes.checkHelp'), icon: ImageIcon },
   { id: 'videos', label: t('episode.stage.videos'), desc: t('episode.stage.videosDesc'), icon: Clapperboard },
   { id: 'export', label: t('episode.stage.export'), desc: t('episode.stage.exportDesc'), icon: Download },
 ]))
@@ -3584,6 +3626,7 @@ const sidebarSections = computed(() => ([
     items: [
       { key: 'prod:assets', label: t('episode.prod.assets'), desc: '', icon: Users },
       { key: 'prod:audio', label: 'Produksi Audio', desc: '', icon: Volume2 },
+      { key: 'prod:keyframes', label: t('keyframes.title'), desc: '', icon: ImageIcon },
       { key: 'prod:videos', label: t('episode.prod.videos'), desc: '', icon: Clapperboard },
     ],
   },
@@ -3602,7 +3645,7 @@ function sectionState(sectionId) {
   if (sectionId === 'export') return 'none'
   const done = sectionId === 'script'
     ? mainStageDone('script')
-    : mainStageDone('assets') && mainStageDone('videos')
+    : mainStageDone('assets') && mainStageDone('keyframes') && mainStageDone('videos')
   if (done) return 'done'
 
   const hasProgress = sectionId === 'script'
@@ -3616,15 +3659,14 @@ function sectionState(sectionId) {
 
 const activeMainStage = computed(() => {
   if (panel.value === 'export') return 'export'
-  if (panel.value === 'production') {
-    return prodTab.value === 'assets' ? 'assets' : (prodTab.value === 'audio' ? 'audio' : 'videos')
-  }
+  if (panel.value === 'production') return prodTab.value
   return 'script'
 })
 
 function mainStageDone(stageId) {
   if (stageId === 'script') return !!scriptContent.value
   if (stageId === 'assets') return assetTotalCount.value > 0 && assetReadyCount.value === assetTotalCount.value
+  if (stageId === 'keyframes') return sbs.value.length > 0 && approvedKeyframeCount.value === sbs.value.length
   if (stageId === 'videos') {
     return !!sbs.value.length && shotVidCount.value === sbs.value.length
   }
@@ -3639,19 +3681,9 @@ function goMainStage(stageId) {
     scriptStep.value = Math.min(scriptStep.value, 1)
     return
   }
-  if (stageId === 'assets') {
+  if (productionTabs.includes(stageId)) {
     panel.value = 'production'
-    prodTab.value = 'assets'
-    return
-  }
-  if (stageId === 'videos') {
-    panel.value = 'production'
-    prodTab.value = 'videos'
-    return
-  }
-  if (stageId === 'audio') {
-    panel.value = 'production'
-    prodTab.value = 'audio'
+    prodTab.value = stageId
     return
   }
   panel.value = 'export'
@@ -3666,11 +3698,11 @@ const activeSubStepKey = computed(() => {
   return 'export:merge'
 })
 
-// 步骤跑马灯：四段主流程（剧本 → 资产制作 → 视频制作 → 导出），段点击跳转、当前段流动光效
 const mainProgressSteps = computed(() => [
   { id: 'script', label: t('episode.stage.script') },
   { id: 'assets', label: t('episode.prod.assets') },
   { id: 'audio', label: 'Produksi Audio' },
+  { id: 'keyframes', label: t('keyframes.title') },
   { id: 'videos', label: t('episode.stage.videos') },
   { id: 'export', label: t('episode.stage.export') },
 ])
@@ -3785,40 +3817,52 @@ function updateField(sb, field, value) {
   storyboardAPI.update(sb.id, { [field]: val }).catch(e => toastError(e))
 }
 
-const facialContinuityDrafts = reactive({})
-const facialContinuitySaves = reactive(new Map())
-const shotFacialContinuity = computed(() => {
+const continuityDrafts = reactive({})
+const continuitySaves = reactive(new Map())
+const shotContinuity = computed(() => {
   const shot = selectedSb.value
-  return facialContinuityDrafts[shot?.id] ?? shot?.facial_continuity ?? ''
+  return continuityDrafts[shot?.id] ?? {
+    face: shot?.facial_continuity ?? '',
+    visual: { start: '', change: '', end: '', customOpening: false, ...shot?.visual_continuity },
+  }
 })
 
-async function saveFacialContinuity(shot) {
+async function saveShotContinuity(shot) {
   const { id } = shot
-  const pending = facialContinuitySaves.get(id)
+  const pending = continuitySaves.get(id)
   if (pending) {
     if (!await pending) return false
-    return saveFacialContinuity(shot)
+    return saveShotContinuity(shot)
   }
-  const draft = facialContinuityDrafts[id]
+  const draft = continuityDrafts[id]
   if (draft === undefined) return true
-  const value = draft.trim()
+  const { start, change, end, customOpening } = draft.visual
+  const visual = { start: start.trim(), change: change.trim(), end: end.trim(), customOpening }
+  const fields = { facial_continuity: draft.face.trim(), visual_continuity: visual }
   const save = (async () => {
     try {
-      await storyboardAPI.update(id, { facial_continuity: value })
+      const result = await storyboardAPI.update(id, fields)
       const current = sbs.value.find(item => item.id === id)
-      if (current) current.facial_continuity = value
-      shot.facial_continuity = value
-      if (facialContinuityDrafts[id] === draft) delete facialContinuityDrafts[id]
+      const update = { ...fields, keyframe_review: result.keyframe_review }
+      Object.assign(shot, update)
+      if (current && current !== shot) Object.assign(current, update)
+      if (continuityDrafts[id] === draft) delete continuityDrafts[id]
+      multishotOpeningRevision.value++
       return true
     } catch (error) {
       toastError(error)
       return false
     } finally {
-      facialContinuitySaves.delete(id)
+      continuitySaves.delete(id)
     }
   })()
-  facialContinuitySaves.set(id, save)
+  continuitySaves.set(id, save)
   return save
+}
+
+async function refreshOpeningFrame() {
+  await refresh()
+  multishotOpeningRevision.value++
 }
 
 function toCamel(field) {
@@ -4401,35 +4445,90 @@ function formatHistoryTime(iso) {
   return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
 }
 
-function matchShotAssetMentions(prompt, names, replace) {
-  const candidates = [...new Set(names.filter(Boolean))].sort((a, b) => b.length - a.length)
-  if (!candidates.length) return prompt
-  const escaped = candidates.map(name => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
-  const mentions = new RegExp(`(?<![\\p{L}\\p{N}_])@(${escaped.join('|')})(?![\\p{L}\\p{N}_])`, 'gu')
-  return prompt.replace(mentions, (_, name) => replace(name))
-}
-
 function getEpisodeReferenceNames() {
   return [...visualChars.value.map(c => c.name), ...propItems.value.map(p => p.name), ...scenes.value.map(s => s.location)]
 }
 
 function getShotReferenceSelection(sb) {
-  const mentioned = new Set()
-  matchShotAssetMentions(sb?.video_prompt || sb?.videoPrompt || '', getEpisodeReferenceNames(), name => {
-    mentioned.add(name)
-    return '@'
-  })
-  const scene = getStoryboardScene(sb)
-  const candidates = scenes.value.filter(s => mentioned.has(s.location) || (sb?.location && s.location === sb.location))
-  const shotTime = sb?.time?.trim().toLowerCase()
-  const timeMatches = candidates.filter(s => shotTime && s.time?.trim().toLowerCase() === shotTime)
-  const inferredScene = candidates.length === 1 ? candidates[0] : timeMatches.length === 1 ? timeMatches[0] : null
-  const characterIds = getStoryboardCharacterIds(sb)
-  const propIds = getStoryboardPropIds(sb)
-  return {
-    scene: scene || inferredScene,
-    characters: visualChars.value.filter(c => characterIds.includes(c.id) || mentioned.has(c.name)),
-    props: propItems.value.filter(p => propIds.includes(p.id) || mentioned.has(p.name)),
+  return selectShotReferences({
+    videoPrompt: sb?.video_prompt || sb?.videoPrompt || '',
+    sceneId: sb?.scene_id || sb?.sceneId,
+    location: sb?.location,
+    time: sb?.time,
+    characterIds: getStoryboardCharacterIds(sb),
+    propIds: getStoryboardPropIds(sb),
+  }, { characters: visualChars.value, scenes: scenes.value, props: propItems.value })
+}
+
+const keyframeBusy = ref(false)
+const keyframeLocation = computed(() => {
+  const shot = selectedSb.value
+  const { scene } = getShotReferenceSelection(shot)
+  return [scene?.location || shot?.location, scene?.time || shot?.time].filter(Boolean).join(' · ')
+})
+
+function keyframeStatusLabel(shot) {
+  return t(`keyframes.status.${shot.keyframe_review?.status || 'missing'}`)
+}
+
+async function saveKeyframeReview(shot, approved) {
+  if (keyframeBusy.value) return
+  keyframeBusy.value = true
+  try {
+    if (!await saveShotContinuity(shot)) return
+    const revision = shot.keyframe_review?.revision
+    if (!revision) return
+    const review = await storyboardAPI.saveKeyframeReview(shot.id, revision, approved)
+    const current = sbs.value.find(item => item.id === shot.id)
+    if (current?.keyframe_review?.revision === revision) current.keyframe_review = review
+  } catch (error) {
+    toastError(error)
+    if (error instanceof ApiError && error.status === 409) await refresh()
+  } finally {
+    keyframeBusy.value = false
+  }
+}
+
+async function saveKeyframeAsset(shot, asset) {
+  if (keyframeBusy.value || asset.automatic) return
+  keyframeBusy.value = true
+  const toggle = ids => ids.includes(asset.id) ? ids.filter(id => id !== asset.id) : [...ids, asset.id]
+  const changes = {
+    scene: () => ({ scene_id: asset.bound ? null : asset.id }),
+    character: () => ({ character_ids: toggle(getStoryboardCharacterIds(shot)) }),
+    prop: () => ({ prop_ids: toggle(getStoryboardPropIds(shot)) }),
+  }
+  try {
+    await storyboardAPI.update(shot.id, changes[asset.kind]())
+    await refresh()
+  } catch (error) {
+    toastError(error)
+  } finally {
+    keyframeBusy.value = false
+  }
+}
+
+async function confirmKeyframesForRender(shots) {
+  try {
+    for (const shot of shots) {
+      if (!await saveShotContinuity(shot)) return false
+    }
+    const current = await episodeAPI.storyboards(epId.value)
+    const requested = new Set(shots.map(shot => shot.id))
+    const missing = current.filter(shot => requested.has(shot.id)
+      && shot.visual_continuity?.customOpening && !shot.first_frame_image)
+    if (missing.length) {
+      toast.error(t('keyframes.continuity.missingForRender', { shots: missing.map(shotNumberOf).join(', ') }))
+      return false
+    }
+    const approved = new Set(current.filter(shot => shot.keyframe_review?.status === 'approved').map(shot => shot.id))
+    const pending = shots.filter(shot => !approved.has(shot.id))
+    return !pending.length || window.confirm(t('keyframes.confirmRender', {
+      shots: pending.map(shotNumberOf).join(', '),
+    }))
+  } catch (error) {
+    toastError(error)
+    return false
   }
 }
 
@@ -4491,7 +4590,7 @@ const keyframeReferences = computed(() => {
   }
   for (const prop of props) add(prop.image_url || prop.imageUrl, `Properti: ${prop.name}`)
   const previous = previousKeyframeShot.value
-  if (!keyframeFromCharacter.value) add(previous?.last_frame_image || previous?.lastFrameImage,
+  if (!keyframeFromCharacter.value && !shotContinuity.value.visual.customOpening) add(previous?.last_frame_image || previous?.lastFrameImage,
     'Akhir shot sebelumnya: acuan posisi, arah pandang dan properti')
   const shot = selectedSb.value
   const blocking = videoSourceUrl(shot.blender_blocking_url || shot.blenderBlockingUrl)
@@ -4558,17 +4657,25 @@ const keyframePrompt = computed(() => {
   const description = shotDescriptionDrafts.value[shot.id] ?? shot.description
   const imagePrompt = shot.image_prompt || shot.imagePrompt
   const videoPrompt = shot.video_prompt || shot.videoPrompt
+  const timeline = shot.keyframe_review?.timeline
+  const firstTurn = timeline?.turns[0]
+  const delay = firstTurn ? (firstTurn.startMs - timeline.startMs) / 1000 : 0
+  const { face, visual } = shotContinuity.value
+  const useOwnOpening = keyframeFromCharacter.value || visual.customOpening
   return [
     `Buat satu gambar sinematik rasio ${dramaAspectRatio.value} sebagai frame pembuka adegan berikut.`,
     ...refs,
-    [shot.location, shot.time].filter(Boolean).join(' - '),
-    !keyframeFromCharacter.value && previousKeyframeShot.value && [
+    keyframeLocation.value,
+    [shot.shot_type || shot.shotType, shot.angle, shot.atmosphere].filter(Boolean).join(' · '),
+    delay > 0 && `Ucapan pertama mulai ${delay.toFixed(2)} detik setelah awal shot. Pada gambar pembuka, tampilkan pose dan ekspresi sebelum tokoh berbicara.`,
+    !useOwnOpening && previousKeyframeShot.value && [
       'Kontinuitas: gambar pembuka ini terjadi tepat setelah shot sebelumnya.',
       previousKeyframeShot.value.description && `Konteks shot sebelumnya: ${previousKeyframeShot.value.description}`,
       'Pertahankan keadaan akhir tokoh dan properti. Jika denah Blender tersedia, gunakan denah tersebut sebagai acuan posisi dan kamera untuk shot ini. Gambar hanya momen pembuka; tunda perubahan yang terjadi sesudahnya.',
     ].filter(Boolean).join(' '),
-    keyframeFromCharacter.value ? (description || imagePrompt || videoPrompt) : (imagePrompt || description || videoPrompt),
-    shotFacialContinuity.value.trim() && `Kondisi wajah untuk shot ini: ${shotFacialContinuity.value.trim()}. Sesuaikan pantulan cahaya, warna kulit dan riasan dengan kondisi ini.`,
+    useOwnOpening ? (description || imagePrompt || videoPrompt) : (imagePrompt || description || videoPrompt),
+    face.trim() && `Kondisi wajah untuk shot ini: ${face.trim()}. Sesuaikan pantulan cahaya, warna kulit dan riasan dengan kondisi ini.`,
+    visual.start.trim() && `Kondisi visual pada frame pertama: ${visual.start.trim()}. Tampilkan kondisi ini sebelum aksi atau perubahan yang terjadi selama shot.`,
     'Gunakan komposisi pada awal aksi. Pertahankan identitas, pakaian, tata ruang dan properti sesuai acuan. Tunjukkan pose, arah pandang, posisi tokoh dan ruang untuk gerakan kamera berikutnya. Keluarkan satu gambar utuh.',
   ].filter(Boolean).join('\n\n')
 })
@@ -4686,6 +4793,11 @@ const refBindableAssets = computed(() => {
   const sb = selectedSb.value
   return sb ? shotBindableAssets(sb) : []
 })
+
+const keyframeAssets = computed(() => refBindableAssets.value.map(asset => {
+  const character = asset.kind === 'character' && visualChars.value.find(item => item.id === asset.id)
+  return { ...asset, imageUrl: videoSourceUrl(asset.imageUrl || (character && characterFaceReference(character))) }
+}))
 
 // 右栏「绑定参考图」：当前分镜已绑定素材（生成时作为参考图提交），按分组顺序平铺展示
 
@@ -4946,6 +5058,12 @@ async function waitForBatchBackend(read) {
 
 async function submitMultishot(options) {
   if (multishotSubmitting.value || batchVideoSubmitting.value || !isComfyPodVideo.value) return
+  const openingRevision = multishotOpeningRevision.value
+  if (!await confirmKeyframesForRender(sbs.value.filter(shot => options.shotIds.includes(shot.id)))) return
+  if (openingRevision !== multishotOpeningRevision.value) {
+    toast.info(t('keyframes.continuity.previewChanged'))
+    return
+  }
   const episodeId = epId.value
   const configId = selectedVideoConfig.value?.id
   const aspectRatio = dramaAspectRatio.value
@@ -4985,6 +5103,7 @@ async function genVid(sb, opts = {}) {
     toast.error(message)
     return
   }
+  if (!opts.batchConfirmed && !opts.vastConfirmed && !await confirmKeyframesForRender([sb])) return
   const latest = latestVideoTask(sb.id)
   if (opts.batchConfirmed && !opts.forceNew && latest?.error_code === 'submission_unknown') {
     toast.error(t('episode.recovery.unknownSubmission'))
@@ -4992,8 +5111,8 @@ async function genVid(sb, opts = {}) {
   }
   const forceNew = opts.forceNew || latest?.status === 'failed'
   if (forceNew && !opts.batchConfirmed && !opts.vastConfirmed && !window.confirm(t('episode.recovery.confirmNew'))) return
-  if (!await saveFacialContinuity(sb)) {
-    if (opts.batchConfirmed) throw new ApiError('Kondisi wajah shot belum tersimpan.', 400)
+  if (!await saveShotContinuity(sb)) {
+    if (opts.batchConfirmed) throw new ApiError(t('keyframes.continuity.saveFailed'), 400)
     return
   }
   if (isPendingVideo(sb.id)) return
@@ -7831,6 +7950,11 @@ function dataURLtoFile(dataurl, filename) {
   gap: 8px;
 }
 .video-audio-link { margin-inline-start: auto; }
+.keyframe-stage-help { margin: 0; }
+.keyframe-row-image { width: 100%; height: 100%; object-fit: cover; }
+.keyframe-approval { padding: 12px; border: 1px solid var(--surface-outline); border-radius: var(--radius); }
+.keyframe-approval p { margin-block: 4px 10px; }
+.keyframe-approval div { display: flex; flex-wrap: wrap; gap: 8px; }
 .video-episode-tools,
 .video-disclosure {
   border: 1px solid var(--surface-outline);

@@ -210,7 +210,8 @@ app.post('/', async (c) => {
         const wanHasReferences = provider === 'aliyun' && (
           videoBody.reference_image_urls.length || videoBody.reference_video_urls.length ||
           videoBody.reference_audio_urls.length || videoBody.file_url || videoBody.link_url)
-        const source = !videoShot.firstFrameImage && !runpodServerless ? await incomingSceneAnchorSource(videoShot) : undefined
+        const source = !videoShot.firstFrameImage && !videoShot.visualContinuity?.customOpening && !runpodServerless
+          ? await incomingSceneAnchorSource(videoShot) : undefined
         const anchor = videoShot.firstFrameImage || source?.frame
         const reference = anchor ? { frame: anchor, source: source && { shotId: source.shotId, video: source.video } } : undefined
         if (anchor && !runpodServerless) {

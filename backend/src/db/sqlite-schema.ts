@@ -122,6 +122,7 @@ export const sqliteSchemaStatements = [
     image_prompt TEXT,
     video_prompt TEXT,
     facial_continuity TEXT,
+    visual_continuity TEXT,
     bgm_prompt TEXT,
     sound_effect TEXT,
     dialogue TEXT,
@@ -130,6 +131,7 @@ export const sqliteSchemaStatements = [
     duration INTEGER DEFAULT 0,
     composed_image TEXT,
     first_frame_image TEXT,
+    keyframe_review_revision TEXT,
     last_frame_image TEXT,
     reference_images TEXT,
     video_url TEXT,
@@ -496,7 +498,7 @@ export function initSqliteSchema(sqlite: Database.Database) {
   }
   // 分镜镜头对白音频与 Lip-Sync 音轨及 SFX 音效；旧库补充可空字段
   const storyboardColumns = new Set((sqlite.prepare('PRAGMA table_info(storyboards)').all() as { name: string }[]).map(c => c.name))
-  for (const name of ['dialogue', 'dialogue_timing', 'audio_url', 'audio_name', 'sfx_audio_url', 'sfx_audio_name', 'blender_blocking_url', 'blender_params', 'facial_continuity']) {
+  for (const name of ['dialogue', 'dialogue_timing', 'audio_url', 'audio_name', 'sfx_audio_url', 'sfx_audio_name', 'blender_blocking_url', 'blender_params', 'facial_continuity', 'visual_continuity', 'keyframe_review_revision']) {
     if (!storyboardColumns.has(name)) sqlite.exec(`ALTER TABLE storyboards ADD COLUMN ${name} TEXT`)
   }
   if (!storyboardColumns.has('lip_sync_video_url')) {

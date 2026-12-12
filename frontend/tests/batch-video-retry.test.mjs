@@ -8,7 +8,7 @@ const batch = episode.slice(episode.indexOf('async function confirmBatchVideos()
 const poll = episode.slice(episode.indexOf('async function pollVideoGeneration(')).split('\n}')[0] + '\n}'
 const messages = JSON.parse(readFileSync(new URL('../app/locales/id.json', import.meta.url), 'utf8'))
 
-async function runBatch(scenarios) {
+async function runBatch(scenarios, keyframesConfirmed = true) {
   const events = []
   const notifications = []
   const errors = []
@@ -18,6 +18,8 @@ async function runBatch(scenarios) {
     batchVideoTargets: { value: [1, 2, 3].map(id => ({ id, storyboard_number: id })) },
     batchVideoConfirm: { value: { prompts: false } },
     batchVideoSubmitting: { value: false },
+    confirmKeyframesForRender: async () => keyframesConfirmed,
+    nativeRenderUnavailable: { value: false },
     selectedVideoConfig: { value: { provider: 'aliyun', id: 5 } },
     videoModel: { value: '' },
     h3Workflow: { value: 'h3_audio_driven' },
@@ -69,6 +71,12 @@ async function runBatch(scenarios) {
 
 const completed = { status: 'completed' }
 const failed = { status: 'failed', errorCode: 'generation_failed' }
+
+test('declining to render with unapproved keyframes leaves the batch untouched', async () => {
+  const result = await runBatch([], false)
+  assert.deepEqual(result.events, [])
+  assert.deepEqual(result.errors, [])
+})
 
 test('an episode waits for a shot, then retries a failed shot before advancing', async () => {
   const result = await runBatch([

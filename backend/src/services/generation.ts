@@ -16,6 +16,7 @@ import { now } from '../utils/response.js'
 import { downloadFile, fetchImageAsCompressedDataUrl, generateImageThumb, readImageAsCompressedDataUrl, readImageAsDataUrl, saveBase64Image } from '../utils/storage.js'
 import { extractVideoPoster } from '../utils/video-poster.js'
 import { previousSceneShot, queueSceneAnchor, type OpeningReference } from './scene-anchor.js'
+import { customOpeningMessage, shotVisualContinuityPrompt, type ShotVisualContinuity } from './shot-visual-continuity.js'
 import { muxShotAudio, probeMedia, resolveMediaAbsPath } from './ffmpeg-audio-mix.js'
 import { shotDialogueTiming, shotLipSyncPrompt, type DialogueTiming } from './shot-lip-sync.js'
 import { getEpisodeAudioRevision, localShotTimings, lockedShotAudio, matchesLockedShot } from './episode-audio.js'
@@ -224,6 +225,8 @@ async function submitVideo(params: GenerateVideoParams): Promise<number> {
 
     let dramaId = params.dramaId
     let facialContinuity: string | null | undefined
+    let visualContinuity: ShotVisualContinuity | null | undefined
+    const isLipSync = params.workflowPreset === 'lipsync_postpass' || params.audioDrivenMode === 'lipsync_postpass'
     let lipSync: { dialogue: string; timings?: DialogueTiming[]; silentShot: boolean } | undefined
     let dialogueAudioVersion: string | null | undefined
     let episodeAudioRevision: string | undefined
@@ -241,6 +244,7 @@ async function submitVideo(params: GenerateVideoParams): Promise<number> {
       const episode = shot && db.select().from(schema.episodes).where(eq(schema.episodes.id, shot.episodeId)).get()
       dramaId = episode?.dramaId ?? dramaId
       facialContinuity = shot?.facialContinuity
+      visualContinuity = shot?.visualContinuity
       if (shot && episode?.audioMode === 'native') {
         if (!supportsNativeAudio(config.provider, params.model || config.model)) {
           throw new Error('Mode hemat memerlukan model video bersuara: Seedance 2.0, MiniMax H3, atau Wan 3.0. Untuk RunPod/ComfyUI gunakan mode audio terpisah atau ekspor PDF ke generator video bersuara.')
@@ -297,7 +301,7 @@ async function submitVideo(params: GenerateVideoParams): Promise<number> {
         dialogueAudioVersion = params.drivenAudioUrl
       }
     }
-    if (!params.multishot && params.workflowPreset !== 'lipsync_postpass' && params.audioDrivenMode !== 'lipsync_postpass') {
+    if (!params.multishot && !isLipSync) {
       const direction = await getDramaDirection(dramaId)
       if (direction) {
         params.prompt = [`Production direction:\n${direction}`, params.prompt].filter(Boolean).join('\n\n')
@@ -307,16 +311,25 @@ async function submitVideo(params: GenerateVideoParams): Promise<number> {
           `Facial appearance for this shot: ${facialContinuity}\nPreserve each character's facial identity. Follow this shot's facial appearance when applying production lighting and when continuing from the opening frame.`,
         ].filter(Boolean).join('\n\n')
       }
+      params.prompt = [params.prompt, shotVisualContinuityPrompt(visualContinuity)].filter(Boolean).join('\n\n')
     }
     params.referenceAudioUrls = await prepareReferenceAudio(params.referenceAudioUrls, config.provider)
     if (params.multishot) {
       const current = planMultishot(params.multishot.episodeId, shotIds, params.multishot.opening)
       if (current.version !== params.multishot.version) throw new Error('Acuan atau Audio Induk berubah. Buat ulang pratinjau multishot.')
     }
-    if (storyboardId && (params.openingReference || params.expectedManualFrame !== undefined || params.expectedDialogueAudio !== undefined)) {
+    if (storyboardId && !params.multishot && (!isLipSync || params.openingReference || params.expectedManualFrame !== undefined || params.expectedDialogueAudio !== undefined)) {
       const currentShot = db.select().from(schema.storyboards).where(eq(schema.storyboards.id, storyboardId)).get()
       if (!currentShot || currentShot.deletedAt) throw new Error('Shot tidak ditemukan.')
+      if (!isLipSync && JSON.stringify(currentShot.visualContinuity) !== JSON.stringify(visualContinuity)) {
+        throw new Error('Kondisi visual shot berubah. Muat ulang shot sebelum merender.')
+      }
       const source = params.openingReference?.source
+      if (!isLipSync && currentShot.visualContinuity?.customOpening
+          && (!currentShot.firstFrameImage || source ||
+            (params.firstFrameUrl ?? params.openingReference?.frame) !== currentShot.firstFrameImage)) {
+        throw new Error(customOpeningMessage(currentShot.storyboardNumber))
+      }
       if (source) {
         const currentSource = previousSceneShot(currentShot)
         if (currentShot.firstFrameImage || currentSource?.id !== source.shotId ||

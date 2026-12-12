@@ -103,7 +103,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { episodeAPI, type MultishotCutReview, type MultishotHistory, type MultishotRequest, type MultishotSuggestion } from '~/composables/useApi'
 
-const props = defineProps<{ episodeId: number; focusShotId: number; canRender: boolean; submitting: boolean; revision: number }>()
+const props = defineProps<{ episodeId: number; focusShotId: number; canRender: boolean; submitting: boolean; revision: number; openingRevision: number }>()
 const emit = defineEmits<{ render: [options: MultishotRequest]; finished: []; opened: []; openAudio: []; openExport: [] }>()
 const { t, locale } = useI18n()
 const durationFormat = computed(() => new Intl.NumberFormat(locale.value, { maximumFractionDigits: 1 }))
@@ -232,7 +232,7 @@ async function readHistory() {
 }
 
 onMounted(loadSuggestion)
-watch([() => props.focusShotId, () => props.canRender], loadSuggestion)
+watch([() => props.focusShotId, () => props.canRender, () => props.openingRevision], loadSuggestion)
 watch(() => props.revision, () => {
   requestId.value = newRequestId()
   void readHistory()

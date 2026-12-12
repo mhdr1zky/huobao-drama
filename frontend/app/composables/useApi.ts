@@ -198,6 +198,8 @@ export interface LipSyncMeasurement {
 }
 
 export const storyboardAPI = {
+  saveKeyframeReview: (id: number, revision: string, approved: boolean) =>
+    api.put<KeyframeReview>(`/storyboards/${id}/keyframe-review`, { revision, approved }),
   measureLipSync: (id: number, audio: File, offset: number) => {
     const form = new FormData()
     form.set('audio', audio)
@@ -228,6 +230,13 @@ export const storyboardAPI = {
 }
 
 export interface DialogueTimingRange { startSec: number; endSec: number }
+export interface KeyframeReview {
+  status: 'missing' | 'review' | 'approved' | 'stale'
+  revision: string
+  openingFrame: string | null
+  timeline: Pick<EpisodeAudioShot, 'startMs' | 'endMs' | 'turns'> | null
+  timelineStale: boolean
+}
 export interface ShotDialogueTiming {
   lines: string[]
   timing: { source: 'manual' | 'generated'; timings: DialogueTimingRange[] } | null

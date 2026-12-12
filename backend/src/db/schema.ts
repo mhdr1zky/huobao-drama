@@ -4,6 +4,7 @@
  * boolean→integer boolean mode、时间戳仍为 text 存 ISO 字符串，表/列名不变。
  */
 import { sqliteTable, text, integer, primaryKey } from 'drizzle-orm/sqlite-core'
+import type { ShotVisualContinuity } from '../services/shot-visual-continuity.js'
 
 export const dramas = sqliteTable('dramas', {
   id: integer('id').primaryKey({ autoIncrement: true }),
@@ -145,6 +146,7 @@ export const storyboards = sqliteTable('storyboards', {
   imagePrompt: text('image_prompt'),
   videoPrompt: text('video_prompt'),
   facialContinuity: text('facial_continuity'),
+  visualContinuity: text('visual_continuity', { mode: 'json' }).$type<ShotVisualContinuity>(),
   bgmPrompt: text('bgm_prompt'),
   soundEffect: text('sound_effect'),
   dialogue: text('dialogue'),
@@ -153,6 +155,7 @@ export const storyboards = sqliteTable('storyboards', {
   duration: integer('duration').default(0),
   composedImage: text('composed_image'),
   firstFrameImage: text('first_frame_image'),
+  keyframeReviewRevision: text('keyframe_review_revision'),
   lastFrameImage: text('last_frame_image'),
   referenceImages: text('reference_images'),
   videoUrl: text('video_url'),

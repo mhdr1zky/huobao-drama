@@ -142,6 +142,18 @@ cd ../frontend && npm install
 
 ### 🎯 Menjalankan Aplikasi
 
+#### Linux Mint dan desktop Linux
+
+Klik dua kali **Huobao Drama.desktop** di folder proyek. Jika peluncur belum ada atau folder proyek dipindahkan, buat ulang dengan menjalankan `bash start-linux.sh --install-shortcut` dari folder utama proyek. Jika Thunar menampilkan peringatan peluncur, pilih **Mark Executable** atau **Tandai sebagai dapat dieksekusi**. Peluncur memasang dependensi npm pada penggunaan pertama dan membuka browser di `http://127.0.0.1:3013` setelah UI dan API siap.
+
+Gunakan Node.js 22.12 atau lebih baru. Jika Node.js sistem lebih lama, jalankan perintah berikut sekali dari folder utama proyek untuk memasang Node.js 24 khusus proyek.
+
+```bash
+npm install --prefix tmp/linux-node --no-save --no-package-lock node@24
+```
+
+Biarkan jendela peluncur terbuka selama memakai aplikasi. Tekan **Ctrl+C** untuk menghentikannya. Peluncur juga bisa dijalankan dengan `./start-linux.sh`. Log startup tersedia di `tmp/linux-launcher/`. Aplikasi mendengarkan di komputer ini pada port 3013 dan 5679.
+
 #### Cara 1: Menggunakan Skrip Cepat Windows (Rekomendasi)
 Klik ganda file `start.bat` di folder utama proyek, atau jalankan via terminal:
 ```cmd

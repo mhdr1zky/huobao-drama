@@ -44,6 +44,7 @@ configs/config.yaml
 # Misc
 tmp/
 temp/
+/Huobao Drama.desktop
 .superpowers/
 /CLAUDE.md
 /AGENTS.md
@@ -55,6 +56,7 @@ backend/workspace/*
 !backend/workspace/workflows/
 backend/workspace/workflows/*
 !backend/workspace/workflows/h3_audio_driven.json
+!backend/workspace/workflows/pi_h3_2step.json
 !backend/workspace/workflows/h3_facerefine.json
 !backend/workspace/workflows/measure_lipsync.py
 

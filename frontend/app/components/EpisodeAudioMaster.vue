@@ -141,7 +141,7 @@ const { t } = useI18n({ useScope: 'local', fallbackLocale: 'id', messages: {
   id: {
     title: 'Audio Induk', locked: 'Terkunci', stale: 'Perlu ditinjau', needsStoryboard: 'Buat storyboard untuk menentukan batas audio tiap shot.',
     loading: 'Memuat Audio Induk…', retry: 'Muat ulang',
-    readyHelp: 'Dengarkan hasilnya, lalu lanjut ke Produksi Video. H3 otomatis memakai potongan untuk tiap shot.',
+    readyHelp: 'Dengarkan hasilnya, lalu lanjut ke Keyframe untuk meninjau gambar pembuka tiap shot.',
     staleHelp: 'Storyboard atau audio per shot berubah. Periksa waktu dan kunci ulang sebelum merender.',
     previewShots: 'Pratinjau audio per shot', chooseShot: 'Pilih shot', download: 'Unduh WAV',
     verifyTiming: 'Verifikasi waktu per kata', verifying: 'Memeriksa rekaman…',
@@ -176,13 +176,13 @@ const { t } = useI18n({ useScope: 'local', fallbackLocale: 'id', messages: {
     includeSfx: 'Sertakan efek suara', includeBgm: 'Sertakan BGM (jika diunggah)',
     autoExtract: 'Isi dialog otomatis dari naskah (bila semua shot masih kosong)',
     genSub: '{n} shot berdialog', genSubPrepare: 'Menyiapkan dialog dari naskah, lalu membuat audio…',
-    generated: 'Audio Induk terkunci. Dengarkan hasilnya, lalu lanjut ke Produksi Video.',
+    generated: 'Audio Induk terkunci. Dengarkan hasilnya, lalu lanjut ke Keyframe.',
     generatedExtracted: 'Dialog diekstrak dari naskah, lalu Audio Induk dikunci. Periksa dialog tiap shot bila perlu.',
   },
   en: {
     title: 'Master audio', locked: 'Locked', stale: 'Needs review', needsStoryboard: 'Create a storyboard to set the audio boundaries for each shot.',
     loading: 'Loading master audio…', retry: 'Reload',
-    readyHelp: 'Listen, then continue to Video Production. H3 automatically uses the audio slice for each shot.',
+    readyHelp: 'Listen, then continue to Keyframes to review the opening still for each shot.',
     staleHelp: 'The storyboard or shot audio changed. Review the timing and lock it again before rendering.',
     previewShots: 'Preview shot audio', chooseShot: 'Choose a shot', download: 'Download WAV',
     verifyTiming: 'Verify word timing', verifying: 'Checking recording…',
@@ -217,7 +217,7 @@ const { t } = useI18n({ useScope: 'local', fallbackLocale: 'id', messages: {
     includeSfx: 'Include sound effects', includeBgm: 'Include BGM (when uploaded)',
     autoExtract: 'Fill dialogue from the script automatically (when all shots are empty)',
     genSub: '{n} shots with dialogue', genSubPrepare: 'Preparing dialogue from the script, then generating audio…',
-    generated: 'Master audio locked. Listen, then continue to Video Production.',
+    generated: 'Master audio locked. Listen, then continue to Keyframes.',
     generatedExtracted: 'Dialogue was extracted from the script, then the master audio was locked. Review each shot dialogue if needed.',
   },
 } })

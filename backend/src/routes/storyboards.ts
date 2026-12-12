@@ -14,6 +14,8 @@ import { queueSceneAnchor } from '../services/scene-anchor.js'
 import { getEpisodeAudioRevision } from '../services/episode-audio.js'
 import { applyShotPostprocess, shotPostHistory, startShotPostprocess } from '../services/h3-postprocess.js'
 import { measureShotLipSync } from '../services/shot-lipsync-review.js'
+import { episodeKeyframeReviews } from '../services/keyframe-review.js'
+import { shotVisualContinuityInput } from '../services/shot-visual-continuity.js'
 import shotReviews from './shot-reviews.js'
 
 const app = new Hono()
@@ -25,6 +27,28 @@ function timingShot(id: number) {
     .innerJoin(episodes, eq(storyboards.episodeId, episodes.id))
     .where(and(eq(storyboards.id, id), isNull(storyboards.deletedAt), isNull(episodes.deletedAt))).get()?.shot
 }
+
+const keyframeReviewInput = z.object({ revision: z.string().regex(/^[0-9a-f]{64}$/), approved: z.boolean() })
+
+app.put('/:id/keyframe-review', async c => {
+  const input = keyframeReviewInput.safeParse(await c.req.json().catch(() => null))
+  if (!input.success) return badRequest(c, 'Pilih versi keyframe yang ingin ditinjau.')
+  return db.transaction(tx => {
+    const shot = timingShot(Number(c.req.param('id')))
+    if (!shot) return c.json({ code: 404, message: 'Shot tidak ditemukan.' }, 404)
+    const review = episodeKeyframeReviews(shot.episodeId).get(shot.id)
+    if (review?.revision !== input.data.revision) {
+      return c.json({ code: 409, message: 'Gambar atau acuan shot berubah. Muat ulang sebelum menyetujui.' }, 409)
+    }
+    const { approved } = input.data
+    if (approved && (!review.openingFrame || review.timelineStale)) {
+      return badRequest(c, 'Pilih gambar pembuka dan perbarui Audio Induk yang berubah sebelum menyetujui.')
+    }
+    tx.update(schema.storyboards).set({ keyframeReviewRevision: approved ? review.revision : null })
+      .where(eq(schema.storyboards.id, shot.id)).run()
+    return success(c, { ...review, status: approved ? 'approved' : (review.openingFrame ? 'review' : 'missing') })
+  })
+})
 
 const postprocessInput = z.object({
   upscale: z.boolean().default(false),
@@ -309,6 +333,11 @@ app.put('/:id', async (c) => {
     }
     updates.facialContinuity = body.facial_continuity.trim() || null
   }
+  if (Object.hasOwn(body, 'visual_continuity')) {
+    const state = shotVisualContinuityInput.nullable().safeParse(body.visual_continuity)
+    if (!state.success) return badRequest(c, 'Isi setiap kondisi visual dengan maksimal 500 karakter.')
+    updates.visualContinuity = state.data && Object.values(state.data).some(Boolean) ? state.data : null
+  }
   for (const [snakeKey, camelKey] of Object.entries(fieldMap)) {
     if (snakeKey in body) updates[camelKey] = body[snakeKey]
   }
@@ -344,6 +373,9 @@ app.put('/:id', async (c) => {
     characterIds: body.character_ids,
     propIds: body.prop_ids,
   })
+  if ('visualContinuity' in updates || 'facialContinuity' in updates) {
+    return success(c, { keyframe_review: episodeKeyframeReviews(storyboard.episodeId).get(id) })
+  }
   return success(c)
 })
 
