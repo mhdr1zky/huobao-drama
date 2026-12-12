@@ -4,7 +4,7 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import http from 'node:http'
-import { downloadVideo, safeTaskError } from '../src/services/video-download.ts'
+import { downloadVideo, downloadVideoToPath, safeTaskError } from '../src/services/video-download.ts'
 import { MiniMaxVideoAdapter } from '../src/services/adapters/minimax-video.ts'
 
 const video = Buffer.concat([Buffer.from([0,0,0,24]), Buffer.from('ftypisom'), Buffer.alloc(32)])
@@ -57,6 +57,27 @@ test('a stalled body times out and does not leave a partial file', async () => {
   try {
     await assert.rejects(downloadVideo(server.url, 4, { root, attempts: 1, timeoutMs: 30 }))
     assert.deepEqual(await fs.readdir(path.join(root, 'videos')), [])
+  } finally { await server.close(); await fs.rm(root, { recursive: true, force: true }) }
+})
+
+test('downloadVideoToPath forwards auth headers and retries transient failures', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'video-chunk-'))
+  const destPath = path.join(root, 'chunks/chunk_0.mp4')
+  let requests = 0
+  const server = await serve((req, res) => {
+    assert.equal(req.headers.authorization, 'Bearer chunk-token')
+    if (++requests === 1) { res.writeHead(503).end('temporary'); return }
+    res.end(video)
+  })
+  try {
+    const ext = await downloadVideoToPath(server.url + '/view?filename=chunk_0.mp4', destPath, {
+      headers: { Authorization: 'Bearer chunk-token' },
+      retryDelayMs: 1,
+    })
+    assert.equal(ext, 'mp4')
+    assert.equal(requests, 2)
+    assert.deepEqual(await fs.readFile(destPath), video)
+    assert.deepEqual(await fs.readdir(path.join(root, 'chunks')), ['chunk_0.mp4'])
   } finally { await server.close(); await fs.rm(root, { recursive: true, force: true }) }
 })
 

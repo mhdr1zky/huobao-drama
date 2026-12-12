@@ -153,6 +153,14 @@
       "projects": "项目",
       "settings": "设置"
     },
+    "restart": {
+      "label": "重启",
+      "inProgress": "正在重启…",
+      "confirm": "重启前端和后端？请先保存更改。正在运行的任务可能会中断。",
+      "unavailable": "请在本机通过启动器打开应用后重启。",
+      "failed": "无法请求重启应用。",
+      "timeout": "前端和后端尚未就绪。请检查启动器日志，然后刷新页面。"
+    },
     "banner": {
       "missing": "尚未配置{types}模型,AI 功能无法使用",
       "goSettings": "前往设置"
@@ -463,13 +471,6 @@
     "ai": {
       "title": "AI 服务配置",
       "desc": "先用推荐模板快速落配置，再按服务类型微调。工作台创建集时会锁定所选图片和视频能力。",
-      "quickTitle": "火宝快捷配置",
-      "recommended": "推荐",
-      "quickDesc": "输入 Huobao API Key，一次写入文本、图片、视频三条推荐配置。",
-      "getKey": "前往火宝获取 Key",
-      "regionCn": "国内",
-      "regionCom": "国外",
-      "applyQuick": "写入火宝配置",
       "manualTitle": "手动模板",
       "manualDesc": "选择服务类型后，直接用模板填充推荐的 `provider / base URL / model`。",
       "activeCount": "{n} 已启用",
@@ -479,8 +480,6 @@
       "setDefault": "设为该类型默认模型",
       "noBaseUrl": "未设置 Base URL",
       "test": "测试",
-      "apiKeyRequired": "请填写 Huobao API Key",
-      "quickApplied": "火宝快捷配置已写入",
       "defaultModelSwitched": "默认{type}模型已切换为 {model}",
       "meta": {
         "text": "剧本改写、角色场景提取、分镜拆解等 Agent 文本能力",
@@ -983,7 +982,10 @@
       "emptyGenerating": "视频生成中…",
       "emptyNoVideo": "尚未生成视频",
       "emptyGeneratingDesc": "生成完成后可在此播放预览",
-      "renderProgress": "ComfyUI 节点进度 {percent}%",
+      "renderProgress": "渲染进度 {percent}%",
+      "uploading": "正在上传素材",
+      "uploadingProgress": "正在上传素材 {percent}%",
+      "downloadingProgress": "正在下载渲染结果 {percent}%",
       "submitting": "正在提交视频请求",
       "saving": "正在保存视频",
       "emptyNoVideoDesc": "点击下方按钮为当前分镜生成视频",
@@ -1178,14 +1180,10 @@
       },
       "settings": {
         "title": "第 1 步 · 配置 AI 服务",
-        "desc": "所有 AI 功能都要先配置。点这里进「设置」页，粘贴 Huobao API Key 一键完成文本/图片/视频三条配置。"
+        "desc": "在设置中启用 AI Agent 模式，或配置服务商 API。"
       }
     },
     "settings": {
-      "quick": {
-        "title": "最快上手：快捷配置",
-        "desc": "粘贴 Huobao API Key，一键写入文本、图片、视频三条推荐配置，支持连通性测试。"
-      },
       "nav": {
         "title": "全部配置都在这",
         "desc": "左侧切换：AI 服务、通用（界面语言/内容语言）、风格预设、Agent 提示词与技能、存储位置、关于更新。"

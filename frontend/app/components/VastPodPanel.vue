@@ -64,12 +64,18 @@
       </div>
     </div>
     <div v-if="pod" class="pod-completion">
-      <label for="vast-completion-action">{{ t('components.vastPod.completionLabel') }}</label>
-      <select id="vast-completion-action" class="input" :value="pod.completionAction || 'default'" :disabled="working" @change="saveCompletionAction">
-        <option value="default">{{ t('components.vastPod.completionDefault') }}</option>
-        <option value="stop">{{ t('components.vastPod.completionStop') }}</option>
-        <option value="destroy">{{ t('components.vastPod.completionDestroy') }}</option>
-      </select>
+      <label class="pod-auto-render">
+        <input v-model="autoRenderOnReady" type="checkbox">
+        <span>{{ t('components.vastPod.autoRenderLabel') }}</span>
+      </label>
+      <div class="pod-completion-policy">
+        <label for="vast-completion-action">{{ t('components.vastPod.completionLabel') }}</label>
+        <select id="vast-completion-action" class="input" :value="pod.completionAction || 'default'" :disabled="working" @change="saveCompletionAction">
+          <option value="default">{{ t('components.vastPod.completionDefault') }}</option>
+          <option value="stop">{{ t('components.vastPod.completionStop') }}</option>
+          <option value="destroy">{{ t('components.vastPod.completionDestroy') }}</option>
+        </select>
+      </div>
       <p v-if="pod.completionAction && pod.completionAction !== 'default'" class="pod-details">
         {{ t('components.vastPod.completionHint') }}
         {{ t(pod.completionAction === 'destroy' ? 'components.vastPod.completionDestroyHint' : 'components.vastPod.completionStopHint') }}
@@ -146,9 +152,47 @@ import { settingsAPI, type VastCompletionAction, type VastGpuChoice, type VastGp
 import ConfirmDialog from '~/components/ConfirmDialog.vue'
 import VastGpuConfirmDialog from '~/components/VastGpuConfirmDialog.vue'
 
-const props = defineProps<{ configId: number }>()
+const props = defineProps<{ configId: number; workflowPreset?: string }>()
+const emit = defineEmits<{ 'pod-ready': [{ instanceId: number }] }>()
 const { t } = useI18n()
+const AUTO_RENDER_STORAGE_KEY = 'huobao:vastai:auto-render-on-ready'
+function readAutoRenderPreference(): boolean {
+  try {
+    return localStorage.getItem(AUTO_RENDER_STORAGE_KEY) !== '0'
+  } catch {
+    return true
+  }
+}
+const autoRenderOnReady = ref(readAutoRenderPreference())
+watch(autoRenderOnReady, (enabled) => {
+  try {
+    localStorage.setItem(AUTO_RENDER_STORAGE_KEY, enabled ? '1' : '0')
+  } catch {}
+})
+const SETUP_TRANSITION_PHASES = new Set<VastPodStatus['phase']>(['renting', 'starting', 'warming'])
+let lastPodPhase: VastPodStatus['phase'] | undefined
+let autoTriggeredForInstance: number | undefined
 const pod = ref<VastPodStatus | null>(null)
+function applyPodStatus(next: VastPodStatus) {
+  const prevPhase = lastPodPhase
+  lastPodPhase = next.phase
+  pod.value = next
+  if (next.phase !== 'ready') {
+    autoTriggeredForInstance = undefined
+    return
+  }
+  if (
+    autoRenderOnReady.value
+    && !next.busy
+    && next.instanceId
+    && prevPhase !== undefined
+    && SETUP_TRANSITION_PHASES.has(prevPhase)
+    && autoTriggeredForInstance !== next.instanceId
+  ) {
+    autoTriggeredForInstance = next.instanceId
+    emit('pod-ready', { instanceId: next.instanceId })
+  }
+}
 const offer = ref<VastGpuOffer | null>(null)
 const credit = ref<number>()
 const balance = ref<number>()
@@ -214,7 +258,7 @@ async function refresh() {
   try {
     const status = await settingsAPI.vastPodStatus(props.configId)
     if (version === actionVersion) {
-      pod.value = status
+      applyPodStatus(status)
       connectionError.value = ''
     }
   } catch (error) {
@@ -269,7 +313,7 @@ async function previewRental() {
   connectionError.value = ''
   try {
     const preflight = await settingsAPI.vastPreflight(props.configId)
-    pod.value = preflight.pod
+    applyPodStatus(preflight.pod)
     if (!preflight.pod.instanceId && preflight.pod.phase !== 'renting' && preflight.gpuChoices?.length) {
       gpuChoices.value = preflight.gpuChoices
       offer.value = preflight.offer ?? null
@@ -291,7 +335,7 @@ async function prepare(machine: VastGpuOffer) {
   action.value = 'prepare'
   connectionError.value = ''
   try {
-    pod.value = await settingsAPI.prepareVastPod(props.configId, machine.id)
+    applyPodStatus(await settingsAPI.prepareVastPod(props.configId, machine.id, props.workflowPreset))
     rentalOpen.value = false
   } catch (error) {
     rentalOpen.value = false
@@ -309,12 +353,12 @@ async function updateMachine() {
   connectionError.value = ''
   try {
     if (type === 'start') {
-      pod.value = await settingsAPI.startManagedVastPod(props.configId, id)
+      applyPodStatus(await settingsAPI.startManagedVastPod(props.configId, id))
     } else if (type === 'stop') {
-      pod.value = await settingsAPI.stopManagedVastPod(props.configId, id)
+      applyPodStatus(await settingsAPI.stopManagedVastPod(props.configId, id))
     } else {
       await settingsAPI.destroyManagedVastPod(props.configId, id)
-      pod.value = { phase: 'idle', keepAlive: false, busy: false, completionAction: pod.value?.completionAction }
+      applyPodStatus({ phase: 'idle', keepAlive: false, busy: false, completionAction: pod.value?.completionAction })
     }
   } catch (error) {
     reportError(error)
@@ -352,7 +396,9 @@ onUnmounted(() => {
 .pod-details { color: var(--text-2); }
 .pod-balance { margin-inline-start: 6px; color: var(--text-0); font-variant-numeric: tabular-nums; }
 .pod-balance-note { margin-inline-start: 6px; }
-.pod-completion { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 12px; font-size: 12px; }
+.pod-completion { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 16px; margin-top: 12px; font-size: 12px; }
+.pod-auto-render { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-weight: 500; color: var(--text-0); }
+.pod-completion-policy { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .pod-completion select { width: auto; max-width: 100%; }
 .pod-completion p { flex-basis: 100%; margin: 0; }
 .pod-costs { display: flex; flex-wrap: wrap; gap: 10px 24px; margin: 12px 0 0; padding-top: 10px; border-top: 1px solid var(--border); }

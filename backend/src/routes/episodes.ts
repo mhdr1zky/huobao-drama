@@ -1,3 +1,4 @@
+import { agentModeEnabled } from '../mcp/connection.js'
 import { Hono } from 'hono'
 import { and, eq, isNull } from 'drizzle-orm'
 import { db, getInsertId, schema } from '../db/index.js'
@@ -12,6 +13,7 @@ import { getComfyRenderProgress } from '../services/comfyui-progress.js'
 import { canCancelVideoTask } from '../services/generation.js'
 import { canContinueScene, incomingSceneAnchor, resolveSceneAnchor, sceneAnchorTarget } from '../services/scene-anchor.js'
 import { reviewRenderInputs } from '../services/render-input-review.js'
+import { episodeKeyframeReviews } from '../services/keyframe-review.js'
 import { getEpisodeAudioRevision } from '../services/episode-audio.js'
 import episodeReviews from './episode-reviews.js'
 import episodeAudio from './episode-audio.js'
@@ -28,10 +30,11 @@ app.post('/', async (c) => {
   if (!body.drama_id) return badRequest(c, 'drama_id 必填')
 
   // 图片/视频配置：显式传入优先，缺省时自动锁定当前启用的最高优先级官方配置
-  const imageConfigId = body.image_config_id ?? await getActiveConfigId('image')
+  const externalAgent = agentModeEnabled()
+  const imageConfigId = externalAgent ? null : (body.image_config_id ?? await getActiveConfigId('image'))
   const videoConfigId = body.video_config_id ?? await getActiveConfigId('video')
-  if (!imageConfigId) return badRequest(c, '未找到启用的图片生成配置，请先在设置中心添加')
-  if (!videoConfigId) return badRequest(c, '未找到启用的视频生成配置，请先在设置中心添加')
+  if (!externalAgent && !imageConfigId) return badRequest(c, '未找到启用的图片生成配置，请先在设置中心添加')
+  if (!externalAgent && !videoConfigId) return badRequest(c, '未找到启用的视频生成配置，请先在设置中心添加')
   const ts = now()
 
   // Get next episode number（忽略已软删的集，删除中间集后新集号可复用空位之后的最大值）
@@ -267,14 +270,16 @@ app.get('/:episode_id/storyboards', async (c) => {
     const previous = rows[index - 1]
     return previous ? (canContinueScene(previous, row) ? previous.lastFrameImage || undefined : undefined) : incoming
   })
+  const keyframeReviews = episodeKeyframeReviews(episodeId, rows)
 
   return success(c, rows.map((row, index) => ({
     ...toSnakeCase(row),
+    keyframe_review: keyframeReviews.get(row.id),
     previous_shot_anchor_image: incomingFrames[index],
-    continuity_first_frame_image: row.firstFrameImage ? undefined : incomingFrames[index],
+    continuity_first_frame_image: row.firstFrameImage || row.visualContinuity?.customOpening ? undefined : incomingFrames[index],
     render_input_issues: reviewRenderInputs(row).reasons,
     continuity_target_status: row.id === anchor?.id && row.lastFrameImage
-      ? !target ? 'waiting' : target.firstFrameImage ? 'manual' : 'applied'
+      ? !target ? 'waiting' : target.firstFrameImage || target.visualContinuity?.customOpening ? 'manual' : 'applied'
       : undefined,
     character_ids: charIdsByStoryboard.get(row.id) || [],
     prop_ids: propIdsByStoryboard.get(row.id) || [],
@@ -329,7 +334,7 @@ app.get('/:id/generation-tasks', async (c) => {
     tasks: toSnakeCaseArray(tasks.map(task => ({
       ...task,
       canCancel: task.status === 'processing' && canCancelVideoTask(task.id),
-      renderProgress: task.type === 'video' && task.status === 'processing' && task.stage === 'polling'
+      renderProgress: task.type === 'video' && task.status === 'processing'
         ? getComfyRenderProgress(task.id)
         : null,
     }))),

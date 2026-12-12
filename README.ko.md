@@ -229,7 +229,7 @@ cd backend && npx tsx scripts/import-mysql-to-sqlite.ts
 
 ### 2단계 · AI 서비스 설정 (최초)
 
-설정 페이지의 "휘바오 빠른 설정"에 API 키를 붙여넣으면 추천 설정 3종을 한 번에 등록합니다. 수동 템플릿으로 직접 추가할 수도 있습니다. 사용 모델은 상단 바에서 언제든 전환 가능합니다(5단계 참고).
+**설정 → AI 에이전트 모드**에서 로컬 MCP 클라이언트를 연결해 텍스트와 이미지를 만들 수 있습니다. API를 직접 사용하려면 수동 템플릿으로 설정하세요. [MCP 가이드](docs/mode-agent-ai.md)
 
 <p align="center">
   <img src="docs/screenshots/03-settings-quick.png" alt="AI 서비스 설정" width="800">

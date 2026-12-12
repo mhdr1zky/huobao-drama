@@ -6,6 +6,7 @@
 import { contextBridge, ipcRenderer } from 'electron'
 
 contextBridge.exposeInMainWorld('huobaoDesktop', {
+  restartApp: () => ipcRenderer.invoke('huobao:restart-app'),
   notifyRenderDone: (message: { title: string; body: string }) =>
     ipcRenderer.invoke('huobao:notify-render-done', message),
   /** 弹原生目录选择框；返回 { ok, path?, freeBytes?, error?, canceled? } */

@@ -19,30 +19,30 @@ export function normalizeLocation(loc: string): string {
   return (loc || '').replace(/[\s　]+/g, '').toLowerCase().trim()
 }
 
-export async function linkCharToEpisode(episodeId: number, characterId: number) {
+export function linkCharToEpisode(episodeId: number, characterId: number) {
   const ts = now()
-  const existing = await db.select().from(schema.episodeCharacters)
-    .where(and(eq(schema.episodeCharacters.episodeId, episodeId), eq(schema.episodeCharacters.characterId, characterId)))
-  if (!existing.length) {
-    await db.insert(schema.episodeCharacters).values({ episodeId, characterId, createdAt: ts })
+  const existing = db.select().from(schema.episodeCharacters)
+    .where(and(eq(schema.episodeCharacters.episodeId, episodeId), eq(schema.episodeCharacters.characterId, characterId))).get()
+  if (!existing) {
+    db.insert(schema.episodeCharacters).values({ episodeId, characterId, createdAt: ts }).run()
   }
 }
 
-export async function linkSceneToEpisode(episodeId: number, sceneId: number) {
+export function linkSceneToEpisode(episodeId: number, sceneId: number) {
   const ts = now()
-  const existing = await db.select().from(schema.episodeScenes)
-    .where(and(eq(schema.episodeScenes.episodeId, episodeId), eq(schema.episodeScenes.sceneId, sceneId)))
-  if (!existing.length) {
-    await db.insert(schema.episodeScenes).values({ episodeId, sceneId, createdAt: ts })
+  const existing = db.select().from(schema.episodeScenes)
+    .where(and(eq(schema.episodeScenes.episodeId, episodeId), eq(schema.episodeScenes.sceneId, sceneId))).get()
+  if (!existing) {
+    db.insert(schema.episodeScenes).values({ episodeId, sceneId, createdAt: ts }).run()
   }
 }
 
-export async function linkPropToEpisode(episodeId: number, propId: number) {
+export function linkPropToEpisode(episodeId: number, propId: number) {
   const ts = now()
-  const existing = await db.select().from(schema.episodeProps)
-    .where(and(eq(schema.episodeProps.episodeId, episodeId), eq(schema.episodeProps.propId, propId)))
-  if (!existing.length) {
-    await db.insert(schema.episodeProps).values({ episodeId, propId, createdAt: ts })
+  const existing = db.select().from(schema.episodeProps)
+    .where(and(eq(schema.episodeProps.episodeId, episodeId), eq(schema.episodeProps.propId, propId))).get()
+  if (!existing) {
+    db.insert(schema.episodeProps).values({ episodeId, propId, createdAt: ts }).run()
   }
 }
 
@@ -74,7 +74,7 @@ export interface ImportAllResult {
   props: { created: number; merged: number }
 }
 
-export async function importCharacters(dramaId: number, episodeId: number, characters: ImportCharacterInput[]) {
+export function importCharacters(dramaId: number, episodeId: number, characters: ImportCharacterInput[], updateExisting = true) {
   const ts = now()
   const results = { created: 0, merged: 0 }
   if (!Array.isArray(characters) || !characters.length) return results
@@ -83,8 +83,8 @@ export async function importCharacters(dramaId: number, episodeId: number, chara
     const rawName = String(char?.name || '').trim()
     if (!rawName) continue
 
-    const charsInProject = (await db.select().from(schema.characters)
-      .where(eq(schema.characters.dramaId, dramaId)))
+    const charsInProject = (db.select().from(schema.characters)
+      .where(eq(schema.characters.dramaId, dramaId)).all())
       .filter(c => !c.deletedAt)
 
     const exact = charsInProject.find(c => c.name === rawName)
@@ -92,17 +92,17 @@ export async function importCharacters(dramaId: number, episodeId: number, chara
     const existing = exact || (normName ? charsInProject.find(c => c.name && normalizeName(c.name) === normName) : undefined)
 
     if (existing) {
-      await db.update(schema.characters).set({
+      if (updateExisting) db.update(schema.characters).set({
         role: char.role || existing.role,
         description: char.description || existing.description,
         appearance: char.appearance || existing.appearance,
         styling: char.styling || char.description || existing.styling,
         updatedAt: ts,
-      }).where(eq(schema.characters.id, existing.id))
-      await linkCharToEpisode(episodeId, existing.id)
+      }).where(eq(schema.characters.id, existing.id)).run()
+      linkCharToEpisode(episodeId, existing.id)
       results.merged++
     } else {
-      const res = await db.insert(schema.characters).values({
+      const res = db.insert(schema.characters).values({
         name: rawName,
         role: char.role || '',
         description: char.description || '',
@@ -111,16 +111,16 @@ export async function importCharacters(dramaId: number, episodeId: number, chara
         dramaId,
         createdAt: ts,
         updatedAt: ts,
-      })
+      }).run()
       const charId = getInsertId(res)
-      await linkCharToEpisode(episodeId, charId)
+      linkCharToEpisode(episodeId, charId)
       results.created++
     }
   }
   return results
 }
 
-export async function importScenes(dramaId: number, episodeId: number, scenes: ImportSceneInput[]) {
+export function importScenes(dramaId: number, episodeId: number, scenes: ImportSceneInput[], updateExisting = true) {
   const ts = now()
   const results = { created: 0, reused: 0 }
   if (!Array.isArray(scenes) || !scenes.length) return results
@@ -130,8 +130,8 @@ export async function importScenes(dramaId: number, episodeId: number, scenes: I
     if (!location) continue
     const time = String(scene?.time || '').trim()
 
-    const scenesInProject = (await db.select().from(schema.scenes)
-      .where(eq(schema.scenes.dramaId, dramaId)))
+    const scenesInProject = (db.select().from(schema.scenes)
+      .where(eq(schema.scenes.dramaId, dramaId)).all())
       .filter(s => !s.deletedAt)
 
     const normLocation = normalizeLocation(location)
@@ -139,15 +139,15 @@ export async function importScenes(dramaId: number, episodeId: number, scenes: I
       || (normLocation ? scenesInProject.find(s => normalizeLocation(s.location) === normLocation && s.time === time) : undefined)
 
     if (existing) {
-      await db.update(schema.scenes).set({
+      if (updateExisting) db.update(schema.scenes).set({
         prompt: scene.prompt || scene.description || existing.prompt,
         lighting: scene.lighting || existing.lighting,
         updatedAt: ts,
-      }).where(eq(schema.scenes.id, existing.id))
-      await linkSceneToEpisode(episodeId, existing.id)
+      }).where(eq(schema.scenes.id, existing.id)).run()
+      linkSceneToEpisode(episodeId, existing.id)
       results.reused++
     } else {
-      const res = await db.insert(schema.scenes).values({
+      const res = db.insert(schema.scenes).values({
         dramaId,
         location,
         time,
@@ -155,16 +155,16 @@ export async function importScenes(dramaId: number, episodeId: number, scenes: I
         lighting: scene.lighting || '',
         createdAt: ts,
         updatedAt: ts,
-      })
+      }).run()
       const sceneId = getInsertId(res)
-      await linkSceneToEpisode(episodeId, sceneId)
+      linkSceneToEpisode(episodeId, sceneId)
       results.created++
     }
   }
   return results
 }
 
-export async function importProps(dramaId: number, episodeId: number, props: ImportPropInput[]) {
+export function importProps(dramaId: number, episodeId: number, props: ImportPropInput[], updateExisting = true) {
   const ts = now()
   const results = { created: 0, merged: 0 }
   if (!Array.isArray(props) || !props.length) return results
@@ -173,8 +173,8 @@ export async function importProps(dramaId: number, episodeId: number, props: Imp
     const rawName = String(prop?.name || '').trim()
     if (!rawName) continue
 
-    const propsInProject = (await db.select().from(schema.props)
-      .where(eq(schema.props.dramaId, dramaId)))
+    const propsInProject = (db.select().from(schema.props)
+      .where(eq(schema.props.dramaId, dramaId)).all())
       .filter(p => !p.deletedAt)
 
     const exact = propsInProject.find(p => p.name === rawName)
@@ -182,39 +182,41 @@ export async function importProps(dramaId: number, episodeId: number, props: Imp
     const existing = exact || (normName ? propsInProject.find(p => p.name && normalizeName(p.name) === normName) : undefined)
 
     if (existing) {
-      await db.update(schema.props).set({
+      if (updateExisting) db.update(schema.props).set({
         type: prop.type || existing.type,
         description: prop.description || existing.description,
         updatedAt: ts,
-      }).where(eq(schema.props.id, existing.id))
-      await linkPropToEpisode(episodeId, existing.id)
+      }).where(eq(schema.props.id, existing.id)).run()
+      linkPropToEpisode(episodeId, existing.id)
       results.merged++
     } else {
-      const res = await db.insert(schema.props).values({
+      const res = db.insert(schema.props).values({
         name: rawName,
         type: prop.type || '',
         description: prop.description || '',
         dramaId,
         createdAt: ts,
         updatedAt: ts,
-      })
+      }).run()
       const propId = getInsertId(res)
-      await linkPropToEpisode(episodeId, propId)
+      linkPropToEpisode(episodeId, propId)
       results.created++
     }
   }
   return results
 }
 
-export async function importAllAssets(dramaId: number, episodeId: number, data: { characters?: ImportCharacterInput[]; scenes?: ImportSceneInput[]; props?: ImportPropInput[] }): Promise<ImportAllResult> {
-  const charRes = await importCharacters(dramaId, episodeId, data.characters || [])
-  const sceneRes = await importScenes(dramaId, episodeId, data.scenes || [])
-  const propRes = await importProps(dramaId, episodeId, data.props || [])
+export function importAllAssets(dramaId: number, episodeId: number, data: { characters?: ImportCharacterInput[]; scenes?: ImportSceneInput[]; props?: ImportPropInput[] }, updateExisting = true): ImportAllResult {
+  return db.transaction(() => {
+    const charRes = importCharacters(dramaId, episodeId, data.characters || [], updateExisting)
+    const sceneRes = importScenes(dramaId, episodeId, data.scenes || [], updateExisting)
+    const propRes = importProps(dramaId, episodeId, data.props || [], updateExisting)
 
-  logTaskSuccess('AssetImport', 'all', { episodeId, dramaId, charRes, sceneRes, propRes })
-  return {
-    characters: charRes,
-    scenes: sceneRes,
-    props: propRes,
-  }
+    logTaskSuccess('AssetImport', 'all', { episodeId, dramaId, charRes, sceneRes, propRes })
+    return {
+      characters: charRes,
+      scenes: sceneRes,
+      props: propRes,
+    }
+  })
 }

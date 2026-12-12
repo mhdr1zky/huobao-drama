@@ -16,8 +16,15 @@ test('renders ordered shots in one T8 request and publishes the resulting per-sh
   process.env.HUOBAO_DATA_DIR = root
   process.env.STORAGE_PATH = media
   process.env.MYSQL_AUTO_IMPORT = 'false'
+  const previousWorkflows = process.env.HUOBAO_COMFY_WORKFLOWS_DIR
+  delete process.env.HUOBAO_COMFY_WORKFLOWS_DIR
   let close: (() => void) | undefined
-  t.after(async () => { close?.(); await fs.rm(root, { recursive: true, force: true }) })
+  t.after(async () => {
+    if (previousWorkflows === undefined) delete process.env.HUOBAO_COMFY_WORKFLOWS_DIR
+    else process.env.HUOBAO_COMFY_WORKFLOWS_DIR = previousWorkflows
+    close?.()
+    await fs.rm(root, { recursive: true, force: true })
+  })
   const { checkFfmpegSuite, ffmpeg } = await import('../src/utils/ffmpeg.js')
   const suite = await checkFfmpegSuite()
   if (!suite.ffmpeg || !suite.ffprobe) return t.skip('FFmpeg and FFprobe are required')
@@ -37,7 +44,9 @@ test('renders ordered shots in one T8 request and publishes the resulting per-sh
     await sharp({ create: { width: 64, height: 64, channels: 3, background } }).png().toFile(resolveMediaAbsPath(url))
     return url
   }
-  const [still, sun, jiang] = await Promise.all([img('opening', '#888888'), img('sun', '#ff0000'), img('jiang', '#0000ff')])
+  const [still, sun, jiang, neutral] = await Promise.all([
+    img('opening', '#888888'), img('sun', '#ff0000'), img('jiang', '#0000ff'), img('neutral', '#dddddd'),
+  ])
   const audioUrl = `static/uploads/${randomUUID()}.wav`
   const ff = (command: ReturnType<typeof ffmpeg>) => new Promise<void>((resolve, reject) => {
     command.on('end', () => resolve()).on('error', reject).run()
@@ -81,12 +90,25 @@ test('renders ordered shots in one T8 request and publishes the resulting per-sh
     .where(eq(schema.storyboards.id, right.id)).run()
   assert.match((await (await post('/preview', selection)).json()).message, /Shot 2.*giliran dialog 1/)
   db.update(schema.storyboards).set({ videoPrompt: right.videoPrompt }).where(eq(schema.storyboards.id, right.id)).run()
+  const clipState = {
+    start: 'Jiang has natural skin tone and both wrists tied.',
+    change: '',
+    end: 'Both wrists are still tied.',
+    customOpening: true,
+  }
+  db.update(schema.storyboards).set({ visualContinuity: clipState }).where(eq(schema.storyboards.id, right.id)).run()
+  assert.throws(() => planMultishot(ep.id, shotIds, 'keyframe'), /Shot 2.*gambar pembuka khusus/)
+  db.update(schema.storyboards).set({ firstFrameImage: neutral }).where(eq(schema.storyboards.id, right.id)).run()
   const preview = (await (await post('/preview', selection)).json()).data
   assert.equal(preview.frameCount, 175)
   assert.match(preview.prompt, /\[Shot 2\] At 00:03\.385 Cut to/)
   assert.match(preview.prompt, /00:03\.646–00:06\.660 Jiang Chen/)
   assert.match(preview.prompt, /Word timing: Teknologi \[00:03\.800–00:04\.540\]/)
-  assert.deepEqual(preview.refs.map((ref: { url: string }) => ref.url), [still, sun, jiang])
+  const secondShot = preview.prompt.split('[Shot 2]')[1]
+  assert.match(secondShot, /Frame composition follows <Picture 4>/)
+  assert.match(secondShot, /Opening visual state from the first frame: Jiang has natural skin tone/)
+  assert.match(secondShot, /Visual state in the final frame: Both wrists are still tied/)
+  assert.deepEqual(preview.refs.map((ref: { url: string }) => ref.url), [still, sun, jiang, neutral])
 
   for (const shotId of shotIds) {
     const response = await app.request(`${url}/suggest/${shotId}`)
@@ -166,6 +188,10 @@ test('renders ordered shots in one T8 request and publishes the resulting per-sh
   assert.equal((await (await post('/render', request)).json()).data.id, id)
   assert.equal(prompts.length, 1)
   assert.equal(prompts[0].aud_ctrl.inputs.mode, 'lock')
+  assert.equal(prompts[0].sigmas.class_type, 'pi-Flow Scheduler')
+  assert.equal(prompts[0].sigmas.inputs.steps, 2)
+  assert.ok(prompts[0].img_3)
+  assert.match(prompts[0].ref_0.inputs.prompt, /\[Shot 2\][\s\S]*Frame composition follows <Picture 4>[\s\S]*Both wrists are still tied/)
   assert.equal(uploads.filter(upload => upload.type === 'audio/wav').length, 1)
 
   for (const [shot, duration, channel] of [[left, 3.375, 0], [right, 3.625, 2]] as const) {
@@ -180,4 +206,22 @@ test('renders ordered shots in one T8 request and publishes the resulting per-sh
     const [red, , blue] = await sharp(frame).extract({ left: 20, top: 20, width: 1, height: 1 }).raw().toBuffer()
     assert.ok(channel === 0 ? red > 200 && blue < 30 : blue > 200 && red < 30)
   }
+
+  const standalone = db.insert(schema.episodes).values({
+    ...dates, dramaId: drama.id, title: 'Single shot', episodeNumber: 3,
+  }).returning().get()
+  const release = db.insert(schema.storyboards).values({
+    ...dates, episodeId: standalone.id, storyboardNumber: 1, visualContinuity: {
+      ...clipState, change: 'After the pause, the officer unties the rope.', end: 'Both hands are free.',
+    },
+  }).returning().get()
+  const shotRequest = { storyboardId: release.id, prompt: 'A close-up of both hands.', configId: config.id, duration: 7 }
+  await assert.rejects(generateVideo(shotRequest), /gambar pembuka khusus/)
+  db.update(schema.storyboards).set({ firstFrameImage: neutral }).where(eq(schema.storyboards.id, release.id)).run()
+  const singleId = await generateVideo({ ...shotRequest, firstFrameUrl: neutral })
+  const single = () => db.select().from(schema.sysTask).where(eq(schema.sysTask.id, singleId)).get()!
+  for (let attempt = 0; single().status === 'processing' && attempt < 250; attempt++) await setTimeout(100)
+  assert.equal(single().status, 'completed', single().errorMsg ?? undefined)
+  assert.ok(prompts[1].img_0)
+  assert.match(prompts[1].ref_0.inputs.prompt, /both wrists tied[\s\S]*unties the rope[\s\S]*Both hands are free/)
 })

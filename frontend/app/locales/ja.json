@@ -153,6 +153,14 @@
       "projects": "プロジェクト",
       "settings": "設定"
     },
+    "restart": {
+      "label": "再起動",
+      "inProgress": "再起動中…",
+      "confirm": "フロントエンドとバックエンドを再起動しますか？続行する前に変更を保存してください。実行中のタスクは中断される場合があります。",
+      "unavailable": "再起動するには、このコンピューターでランチャーからアプリを開いてください。",
+      "failed": "アプリの再起動を要求できませんでした。",
+      "timeout": "フロントエンドとバックエンドの準備ができていません。ランチャーのログを確認してから、ページを再読み込みしてください。"
+    },
     "banner": {
       "missing": "{types}モデルが未設定のため、AI 機能は使用できません",
       "goSettings": "設定へ"
@@ -463,13 +471,6 @@
     "ai": {
       "title": "AI サービス設定",
       "desc": "まず推奨テンプレートで設定を作成し、サービスタイプごとに微調整します。ワークベンチで話を作成する際に選択した画像・動画能力がロックされます。",
-      "quickTitle": "火宝クイック設定",
-      "recommended": "おすすめ",
-      "quickDesc": "Huobao API Key を入力すると、テキスト・画像・動画の 3 つの推奨設定を一括で書き込みます。",
-      "getKey": "Huobao API Key を取得",
-      "regionCn": "国内",
-      "regionCom": "海外",
-      "applyQuick": "火宝設定を書き込む",
       "manualTitle": "手動テンプレート",
       "manualDesc": "サービスタイプを選ぶと、推奨の `provider / base URL / model` がテンプレートから入力されます。",
       "activeCount": "{n} 件有効",
@@ -479,8 +480,6 @@
       "setDefault": "このタイプのデフォルトモデルに設定",
       "noBaseUrl": "Base URL 未設定",
       "test": "テスト",
-      "apiKeyRequired": "Huobao API Key を入力してください",
-      "quickApplied": "火宝クイック設定を書き込みました",
       "defaultModelSwitched": "デフォルト{type}モデルを {model} に切り替えました",
       "meta": {
         "text": "脚本リライト、キャラクター・シーン抽出、分镜分解などの Agent テキスト能力",
@@ -983,7 +982,10 @@
       "emptyGenerating": "動画を生成中…",
       "emptyNoVideo": "動画がまだ生成されていません",
       "emptyGeneratingDesc": "生成完了後、ここでプレビューできます",
-      "renderProgress": "ComfyUI ノードの進捗 {percent}%",
+      "renderProgress": "レンダー進捗 {percent}%",
+      "uploading": "アセットをアップロード中",
+      "uploadingProgress": "アセットをアップロード中 {percent}%",
+      "downloadingProgress": "レンダー結果をダウンロード中 {percent}%",
       "submitting": "動画リクエストを送信中",
       "saving": "動画を保存中",
       "emptyNoVideoDesc": "下のボタンでこの分镜の動画を生成します",
@@ -1178,14 +1180,10 @@
       },
       "settings": {
         "title": "ステップ 1 · AI サービスを設定",
-        "desc": "すべての AI 機能に事前設定が必要です。「設定」ページで Huobao API キーを貼り、テキスト/画像/動画をワンクリック設定しましょう。"
+        "desc": "設定で AI エージェントモードを有効にするか、プロバイダー API を設定します。"
       }
     },
     "settings": {
-      "quick": {
-        "title": "最速セットアップ：クイック設定",
-        "desc": "Huobao API キーを貼り付けると推奨 3 設定（テキスト/画像/動画）を一括書き込み。接続テスト対応。"
-      },
       "nav": {
         "title": "すべてここに",
         "desc": "左でセクション切替：AI サービス、一般（UI と生成言語）、スタイルプリセット、Agent プロンプトとスキル、ストレージ、About。"

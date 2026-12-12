@@ -204,7 +204,7 @@ cd backend && npx tsx scripts/import-mysql-to-sqlite.ts
 All AI features (text/image/video) require model services to be configured first — a banner at the top of the page guides you until then:
 
 1. Open the "Settings" page
-2. Paste your Huobao API key in "Huobao Quick Setup" ([get one at api.firemux.com](https://api.firemux.com)) to write three recommended configs (text, image, video) in one click
+2. Enable **AI Agent Mode** to create text and images from your local agent over MCP, or add provider credentials through Manual Templates. [MCP setup and usage](docs/mode-agent-ai.md)
 3. Or add providers one by one via "Manual Templates", with connectivity testing
 
 Once configured, the banner disappears and you can start producing episodes.
@@ -229,7 +229,7 @@ On the home page click "New Project", pick a **aspect ratio** (16:9 landscape / 
 
 ### Step 2 · Configure AI Services (first run)
 
-Paste an API key in Settings → "Huobao Quick Setup" to write the three recommended configs at once, or add providers manually. The current model can be switched any time from the top bar (see Step 5).
+Open **Settings → AI Agent Mode** to connect a local MCP client for text and images without adding text or image API keys to Huobao. Use **Manual Templates** for direct API generation. [MCP setup and usage](docs/mode-agent-ai.md)
 
 <p align="center">
   <img src="docs/screenshots/03-settings-quick.png" alt="AI service setup" width="800">
@@ -494,7 +494,7 @@ A: No install needed. The project bundles `ffmpeg-static` / `ffprobe-static` bin
 
 ### Q: The top of the page says "No model configured"?
 
-A: That's the normal first-deploy guidance. Go to "Settings" and use "Huobao Quick Setup" to paste an API key and write configs in one click, or add providers via "Manual Templates". The banner disappears once text, image, and video all have an enabled config.
+A: Open **Settings** and enable **AI Agent Mode**, or add providers through **Manual Templates** for direct API generation.
 
 ### Q: The frontend can't reach the backend API?
 

@@ -24,6 +24,7 @@
           <Settings :size="15" :stroke-width="1.8" />
           <span>{{ t('layout.nav.settings') }}</span>
         </NuxtLink>
+        <AppRestartButton class="nav-link" />
       </nav>
 
       <div class="header-right">
@@ -58,10 +59,10 @@
 <script setup>
 import { LayoutGrid, Settings, TriangleAlert, Github } from 'lucide-vue-next'
 import { useI18n } from 'vue-i18n'
-import { aiConfigAPI } from '~/composables/useApi'
+import { aiConfigAPI, agentModeAPI } from '~/composables/useApi'
 import brandLogo from '~/assets/brand-logo.png'
 
-const { t, locale } = useI18n()
+const { t } = useI18n()
 const route = useRoute()
 const showBrandImage = ref(true)
 
@@ -71,23 +72,23 @@ const SERVICE_TYPE_LABELS = computed(() => ({
   image: t('common.serviceType.image'),
   video: t('common.serviceType.video'),
 }))
-const missingConfigLabels = ref([])
+const agentModeEnabled = useState('agent-mode-enabled', () => false)
+const missingConfigTypes = ref([])
+const missingConfigLabels = computed(() => agentModeEnabled.value ? [] : missingConfigTypes.value
+  .map(type => SERVICE_TYPE_LABELS.value[type]))
 
 async function checkAiConfigs() {
   try {
-    const configs = await aiConfigAPI.list()
-    const labels = SERVICE_TYPE_LABELS.value
-    missingConfigLabels.value = Object.entries(labels)
-      .filter(([type]) => !configs.some(c => c.service_type === type && c.is_active))
-      .map(([, label]) => label)
+    const [configs, agentMode] = await Promise.all([aiConfigAPI.list(), agentModeAPI.status()])
+    agentModeEnabled.value = agentMode.enabled
+    missingConfigTypes.value = Object.keys(SERVICE_TYPE_LABELS.value)
+      .filter(type => !configs.some(c => c.service_type === type && c.is_active))
   } catch { /* 配置检查失败不阻塞页面 */ }
 }
 
 onMounted(checkAiConfigs)
 // 设置页保存配置后返回时重新检查(布局跨页面复用,onMounted 只触发一次)
 watch(() => route.path, checkAiConfigs)
-// 切换界面语言时横幅中已拼接的类型文案需要重算
-watch(locale, checkAiConfigs)
 </script>
 
 <style scoped>
@@ -205,6 +206,7 @@ watch(locale, checkAiConfigs)
 }
 .nav-link svg { flex-shrink: 0; }
 .nav-link:hover { color: var(--text-0); }
+.nav-link:disabled { color: var(--text-3); cursor: not-allowed; }
 .nav-link.active {
   background: var(--seg-active-bg);
   color: var(--text-0);

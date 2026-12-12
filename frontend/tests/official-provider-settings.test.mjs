@@ -18,7 +18,6 @@ function providerPresetBlock(serviceType) {
 
 test('settings page exposes official provider templates only', () => {
   assert.doesNotMatch(settingsPage, /provider:\s*'chatfire'/i)
-  assert.doesNotMatch(settingsPage, /openrouter/i)
   assert.doesNotMatch(settingsPage, /huobaoPreset/i)
   assert.doesNotMatch(settingsPage, /applyHuobaoPreset/i)
   assert.doesNotMatch(settingsPage, /\/huobao-preset/)
@@ -28,7 +27,7 @@ test('settings page exposes official provider templates only', () => {
   assert.doesNotMatch(useApi, /huobaoPreset/i)
   assert.doesNotMatch(useApi, /\/huobao-preset/)
 
-  assert.match(settingsPage, /const providers = \['gemini', 'openai', 'volcengine', 'minimax', 'aliyun'\]/)
+  assert.match(settingsPage, /const providers = \['gemini', 'openai', 'volcengine', 'minimax', 'aliyun',/)
   assert.match(settingsPage, /https:\/\/generativelanguage\.googleapis\.com/)
   assert.match(settingsPage, /https:\/\/api\.openai\.com/)
   assert.match(settingsPage, /https:\/\/ark\.cn-beijing\.volces\.com/)
@@ -37,18 +36,15 @@ test('settings page exposes official provider templates only', () => {
   assert.doesNotMatch(settingsPage, /https:\/\/dashscope\.aliyuncs\.com/)
   assert.doesNotMatch(settingsPage, /https:\/\/api\.vidu\.com/)
   assert.doesNotMatch(settingsPage, /\['ali'|'ali',|, 'ali'\]/)
-  assert.match(settingsPage, /火宝快捷配置/)
-  assert.match(settingsPage, /https:\/\/api\.firemux\.com/)
-  assert.match(settingsPage, /applyHuobaoQuickConfig/)
-  assert.doesNotMatch(settingsPage, /https:\/\/api\.minimax\.io/)
+  assert.doesNotMatch(settingsPage, /applyHuobaoQuickConfig|api\.firemux\.com/)
+  assert.match(settingsPage, /agentModeAPI\.setEnabled/)
 })
 
 test('settings page offers official default model IDs', () => {
   assert.match(settingsPage, /gemini-3\.1-pro-preview/)
-  assert.match(settingsPage, /gemini-3\.5-flash/)
+  assert.match(settingsPage, /gemini-3\.8-flash/)
   assert.match(settingsPage, /gemini-3-flash-preview/)
   assert.match(settingsPage, /gpt-5\.6-terra/)
-  assert.match(settingsPage, /deepseek-v4-flash/)
   assert.match(settingsPage, /gemini-3-pro-image/)
   assert.match(settingsPage, /gemini-3\.1-flash-image/)
   assert.match(settingsPage, /gpt-image-2/)
@@ -88,11 +84,8 @@ test('settings page offers the supported official provider presets', () => {
   assert.doesNotMatch(settingsPage, /audio:\s*\{/)
 })
 
-test('Huobao quick config includes Wan 3.0 through the Qwen gateway route', () => {
-  const quickStart = settingsPage.indexOf('const huobaoQuickConfigs = [')
-  assert.notEqual(quickStart, -1)
-  const quickConfigs = settingsPage.slice(quickStart, settingsPage.indexOf('\n]', quickStart) + 2)
-  assert.match(quickConfigs, /provider:\s*'aliyun'/)
-  assert.match(quickConfigs, /base_url:\s*'https:\/\/api\.firemux\.com\/qwen'/)
-  assert.match(quickConfigs, /model:\s*\['wan3\.0-video-prime', 'wan3\.0-video'\]/)
+test('MCP setup can be copied for both clients while preserving video configuration', () => {
+  assert.match(settingsPage, /\[mcp_servers\.huobao\]/)
+  assert.match(settingsPage, /mcpServers: \{ huobao: agentMode\.value\.launcher \}/)
+  assert.match(settingsPage, /!agentModeEnabled\.value \|\| service\.type === 'video'/)
 })

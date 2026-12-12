@@ -250,19 +250,19 @@ function storyboardSignature(script: string, rows: (typeof schema.storyboards.$i
   })
 }
 
-async function readStoryboardSignature(episodeId: number) {
-  const [episode] = await db.select({ scriptContent: schema.episodes.scriptContent, content: schema.episodes.content })
-    .from(schema.episodes).where(eq(schema.episodes.id, episodeId))
+function readStoryboardSignature(episodeId: number) {
+  const episode = db.select({ scriptContent: schema.episodes.scriptContent, content: schema.episodes.content })
+    .from(schema.episodes).where(eq(schema.episodes.id, episodeId)).get()
   const rows = db.select().from(schema.storyboards).where(eq(schema.storyboards.episodeId, episodeId)).all()
   return storyboardSignature(episode?.scriptContent || episode?.content || '', rows)
 }
 
-export async function createStoryboardDraft(input: { episodeId: number; dramaId: number }): Promise<StoryboardDraft> {
+export function createStoryboardDraft(input: { episodeId: number; dramaId: number }): StoryboardDraft {
   return {
     requestId: randomUUID(),
     episodeId: input.episodeId,
     dramaId: input.dramaId,
-    baseline: await readStoryboardSignature(input.episodeId),
+    baseline: readStoryboardSignature(input.episodeId),
     rows: new Map(),
     finalized: false,
   }

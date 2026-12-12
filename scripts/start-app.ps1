@@ -97,7 +97,7 @@ function New-AppConfiguration {
                 Entry = (Join-Path $backend 'src\index.ts'); HealthPath = '/api/v1/health' },
             [pscustomobject]@{ Name = 'frontend'; Directory = $frontend; Port = $FrontendPort
                 Cli = (Join-Path $frontend 'node_modules\nuxt\bin\nuxt.mjs')
-                Arguments = @('dev', '--port', "$FrontendPort", '--host', '127.0.0.1'); HealthPath = '/' }
+                Arguments = @('dev', '--no-fork', '--port', "$FrontendPort", '--host', '127.0.0.1'); HealthPath = '/' }
         )
     }
 }
@@ -209,7 +209,11 @@ function Start-AppService {
     $arguments = @(('"' + $supervisor + '"'), $Service.Name, ('"' + $lifecycleLog + '"')) + $serviceArguments
     $previousPort = $env:PORT
     $previousBindHost = $env:HUOBAO_BIND_HOST
+    $previousRestartFile = $env:HUOBAO_RESTART_FILE
     try {
+        $runtime = Join-Path $Configuration.Root 'tmp\launcher'
+        [void][IO.Directory]::CreateDirectory($runtime)
+        $env:HUOBAO_RESTART_FILE = Join-Path $runtime 'restart.json'
         if ($Service.Name -eq 'backend') {
             $env:PORT = [string]$Service.Port
             $env:HUOBAO_BIND_HOST = '127.0.0.1'
@@ -233,6 +237,7 @@ function Start-AppService {
     } finally {
         $env:PORT = $previousPort
         $env:HUOBAO_BIND_HOST = $previousBindHost
+        $env:HUOBAO_RESTART_FILE = $previousRestartFile
     }
 }
 

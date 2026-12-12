@@ -16,7 +16,7 @@ import { createHash } from 'node:crypto'
 import { createRequire } from 'node:module'
 
 const READY_FILE = 'runtime-ready.json'
-const RESOURCE_ITEMS = ['app.asar', 'app.asar.unpacked', 'frontend', 'workspace-template', 'bin']
+const RESOURCE_ITEMS = ['app.asar', 'app.asar.unpacked', 'frontend', 'workspace-template', 'bin', 'huobao-mcp.mjs']
 
 declare const require: NodeRequire | undefined
 

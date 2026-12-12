@@ -133,6 +133,17 @@ export function readImageAsDataUrl(relativePath: string): string {
   return `data:${mimeType};base64,${buffer.toString('base64')}`
 }
 
+export async function compressImageFileAsDataUrl(
+  absPath: string,
+  options: {
+    maxWidth?: number
+    maxHeight?: number
+    quality?: number
+  } = {},
+): Promise<string> {
+  return compressImageAsDataUrl(fs.readFileSync(absPath), options)
+}
+
 export async function readImageAsCompressedDataUrl(
   relativePath: string,
   options: {

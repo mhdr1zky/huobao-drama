@@ -17,6 +17,7 @@ function makeResources(root: string): string {
   fs.writeFileSync(path.join(resources, 'workspace-template', 'prompts', 'agent.md'), 'prompt')
   fs.writeFileSync(path.join(resources, 'bin', 'ffmpeg.exe'), 'ffmpeg')
   fs.writeFileSync(path.join(resources, 'bin', 'ffprobe.exe'), 'ffprobe')
+  fs.writeFileSync(path.join(resources, 'huobao-mcp.mjs'), 'launcher')
   return resources
 }
 
@@ -42,6 +43,7 @@ test('runtime staging copies every backend dependency, reuses cache and refreshe
       'workspace-template/prompts/agent.md',
       'bin/ffmpeg.exe',
       'bin/ffprobe.exe',
+      'huobao-mcp.mjs',
     ]) assert.equal(fs.existsSync(path.join(staged, file)), true, file)
 
     fs.writeFileSync(path.join(resources, 'frontend', 'index.html'), 'frontend-v2')

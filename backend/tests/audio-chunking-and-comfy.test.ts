@@ -124,11 +124,15 @@ test('pi-H3 connects the two-step scheduler and locks the supplied audio', async
   assert.equal(graph.pi_adapter.inputs.adapter_name, 'pi_h3_2step_adapter.safetensors')
   assert.deepEqual(graph.sigma_shift.inputs.model, ['pi_adapter', 0])
   assert.equal(graph.sigmas.class_type, 'pi-Flow Scheduler')
+  assert.deepEqual(graph.sigmas.inputs.model, ['sigma_shift', 0])
   assert.equal(graph.sigmas.inputs.steps, 2)
   assert.equal(graph.sigmas.inputs.max_raw_t, 0.93)
+  assert.equal(graph.sigmas.inputs.final_step_size_scale, 0.6)
   assert.deepEqual(graph.guider.inputs.model, ['attention', 0])
   assert.deepEqual(graph.sampler.inputs.latent_image, ['aud_ctrl', 0])
   assert.deepEqual(graph.combine.inputs.audio, ['aud_ctrl', 1])
+  assert.equal(graph.combine.inputs.crf, 12)
+  assert.equal(graph.combine.inputs.trim_to_audio, false)
   assert.equal(graph.aud_0.inputs.audio, 'dialogue.wav')
   assert.equal(graph.ref_0.inputs.length, 141)
   assert.equal(graph.noise.inputs.noise_seed, 0)
@@ -169,6 +173,19 @@ test('upload sends image bytes and preserves the ComfyUI input subfolder', async
     await uploadMediaToComfyUI('http://localhost:8188', undefined, 'data:image/png;base64,aW1hZ2U='),
     'refs/shot.png',
   )
+})
+
+test('upload retries transient timeout errors before succeeding', async (t) => {
+  let calls = 0
+  t.mock.method(globalThis, 'fetch', async () => {
+    if (++calls === 1) throw new DOMException('The operation was aborted due to timeout', 'TimeoutError')
+    return Response.json({ name: 'retry.png', type: 'input' })
+  })
+  assert.equal(
+    await uploadMediaToComfyUI('http://localhost:8188', undefined, 'data:image/png;base64,cmV0cnk='),
+    'retry.png',
+  )
+  assert.equal(calls, 2)
 })
 
 const comfyConfig = { provider: 'vastai', baseUrl: 'http://localhost:8188', model: 'H3', apiKey: '' }

@@ -203,7 +203,7 @@ cd backend && npx tsx scripts/import-mysql-to-sqlite.ts
 启动后所有 AI 功能（文本/生图/视频）都需要先配置模型服务，未配置时页面顶部会有横幅引导：
 
 1. 打开「设置」页
-2. 在「火宝快捷配置」中粘贴 Huobao API Key（[前往 api.firemux.cn 获取](https://api.firemux.cn)），一键写入文本、图片、视频三条推荐配置
+2. 在设置中启用 **AI Agent 模式**，通过本地 MCP 客户端制作文本和图片。也可通过手动模板配置服务商 API。[MCP 使用指南](docs/mode-agent-ai.md)
 3. 或使用「手动模板」按厂商逐个添加，支持连通性测试
 
 配置完成横幅自动消失，即可开始创建剧集生产。
@@ -230,7 +230,7 @@ cd backend && npx tsx scripts/import-mysql-to-sqlite.ts
 
 ### 第 2 步 · 配置 AI 服务（首次）
 
-设置页「火宝快捷配置」粘贴 API Key 一键写入三条推荐配置；或用「手动模板」按厂商自选模型（顶栏可随时切换当前模型，见第 5 步）。
+打开 **设置 → AI Agent 模式**，连接本地 MCP 客户端即可制作文本和图片。直接调用服务商时请使用手动模板。[MCP 使用指南](docs/mode-agent-ai.md)
 
 <p align="center">
   <img src="docs/screenshots/03-settings-quick.png" alt="AI 服务配置" width="800">
@@ -493,7 +493,7 @@ A: 无需安装。项目内置 `ffmpeg-static` / `ffprobe-static` 二进制（�
 
 ### Q: 页面顶部提示「尚未配置模型」？
 
-A: 这是正常的首次部署引导。前往「设置」页，用「火宝快捷配置」粘贴 API Key 一键写入，或通过「手动模板」按厂商添加。文本、图片、视频三类均有启用中的配置后横幅自动消失。
+A: 在设置中启用 **AI Agent 模式**，或通过手动模板配置服务商 API。
 
 ### Q: 前端无法连接后端 API？
 

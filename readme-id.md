@@ -121,7 +121,7 @@ Konfigurasi bersifat opsional dengan nilai bawaan siap pakai:
 | `WORKSPACE_PATH` | `backend/workspace` | Direktori prompt & skill agent |
 | `FRONTEND_DIST` | `frontend/dist` | Direktori hasil build statis frontend |
 
-> **Catatan**: API Key AI dan konfigurasi model diatur langsung di halaman **Settings** pada UI web, tidak perlu mengubah file `.env`.
+> **Catatan**: Untuk teks dan gambar, aktifkan **Mode Agent AI** agar agent menyimpan hasil ke Huobao melalui MCP tanpa API key di Huobao. Mode API tetap tersedia di Pengaturan. [Panduan Mode Agent AI](docs/mode-agent-ai.md).
 
 ### 📥 Pemasangan Dependensi
 
@@ -141,6 +141,18 @@ cd ../frontend && npm install
 ```
 
 ### 🎯 Menjalankan Aplikasi
+
+#### Linux Mint dan desktop Linux
+
+Klik dua kali **Huobao Drama.desktop** di folder proyek. Jika peluncur belum ada atau folder proyek dipindahkan, buat ulang dengan menjalankan `bash start-linux.sh --install-shortcut` dari folder utama proyek. Jika Thunar menampilkan peringatan peluncur, pilih **Mark Executable** atau **Tandai sebagai dapat dieksekusi**. Peluncur memasang dependensi npm pada penggunaan pertama dan membuka browser di `http://127.0.0.1:3013` setelah UI dan API siap.
+
+Gunakan Node.js 22.12 atau lebih baru. Jika Node.js sistem lebih lama, jalankan perintah berikut sekali dari folder utama proyek untuk memasang Node.js 24 khusus proyek.
+
+```bash
+npm install --prefix tmp/linux-node --no-save --no-package-lock node@24
+```
+
+Biarkan jendela peluncur terbuka selama memakai aplikasi. Tekan **Ctrl+C** untuk menghentikannya. Peluncur juga bisa dijalankan dengan `./start-linux.sh`. Log startup tersedia di `tmp/linux-launcher/`. Aplikasi mendengarkan di komputer ini pada port 3013 dan 5679.
 
 #### Cara 1: Menggunakan Skrip Cepat Windows (Rekomendasi)
 Klik ganda file `start.bat` di folder utama proyek, atau jalankan via terminal:
@@ -195,7 +207,7 @@ Pembagian menggunakan rentang waktu tetap: dengan batas 30 detik, Bagian 1 menca
 Alur lengkap pembuatan drama dari novel hingga video selesai:
 
 1. **Langkah 1 · Buat Proyek**: Pilih rasio layar (16:9 horizontal atau 9:16 vertikal) dan gaya visual seni.
-2. **Langkah 2 · Atur Layanan AI**: Buka menu Settings untuk memasukkan API Key atau atur provider Custom / Vast.ai.
+2. **Langkah 2 · Atur Layanan AI**: Buka Pengaturan untuk mengaktifkan [Mode Agent AI](docs/mode-agent-ai.md) atau mengatur provider API langsung.
 3. **Langkah 3 · Tahap Naskah**: Tempel novel/teks sumber dan klik **AI Rewrite** untuk memecahnya ke format naskah drama.
 4. **Langkah 4 · Ekstraksi Aset**: Klik ekstraksi karakter & adegan, lalu hasilkan gambar referensi konsisten.
 5. **Langkah 5 · Storyboard & Video**: Jalankan pemecahan storyboard, tinjau prompt video tiap adegan, dan klik **Generate Video**.

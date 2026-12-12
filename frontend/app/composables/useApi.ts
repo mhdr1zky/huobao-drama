@@ -21,6 +21,10 @@ async function req<T = any>(method: string, path: string, body?: any): Promise<T
     opts.body = body
   } else if (body) opts.body = JSON.stringify(body)
 
+  if ((path === '/agent-mcp/settings' && method === 'PUT') || (path === '/agent-mcp/restart' && method === 'POST')) {
+    opts.headers = { ...opts.headers, 'X-Huobao-MCP-Settings': '1' }
+  }
+
   const start = performance.now()
   console.log(`%c[API] %c${method} %c${path}`, 'color:#888', 'color:#4fc3f7;font-weight:bold', 'color:#ccc', /^\/settings\/(elevenlabs|gemini-tts)$/.test(path) ? '[redacted]' : body || '')
 
@@ -56,6 +60,19 @@ export const api = {
   post: <T = any>(p: string, b?: any) => req<T>('POST', p, b),
   put: <T = any>(p: string, b?: any) => req<T>('PUT', p, b),
   del: <T = any>(p: string) => req<T>('DELETE', p),
+}
+
+export interface AgentModeSettings {
+  enabled: boolean
+  lastSeenAt: string | null
+  launcher: { command: string; args: string[]; env?: Record<string, string> }
+}
+
+export const agentModeAPI = {
+  status: () => api.get<{ enabled: boolean }>('/agent-mcp/status'),
+  settings: () => api.get<AgentModeSettings>('/agent-mcp/settings'),
+  setEnabled: (enabled: boolean) => api.put<AgentModeSettings>('/agent-mcp/settings', { enabled }),
+  restart: () => api.post<{ restarting: boolean }>('/agent-mcp/restart'),
 }
 
 export const dramaAPI = {
@@ -198,6 +215,8 @@ export interface LipSyncMeasurement {
 }
 
 export const storyboardAPI = {
+  saveKeyframeReview: (id: number, revision: string, approved: boolean) =>
+    api.put<KeyframeReview>(`/storyboards/${id}/keyframe-review`, { revision, approved }),
   measureLipSync: (id: number, audio: File, offset: number) => {
     const form = new FormData()
     form.set('audio', audio)
@@ -228,6 +247,13 @@ export const storyboardAPI = {
 }
 
 export interface DialogueTimingRange { startSec: number; endSec: number }
+export interface KeyframeReview {
+  status: 'missing' | 'review' | 'approved' | 'stale'
+  revision: string
+  openingFrame: string | null
+  timeline: Pick<EpisodeAudioShot, 'startMs' | 'endMs' | 'turns'> | null
+  timelineStale: boolean
+}
 export interface ShotDialogueTiming {
   lines: string[]
   timing: { source: 'manual' | 'generated'; timings: DialogueTimingRange[] } | null
@@ -445,8 +471,11 @@ export const settingsAPI = {
     api.get<{ credit: number }>(`/settings/vastai/managed/${configId}/balance`),
   setVastCompletionAction: (configId: number, action: VastCompletionAction) =>
     api.put<{ completionAction: VastCompletionAction }>(`/settings/vastai/managed/${configId}/completion-action`, { action }),
-  prepareVastPod: (configId: number, offerId: number) =>
-    api.post<VastPodStatus>(`/settings/vastai/managed/${configId}`, { offer_id: offerId }),
+  prepareVastPod: (configId: number, offerId: number, workflowPreset?: string) =>
+    api.post<VastPodStatus>(`/settings/vastai/managed/${configId}`, {
+      offer_id: offerId,
+      ...(workflowPreset ? { workflow_preset: workflowPreset } : {}),
+    }),
   startManagedVastPod: (configId: number, instanceId: number) =>
     api.post<VastPodStatus>(`/settings/vastai/managed/${configId}/${instanceId}/start`, {}),
   stopManagedVastPod: (configId: number, instanceId: number) =>

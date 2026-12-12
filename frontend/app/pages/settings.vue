@@ -130,52 +130,48 @@
             <p class="settings-desc">{{ t('settings.ai.desc') }}</p>
           </div>
           <AudioVoiceSettings />
-          <section class="card quick-card">
-            <div class="quick-card-head">
-              <div class="setup-title">{{ t('settings.ai.quickTitle') }}</div>
-              <span class="tag tag-accent">{{ t('settings.ai.recommended') }}</span>
-            </div>
-            <p class="setup-desc">
-              {{ t('settings.ai.quickDesc') }}
-              <a class="huobao-site-link" :href="huobaoSiteUrl" target="_blank" rel="noopener noreferrer">
-                {{ t('settings.ai.getKey') }}
-                <ExternalLink :size="12" :stroke-width="1.8" />
-              </a>
-            </p>
-            <div class="huobao-quick-row">
-              <input v-model="huobaoApiKey" class="input" type="password" placeholder="Huobao API Key" />
-              <div class="lang-picker">
-                <button
-                  type="button"
-                  :class="['lang-option', { on: huobaoRegion === 'cn' }]"
-                  @click="huobaoRegion = 'cn'"
-                >{{ t('settings.ai.regionCn') }}</button>
-                <button
-                  type="button"
-                  :class="['lang-option', { on: huobaoRegion === 'com' }]"
-                  @click="huobaoRegion = 'com'"
-                >{{ t('settings.ai.regionCom') }}</button>
+          <section class="card agent-mode-card">
+            <div class="setup-panel-head compact">
+              <div>
+                <h2 class="setup-title">{{ t('settings.agentMode.title') }}</h2>
+                <p class="setup-desc">{{ t('settings.agentMode.desc') }}</p>
               </div>
-              <button class="btn btn-primary" :disabled="huobaoSaving" @click="applyHuobaoQuickConfig">
-                <Loader2 v-if="huobaoSaving" :size="13" class="animate-spin" />
-                <Sparkles v-else :size="13" />
-                {{ t('settings.ai.applyQuick') }}
-              </button>
-            </div>
-            <div class="huobao-quick-models">
-              <div v-for="q in huobaoQuickConfigs" :key="q.name" class="hqm-row">
-                <span class="hqm-label">{{ serviceMeta[q.service_type].label }}</span>
-                <span class="hqm-provider">
-                  <img v-if="providerIconUrl(q.provider)" :src="providerIconUrl(q.provider)" class="hqm-provider-icon" alt="" />
-                  {{ q.provider }}
-                </span>
-                <span class="hqm-models mono">
-                  <span v-for="(m, i) in q.model" :key="m" :class="['hqm-model', { 'is-default': i === 0 }]">
-                    {{ m }}<em v-if="i === 0">{{ t('common.default') }}</em>
-                  </span>
-                </span>
+              <div class="agent-mode-actions">
+                <button class="btn" :disabled="agentModeBusy || agentModeRestarting || !agentMode" @click="restartBackendServer">
+                  <RefreshCw :size="14" :class="{ 'spin': agentModeRestarting }" />
+                  {{ t(agentModeRestarting ? 'settings.agentMode.restarting' : 'settings.agentMode.restartServer') }}
+                </button>
+                <button class="btn" :class="{ 'btn-primary': !agentMode?.enabled }"
+                  :disabled="agentModeBusy || agentModeRestarting || !agentMode" @click="toggleAgentMode">
+                  {{ t(agentMode?.enabled ? 'settings.agentMode.useApi' : 'settings.agentMode.enable') }}
+                </button>
               </div>
             </div>
+            <div v-if="agentModeError" class="agent-mode-status">
+              <p role="status" class="setup-desc">{{ agentModeError }}</p>
+              <button class="btn btn-sm" :disabled="agentModeBusy" @click="loadAgentMode">{{ t('common.refresh') }}</button>
+            </div>
+            <template v-if="agentMode?.enabled">
+              <div class="template-row">
+                <button class="btn btn-sm" @click="copyAgentConfig(codexMcpConfig)">{{ t('settings.agentMode.copyCodex') }}</button>
+                <button class="btn btn-sm" @click="copyAgentConfig(antigravityMcpConfig)">{{ t('settings.agentMode.copyAntigravity') }}</button>
+                <button class="btn btn-sm" @click="copyAgentConfig(t('settings.agentMode.testPrompt'))">{{ t('settings.agentMode.copyTest') }}</button>
+                <button class="btn btn-sm" :disabled="agentModeBusy" @click="loadAgentMode">{{ t('common.refresh') }}</button>
+              </div>
+              <p class="setup-desc agent-mode-status" role="status">
+                {{ agentMode.lastSeenAt ? t('settings.agentMode.lastSeen', { time: new Date(agentMode.lastSeenAt).toLocaleString(locale) }) : t('settings.agentMode.waiting') }}
+              </p>
+              <details class="agent-mode-guide">
+                <summary>{{ t('settings.agentMode.guide') }}</summary>
+                <ol>
+                  <li>{{ t('settings.agentMode.codexStep') }}</li>
+                  <li>{{ t('settings.agentMode.antigravityStep') }}</li>
+                  <li>{{ t('settings.agentMode.chatStep') }}</li>
+                  <li>{{ t('settings.agentMode.handoffStep') }}</li>
+                </ol>
+                <p>{{ t('settings.agentMode.imageStep') }}</p>
+              </details>
+            </template>
           </section>
           <section class="card setup-panel">
             <div class="setup-panel-head compact">
@@ -883,19 +879,20 @@
 </template>
 
 <script setup>
-import { Plus, Pencil, Trash2, FileText, ChevronDown, ChevronRight, Check, Loader2, Bot, Cpu, Sparkles, Palette, ExternalLink, Star, HardDrive, Database, RefreshCw, Download, Languages, SunMoon, X } from 'lucide-vue-next'
+import { Plus, Pencil, Trash2, FileText, ChevronDown, ChevronRight, Check, Loader2, Bot, Cpu, Sparkles, Palette, Star, HardDrive, Database, RefreshCw, Download, Languages, SunMoon, X } from 'lucide-vue-next'
 import BaseSelect from '~/components/BaseSelect.vue'
 import AudioVoiceSettings from '~/components/AudioVoiceSettings.vue'
 import { toast } from 'vue-sonner'
 import { toastError } from '~/composables/useToast'
 import { localizedStyleName, localizedStyleDesc } from '~/utils/style-presets'
 import { useI18n } from 'vue-i18n'
-import { aiConfigAPI, promptAPI, skillsAPI, storageAPI, stylePresetAPI, settingsAPI, serverUpdateAPI } from '~/composables/useApi'
+import { aiConfigAPI, promptAPI, skillsAPI, storageAPI, stylePresetAPI, settingsAPI, serverUpdateAPI, agentModeAPI } from '~/composables/useApi'
 import { useDesktopBridge } from '~/composables/useDesktopBridge'
 import { useMigrateState } from '~/composables/useMigrateState'
 import { useTheme } from '~/composables/useTheme'
 import { providerIconUrl } from '~/composables/useProviderIcon'
 import { startTour, autoTour } from '~/composables/useTour'
+import { writeClipboardText } from '~/utils/clipboard'
 import { confirmUnifiedLanguage } from '~/composables/useUnifiedLanguage'
 
 const { t, locale } = useI18n()
@@ -919,11 +916,73 @@ const cfgDialog = ref(false)
 const cfgEditId = ref(null)
 const cfgTesting = ref(false)
 const cfgTestResult = ref(null)
-const huobaoApiKey = ref('')
-const huobaoSaving = ref(false)
-// 火宝节点选择：默认跟随界面语言（中文→国内 .cn，其他→国外 .com），一键配置与取 Key 链接共用
-const huobaoRegion = ref(locale.value?.startsWith('zh') ? 'cn' : 'com')
-const huobaoSiteUrl = computed(() => `https://api.firemux.${huobaoRegion.value}`)
+const agentMode = ref(null)
+const agentModeEnabled = useState('agent-mode-enabled', () => false)
+const agentModeBusy = ref(false)
+const agentModeRestarting = ref(false)
+const agentModeError = ref('')
+const codexMcpConfig = computed(() => {
+  const { command, args, env } = agentMode.value.launcher
+  const lines = ['[mcp_servers.huobao]', `command = ${JSON.stringify(command)}`, `args = ${JSON.stringify(args)}`]
+  if (env) {
+    lines.push('', '[mcp_servers.huobao.env]')
+    for (const [key, value] of Object.entries(env)) lines.push(`${key} = ${JSON.stringify(value)}`)
+  }
+  return lines.join('\n')
+})
+const antigravityMcpConfig = computed(() => JSON.stringify({ mcpServers: { huobao: agentMode.value.launcher } }, null, 2))
+async function loadAgentMode() {
+  agentModeBusy.value = true
+  agentModeError.value = ''
+  try {
+    agentMode.value = await agentModeAPI.settings()
+    agentModeEnabled.value = agentMode.value.enabled
+  }
+  catch (error) {
+    if (error.status === 404) agentModeError.value = t('settings.agentMode.backendUnavailable')
+    else agentModeError.value = error.status === 403 ? t('settings.agentMode.localOnly') : error.message
+  }
+  finally { agentModeBusy.value = false }
+}
+async function toggleAgentMode() {
+  agentModeBusy.value = true
+  agentModeError.value = ''
+  try {
+    agentMode.value = await agentModeAPI.setEnabled(!agentMode.value.enabled)
+    agentModeEnabled.value = agentMode.value.enabled
+  }
+  catch (error) { agentModeError.value = error.message }
+  finally { agentModeBusy.value = false }
+}
+async function restartBackendServer() {
+  if (agentModeRestarting.value) return
+  agentModeRestarting.value = true
+  agentModeError.value = ''
+  try {
+    await agentModeAPI.restart()
+    const deadline = Date.now() + 20_000
+    await new Promise(resolve => setTimeout(resolve, 600))
+    while (Date.now() < deadline) {
+      try {
+        await agentModeAPI.status()
+        await loadAgentMode()
+        toast.success(t('settings.agentMode.restarted'))
+        return
+      } catch {
+        await new Promise(resolve => setTimeout(resolve, 500))
+      }
+    }
+    agentModeError.value = t('settings.agentMode.restartTimeout')
+  }
+  catch (error) { agentModeError.value = error.message }
+  finally { agentModeRestarting.value = false }
+}
+async function copyAgentConfig(value) {
+  try {
+    await writeClipboardText(value)
+    toast.success(t('settings.agentMode.copied'))
+  } catch (error) { toastError(error) }
+}
 const cfgForm = reactive({ name: '', provider: '', api_key: '', base_url: '', models: [], service_type: 'text', priority: 0, temperature: '' })
 // 模型标签编辑器：首位即默认模型；输入框支持回车添加、逗号/换行批量粘贴
 const modelInput = ref('')
@@ -951,7 +1010,7 @@ const serviceTypes = computed(() => [
   { type: 'text', label: t('common.serviceType.text') },
   { type: 'image', label: t('common.serviceType.image') },
   { type: 'video', label: t('common.serviceType.video') },
-])
+].filter(service => !agentModeEnabled.value || service.type === 'video'))
 const providers = ['gemini', 'openai', 'volcengine', 'minimax', 'aliyun', 'vastai', 'runpod', 'custom']
 const providerSelectOptions = computed(() => providers.map(p => ({ label: p, value: p })))
 const serviceMeta = computed(() => ({
@@ -990,19 +1049,6 @@ const baseUrlPlaceholder = computed(() => {
   if (cfgForm.provider === 'comfyui') return 'http://127.0.0.1:8188'
   if (cfgForm.provider === 'custom') return 'https://api.example.com/v1'
   return 'https://...'
-})
-
-const huobaoQuickConfigs = computed(() => {
-  const base = huobaoSiteUrl.value
-  return [
-    { service_type: 'text', provider: 'gemini', name: '火宝文本服务 · Gemini', base_url: base, model: ['gemini-3.8-flash', 'gemini-3.1-pro-preview', 'gemini-3-flash-preview'], priority: 101 },
-    { service_type: 'text', provider: 'openai', name: '火宝文本服务 · OpenAI', base_url: base, model: ['deepseek-v4-pro', 'deepseek-v4-flash', 'gpt-5.6-terra'], priority: 100 },
-    { service_type: 'image', provider: 'openai', name: '火宝图片服务 · OpenAI', base_url: base, model: ['gpt-image-2'], priority: 99 },
-    { service_type: 'image', provider: 'gemini', name: '火宝图片服务 · Gemini', base_url: base, model: ['gemini-3-pro-image', 'gemini-3.1-flash-image'], priority: 97 },
-    { service_type: 'video', provider: 'aliyun', name: '火宝视频服务 · Wan 3.0', base_url: `${base}/qwen`, model: ['wan3.0-video', 'wan3.0-video-prime'], priority: 97 },
-    { service_type: 'video', provider: 'volcengine', name: '火宝视频服务 · Seedance', base_url: `${base}/volcengine`, model: ['doubao-seedance-2-0-mini-260615', 'doubao-seedance-2-0-fast-260128', 'doubao-seedance-2-0-260128'], priority: 96 },
-    { service_type: 'video', provider: 'minimax', name: '火宝视频服务 · MiniMax', base_url: `${base}/minimax`, model: ['MiniMax-H3'], priority: 98 },
-  ]
 })
 
 function byType(t) { return cfgs.value.filter(c => c.service_type === t) }
@@ -1108,26 +1154,6 @@ async function setDefaultModel(type, c, m) {
 }
 async function toggleCfg(c) { await aiConfigAPI.update(c.id, { is_active: !c.is_active }); loadCfgs() }
 async function delCfg(id) { await aiConfigAPI.del(id); toast.success(t('index.deleted')); loadCfgs() }
-async function applyHuobaoQuickConfig() {
-  const apiKey = huobaoApiKey.value.trim()
-  if (!apiKey) { toast.warning(t('settings.ai.apiKeyRequired')); return }
-  huobaoSaving.value = true
-  try {
-    for (const preset of huobaoQuickConfigs.value) {
-      const payload = { ...preset, api_key: apiKey }
-      const existing = cfgs.value.find(c => c.name === preset.name || (c.service_type === preset.service_type && c.provider === preset.provider && c.base_url === preset.base_url))
-      if (existing) await aiConfigAPI.update(existing.id, payload)
-      else await aiConfigAPI.create(payload)
-    }
-    toast.success(t('settings.ai.quickApplied'))
-    huobaoApiKey.value = ''
-    await loadCfgs()
-  } catch (e) {
-    toastError(e)
-  } finally {
-    huobaoSaving.value = false
-  }
-}
 function startAddCfg(t, preferredPreset) {
   cfgEditId.value = null
   cfgTestResult.value = null
@@ -1354,6 +1380,7 @@ async function setContentLanguage(lang) {
   // UI 语言 = AI 内容语言：确认弹窗 → 统一切换 → 刷新（顶栏 LocaleSwitcher 同一入口）
   await confirmUnifiedLanguage(lang)
 }
+onMounted(loadAgentMode)
 onMounted(loadContentLanguage)
 onMounted(loadBannedWords)
 onMounted(checkBlender)
@@ -1544,7 +1571,7 @@ onMounted(() => {
 
 // ===== 应用内引导（设置页）：快捷配置 + 手动模板两步 =====
 const SETTINGS_TOUR = [
-  { element: '.quick-card', titleKey: 'tour.settings.quick.title', descKey: 'tour.settings.quick.desc', popoverSide: 'bottom' },
+  { element: '.agent-mode-card', titleKey: 'settings.agentMode.title', descKey: 'settings.agentMode.desc', popoverSide: 'bottom' },
   { element: '.nav-item:has(.lucide-cpu), .nav-item:nth-of-type(1)', titleKey: 'tour.settings.nav.title', descKey: 'tour.settings.nav.desc', popoverSide: 'right' },
 ]
 onMounted(() => {
@@ -1752,80 +1779,14 @@ onBeforeUnmount(stopUsagePoll)
 .settings-title { font-size: 22px; font-weight: 800; letter-spacing: -0.02em; }
 .settings-desc { font-size: 13px; color: var(--text-2); margin-top: 6px; }
 
-/* 火宝快捷配置 */
-.quick-card {
-  padding: 12px;
-  margin-bottom: 16px;
-  border: 1.5px solid var(--accent);
-}
-.quick-card:hover { border-color: var(--accent); }
-.quick-card-head { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+.agent-mode-card { padding: 12px; margin-bottom: 16px; }
+.agent-mode-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .setup-title { font-size: 15px; font-weight: 700; color: var(--text-0); }
 .setup-desc { font-size: 12.5px; color: var(--text-2); margin-bottom: 14px; }
-.huobao-site-link {
-  display: inline-flex; align-items: center; gap: 3px;
-  margin-left: 6px;
-  color: var(--accent); text-decoration: none;
-  font-weight: 600; white-space: nowrap;
-}
-.huobao-site-link:hover { text-decoration: underline; }
-.huobao-quick-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 10px;
-  align-items: center;
-}
-.huobao-quick-models {
-  margin-top: 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-}
-.hqm-row {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  font-size: 11px;
-  line-height: 1.6;
-}
-.hqm-label {
-  flex-shrink: 0;
-  width: 28px;
-  font-weight: 600;
-  color: var(--text-2);
-}
-.hqm-provider {
-  flex-shrink: 0;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 1px 6px;
-  border-radius: 4px;
-  background: var(--accent-bg);
-  color: var(--accent);
-  font-size: 9px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.02em;
-}
-.hqm-provider-icon { width: 11px; height: 11px; object-fit: contain; border-radius: 2px; }
-.hqm-models {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 12px;
-  color: var(--text-3);
-}
-.hqm-model.is-default { color: var(--text-1); font-weight: 600; }
-.hqm-model em {
-  font-style: normal;
-  margin-left: 4px;
-  padding: 0 5px;
-  border-radius: 5px;
-  font-size: 10px;
-  font-weight: 600;
-  color: var(--accent-text);
-  background: var(--accent-bg);
-}
+.agent-mode-status { margin: 8px 0; }
+.agent-mode-guide { font-size: 13px; color: var(--text-2); line-height: 1.6; }
+.agent-mode-guide summary { cursor: pointer; color: var(--text-1); font-weight: 600; }
+.agent-mode-guide ol { margin: 8px 0; padding-inline-start: 22px; }
 
 /* 模型标签编辑器（配置弹窗） */
 .model-chips {
@@ -2186,7 +2147,6 @@ onBeforeUnmount(stopUsagePoll)
 
 @media (min-width: 36rem) {
   .field-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .huobao-quick-row { grid-template-columns: minmax(0, 1fr) auto auto; }
 }
 
 @media (min-width: 48rem) {
@@ -2196,7 +2156,7 @@ onBeforeUnmount(stopUsagePoll)
   .nav-group-label { display: block; }
   .nav-item { min-height: 0; white-space: normal; }
   .settings-scroll { padding: 20px 28px 48px; }
-  .quick-card { padding: 20px; }
+  .agent-mode-card { padding: 20px; }
   .svc-group-head { padding: 14px 20px; }
   .config-row { padding: 12px 20px; gap: 12px; }
   .config-row > .lang-picker { flex: 0 1 auto; }

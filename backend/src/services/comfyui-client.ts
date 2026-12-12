@@ -2,7 +2,7 @@
  * ComfyUI HTTP Client & Workflow Builder for RunPod / Vast.ai pods.
  */
 import fs from 'node:fs/promises'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -137,6 +137,8 @@ export async function pollComfyVideo(
   throw new ComfyTrackingError('Status render ComfyUI belum terkonfirmasi. Gunakan Pulihkan untuk memeriksa prompt yang sama.')
 }
 
+const uploadedInputCache = new Map<string, string>()
+
 export async function uploadMediaToComfyUI(
   baseUrl: string,
   apiKey: string | undefined,
@@ -145,36 +147,59 @@ export async function uploadMediaToComfyUI(
 ): Promise<string> {
   const dataImage = kind === 'image' ? /^data:(image\/(?:png|jpeg|webp|gif));base64,(.+)$/i.exec(localAbsPath) : null
   const bytes = dataImage ? Buffer.from(dataImage[2], 'base64') : await fs.readFile(localAbsPath)
+  const cacheKey = `${joinProviderUrl(baseUrl, '', '')}|${createHash('sha256').update(bytes).digest('hex')}`
+  const cached = uploadedInputCache.get(cacheKey)
+  if (cached) return cached
   const originalName = dataImage ? `reference.${dataImage[1].split('/')[1]}` : path.basename(localAbsPath)
   const mime = dataImage?.[1] || (kind === 'audio' ? 'audio/wav' : kind === 'video' ? 'video/mp4' : 'application/octet-stream')
-  return uploadComfyInput(baseUrl, apiKey, new Blob([bytes], { type: mime }), originalName)
+  const uploadedName = await uploadComfyInput(baseUrl, apiKey, new Blob([bytes], { type: mime }), originalName)
+  if (uploadedInputCache.size >= 200) uploadedInputCache.clear()
+  uploadedInputCache.set(cacheKey, uploadedName)
+  return uploadedName
 }
 
 async function uploadComfyInput(
   baseUrl: string, apiKey: string | undefined, blob: Blob, originalName: string, signal?: AbortSignal,
 ): Promise<string> {
-  const form = new FormData()
-  form.append('image', blob, `${randomUUID()}-${originalName}`)
-  form.append('overwrite', 'true')
-
   const url = joinProviderUrl(baseUrl, '', '/upload/image')
   const headers: Record<string, string> = {}
   if (apiKey) headers['Authorization'] = `Bearer ${apiKey}`
 
-  const res = await fetch(url, {
-    method: 'POST',
-    headers,
-    body: form,
-    signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(120_000)]) : AbortSignal.timeout(120_000),
-  })
-  if (!res.ok) {
-    throw new Error(`ComfyUI upload ${originalName} gagal (${res.status}): ${(await res.text().catch(() => '')).slice(0, 200)}`)
+  const attempts = 3
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    const form = new FormData()
+    form.append('image', blob, `${randomUUID()}-${originalName}`)
+    form.append('overwrite', 'true')
+    try {
+      const timeout = AbortSignal.timeout(180_000)
+      const res = await fetch(url, {
+        method: 'POST',
+        headers,
+        body: form,
+        signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+      })
+      if (!res.ok) {
+        const body = (await res.text().catch(() => '')).slice(0, 200)
+        const retryableStatus = [408, 429].includes(res.status) || res.status >= 500
+        if (retryableStatus && attempt < attempts - 1) {
+          await delay(1000 * 2 ** attempt, undefined, { signal })
+          continue
+        }
+        throw new Error(`ComfyUI upload ${originalName} gagal (${res.status}): ${body}`)
+      }
+      const uploaded = await res.json() as ComfyUploadResult
+      if (!uploaded.name || (uploaded.type && uploaded.type !== 'input')) {
+        throw new Error(`ComfyUI tidak mengembalikan nama file input untuk ${originalName}`)
+      }
+      return uploaded.subfolder ? `${uploaded.subfolder}/${uploaded.name}` : uploaded.name
+    } catch (error) {
+      signal?.throwIfAborted()
+      const retryable = error instanceof TypeError || ['TimeoutError', 'AbortError'].includes((error as Error).name)
+      if (!retryable || attempt === attempts - 1) throw error
+      await delay(1000 * 2 ** attempt, undefined, { signal })
+    }
   }
-  const uploaded = await res.json() as ComfyUploadResult
-  if (!uploaded.name || (uploaded.type && uploaded.type !== 'input')) {
-    throw new Error(`ComfyUI tidak mengembalikan nama file input untuk ${originalName}`)
-  }
-  return uploaded.subfolder ? `${uploaded.subfolder}/${uploaded.name}` : uploaded.name
+  throw new Error(`ComfyUI upload ${originalName} gagal setelah ${attempts} percobaan`)
 }
 
 export async function submitH3Warmup(baseUrl: string, signal: AbortSignal, preset: 'h3_audio_driven' | typeof PI_H3_PRESET = 'h3_audio_driven'): Promise<string> {

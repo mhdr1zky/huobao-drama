@@ -546,7 +546,7 @@
           </label>
         </div>
         <div class="dialog-foot">
-          <span class="dialog-foot-copy">{{ t('detail.epCreate.lockCopy') }}</span>
+          <span class="dialog-foot-copy">{{ t(agentModeEnabled ? 'settings.agentMode.episodeCreate' : 'detail.epCreate.lockCopy') }}</span>
           <button class="btn" @click="addDialog = false">{{ t('common.cancel') }}</button>
           <button class="btn btn-primary" :disabled="creatingEpisode" @click="addEpisode">
             {{ creatingEpisode ? t('detail.epCreate.creating') : t('detail.epCreate.create') }}
@@ -652,6 +652,8 @@ async function load() {
     toastError(e)
   }
 }
+
+const agentModeEnabled = useState('agent-mode-enabled', () => false)
 
 function openAddEpisode() {
   newEpisodeTitle.value = ''

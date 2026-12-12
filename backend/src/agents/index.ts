@@ -1,3 +1,4 @@
+import { requireDirectGeneration } from '../mcp/connection.js'
 /**
  * Mastra Agent 注册表
  * 启动时注册静态 Agent；instructions/model 用 DynamicArgument 按请求解析
@@ -304,6 +305,7 @@ function createMaxTokensFetch(providerName: string, inner?: typeof fetch): typeo
 }
 
 export async function getModel(fileModel: string | undefined, modelOverride?: string, textConfigId?: number) {
+  requireDirectGeneration()
   // 请求可指定文本配置（含其 provider/baseUrl/apiKey），否则回退到当前启用配置
   const textConfig = (textConfigId ? await getConfigById(textConfigId) : null) || await getTextConfig()
   const modelName = modelOverride || fileModel || textConfig.model

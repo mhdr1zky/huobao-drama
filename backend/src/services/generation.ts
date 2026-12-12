@@ -1,3 +1,4 @@
+import { requireDirectGeneration } from '../mcp/connection.js'
 /**
  * 统一生成任务服务 — 图片/视频生成共用 sys_task 表与同一条生命周期：
  * 创建(processing) → 适配器构建请求 → 同步完成或异步轮询 → 下载落盘 → 回写业务表
@@ -6,16 +7,17 @@ import { db, getInsertId, schema } from '../db/index.js'
 import { and, desc, eq, gt, ne, sql, type SQL } from 'drizzle-orm'
 import fs from 'node:fs'
 import { getAbsolutePath } from '../utils/storage.js'
-import { downloadVideo, safeTaskError } from './video-download.js'
+import { downloadVideo, downloadVideoToPath, safeTaskError, VideoDownloadError } from './video-download.js'
 import { prepareReferenceAudio, resolveReferenceAudioUrls } from './reference-audio.js'
 import { nativeAudioPrompt, nativeVisualPrompt, supportsNativeAudio } from '../../../shared/video-audio.mjs'
 import { getDramaDirection } from './style-preset.js'
 import { getContentLanguage } from './app-settings.js'
 import { getActiveConfig, getConfigById } from './ai.js'
 import { now } from '../utils/response.js'
-import { downloadFile, fetchImageAsCompressedDataUrl, generateImageThumb, readImageAsCompressedDataUrl, readImageAsDataUrl, saveBase64Image } from '../utils/storage.js'
+import { compressImageFileAsDataUrl, downloadFile, fetchImageAsCompressedDataUrl, generateImageThumb, readImageAsCompressedDataUrl, readImageAsDataUrl, saveBase64Image } from '../utils/storage.js'
 import { extractVideoPoster } from '../utils/video-poster.js'
 import { previousSceneShot, queueSceneAnchor, type OpeningReference } from './scene-anchor.js'
+import { customOpeningMessage, shotVisualContinuityPrompt, type ShotVisualContinuity } from './shot-visual-continuity.js'
 import { muxShotAudio, probeMedia, resolveMediaAbsPath } from './ffmpeg-audio-mix.js'
 import { shotDialogueTiming, shotLipSyncPrompt, type DialogueTiming } from './shot-lip-sync.js'
 import { getEpisodeAudioRevision, localShotTimings, lockedShotAudio, matchesLockedShot } from './episode-audio.js'
@@ -23,7 +25,7 @@ import { finishMultishot, MULTISHOT_FPS, MULTISHOT_MAX_FRAMES, pendingVideoForSh
   splitMultishotVideo, verifyMultishotMedia, type MultishotPlan } from './multishot.js'
 import { alignFrameCount17kPlus5, extractLastFrame, splitAudioIntoChunks } from './audio-chunking.js'
 import { buildComfyWorkflowGraph, cancelComfyVideo, ComfyRenderError, ComfyTrackingError, getComfyVideoSize, inspectComfyNodes, isH3Workflow, PI_H3_PRESET, pollComfyVideo, uploadMediaToComfyUI, type ComfyWorkflowPreset } from './comfyui-client.js'
-import { withComfyRenderProgress } from './comfyui-progress.js'
+import { setTaskProgress, withComfyRenderProgress } from './comfyui-progress.js'
 import { ffmpeg } from '../utils/ffmpeg.js'
 import { STORAGE_ROOT } from '../utils/paths.js'
 import path from 'node:path'
@@ -142,6 +144,7 @@ export function findVideoRequest(storyboardId: number, requestId: string) {
 }
 
 export async function generateImage(params: GenerateImageParams): Promise<number> {
+  requireDirectGeneration()
   // 指定配置（集锁定）可能已停用/删除/厂商收敛，失效时回退到当前启用配置，避免生成被旧引用卡死
   const config = params.configId
     ? (await getConfigById(params.configId)) ?? await getActiveConfig('image')
@@ -224,6 +227,8 @@ async function submitVideo(params: GenerateVideoParams): Promise<number> {
 
     let dramaId = params.dramaId
     let facialContinuity: string | null | undefined
+    let visualContinuity: ShotVisualContinuity | null | undefined
+    const isLipSync = params.workflowPreset === 'lipsync_postpass' || params.audioDrivenMode === 'lipsync_postpass'
     let lipSync: { dialogue: string; timings?: DialogueTiming[]; silentShot: boolean } | undefined
     let dialogueAudioVersion: string | null | undefined
     let episodeAudioRevision: string | undefined
@@ -241,6 +246,7 @@ async function submitVideo(params: GenerateVideoParams): Promise<number> {
       const episode = shot && db.select().from(schema.episodes).where(eq(schema.episodes.id, shot.episodeId)).get()
       dramaId = episode?.dramaId ?? dramaId
       facialContinuity = shot?.facialContinuity
+      visualContinuity = shot?.visualContinuity
       if (shot && episode?.audioMode === 'native') {
         if (!supportsNativeAudio(config.provider, params.model || config.model)) {
           throw new Error('Mode hemat memerlukan model video bersuara: Seedance 2.0, MiniMax H3, atau Wan 3.0. Untuk RunPod/ComfyUI gunakan mode audio terpisah atau ekspor PDF ke generator video bersuara.')
@@ -297,7 +303,7 @@ async function submitVideo(params: GenerateVideoParams): Promise<number> {
         dialogueAudioVersion = params.drivenAudioUrl
       }
     }
-    if (!params.multishot && params.workflowPreset !== 'lipsync_postpass' && params.audioDrivenMode !== 'lipsync_postpass') {
+    if (!params.multishot && !isLipSync) {
       const direction = await getDramaDirection(dramaId)
       if (direction) {
         params.prompt = [`Production direction:\n${direction}`, params.prompt].filter(Boolean).join('\n\n')
@@ -307,16 +313,25 @@ async function submitVideo(params: GenerateVideoParams): Promise<number> {
           `Facial appearance for this shot: ${facialContinuity}\nPreserve each character's facial identity. Follow this shot's facial appearance when applying production lighting and when continuing from the opening frame.`,
         ].filter(Boolean).join('\n\n')
       }
+      params.prompt = [params.prompt, shotVisualContinuityPrompt(visualContinuity)].filter(Boolean).join('\n\n')
     }
     params.referenceAudioUrls = await prepareReferenceAudio(params.referenceAudioUrls, config.provider)
     if (params.multishot) {
       const current = planMultishot(params.multishot.episodeId, shotIds, params.multishot.opening)
       if (current.version !== params.multishot.version) throw new Error('Acuan atau Audio Induk berubah. Buat ulang pratinjau multishot.')
     }
-    if (storyboardId && (params.openingReference || params.expectedManualFrame !== undefined || params.expectedDialogueAudio !== undefined)) {
+    if (storyboardId && !params.multishot && (!isLipSync || params.openingReference || params.expectedManualFrame !== undefined || params.expectedDialogueAudio !== undefined)) {
       const currentShot = db.select().from(schema.storyboards).where(eq(schema.storyboards.id, storyboardId)).get()
       if (!currentShot || currentShot.deletedAt) throw new Error('Shot tidak ditemukan.')
+      if (!isLipSync && JSON.stringify(currentShot.visualContinuity) !== JSON.stringify(visualContinuity)) {
+        throw new Error('Kondisi visual shot berubah. Muat ulang shot sebelum merender.')
+      }
       const source = params.openingReference?.source
+      if (!isLipSync && currentShot.visualContinuity?.customOpening
+          && (!currentShot.firstFrameImage || source ||
+            (params.firstFrameUrl ?? params.openingReference?.frame) !== currentShot.firstFrameImage)) {
+        throw new Error(customOpeningMessage(currentShot.storyboardNumber))
+      }
       if (source) {
         const currentSource = previousSceneShot(currentShot)
         if (currentShot.firstFrameImage || currentSource?.id !== source.shotId ||
@@ -618,6 +633,7 @@ async function markPolling(id: number, taskId: string | undefined, params?: Reco
 }
 
 async function failTask(id: number, message: string, code?: string) {
+  setTaskProgress(id, null)
   message = safeTaskError(message)
   const failed = db.update(schema.sysTask)
     .set({ status: 'failed', errorMsg: safeTaskError(message), ...(code ? { errorCode: code } : {}), updatedAt: now() })
@@ -807,7 +823,9 @@ async function handleVideoComplete(record: SysTaskRecord, videoUrl: string, dura
     .where(eq(schema.sysTask.id, record.id))
   try {
     const localPath = record.localPath && fs.existsSync(getAbsolutePath(record.localPath))
-      ? record.localPath : await downloadVideo(videoUrl, record.id)
+      ? record.localPath
+      : await downloadVideo(videoUrl, record.id, { onProgress: pct => setTaskProgress(record.id, pct) })
+    setTaskProgress(record.id, null)
     await db.update(schema.sysTask).set({ localPath, stage: 'saving', updatedAt: now() }).where(eq(schema.sysTask.id, record.id))
     await extractVideoPoster(localPath)
     // 完成状态与业务回写原子提交；恢复旧任务不能覆盖用户后来生成的视频。
@@ -918,6 +936,7 @@ export async function recoverVideoTask(id: number): Promise<void> {
 function comfyErrorCode(error: unknown) {
   if (error instanceof ComfyRenderError) return 'generation_failed'
   if (error instanceof ComfyTrackingError) return 'comfy_tracking_unknown'
+  if (error instanceof VideoDownloadError) return 'delivery_failed'
 }
 
 async function concatAndRemuxComfyChunks(
@@ -1071,9 +1090,17 @@ async function runComfyWorkflowTask(
   }
   const uploadImage = async (image: string, label: string) => {
     try {
-      const source = /^https?:\/\//i.test(image)
-        ? await fetchImageAsCompressedDataUrl(image)
-        : image.startsWith('data:image/') ? image : resolveMediaAbsPath(image.replace(/^\/static\//, 'static/'))
+      let source: string
+      if (/^https?:\/\//i.test(image)) {
+        source = await fetchImageAsCompressedDataUrl(image, { maxWidth: 1280, maxHeight: 1280, quality: 85 })
+      } else if (image.startsWith('data:image/')) {
+        source = image
+      } else {
+        const absPath = resolveMediaAbsPath(image.replace(/^\/static\//, 'static/'))
+        source = fs.statSync(absPath).size > 350_000
+          ? await compressImageFileAsDataUrl(absPath, { maxWidth: 1280, maxHeight: 1280, quality: 85 })
+          : absPath
+      }
       return await uploadMediaToComfyUI(config.baseUrl, config.apiKey, source)
     } catch (error) {
       throw new Error(`Gagal menyiapkan ${label} untuk ComfyUI: ${(error as Error).message}`)
@@ -1097,9 +1124,22 @@ async function runComfyWorkflowTask(
         if (!nodes.ok) throw new Error(`Pod ComfyUI belum memiliki node wajib untuk ${preset}: ${nodes.missing.join(', ')}`)
         checkedNodes = true
       }
+      const totalUploads = (isH3 && !uploadedReferences.length ? references.length : 0)
+        + (isH3 || preset === 'wan_s2v' ? 1 : 0)
+        + (chunk.audioPath ? 1 : 0)
+        + (preset === 'lipsync_postpass' ? 1 : 0)
+      let completedUploads = 0
+      const markUploadProgress = () => {
+        if (totalUploads > 0) setTaskProgress(record.id, Math.round((++completedUploads * 100) / totalUploads))
+      }
+      if (totalUploads > 0) {
+        await db.update(schema.sysTask).set({ stage: 'uploading', updatedAt: now() }).where(eq(schema.sysTask.id, record.id))
+        setTaskProgress(record.id, 0)
+      }
       if (isH3 && !uploadedReferences.length) {
         for (const [index, image] of references.entries()) {
           uploadedReferences.push(await uploadImage(image, `gambar referensi ${index + 1}`))
+          markUploadProgress()
         }
       }
       const uploadedImages = [...uploadedReferences]
@@ -1131,16 +1171,19 @@ async function runComfyWorkflowTask(
           }
           openingImageIndex = uploadedImages.length
           uploadedImages.push(await uploadImage(frame, 'frame awal'))
+          markUploadProgress()
         }
       } else if (preset === 'wan_s2v') {
         const image = frame || references[0]
         if (!image) throw new Error('Workflow wan_s2v memerlukan gambar referensi')
         uploadedImages.push(await uploadImage(image, 'frame awal'))
+        markUploadProgress()
       }
 
       let uploadedAudio: string | undefined
       if (chunk.audioPath) {
         uploadedAudio = await uploadMediaToComfyUI(config.baseUrl, config.apiKey, chunk.audioPath, 'audio')
+        markUploadProgress()
       }
 
       let uploadedVideo: string | undefined
@@ -1149,7 +1192,10 @@ async function runComfyWorkflowTask(
         const vidAbs = refVid ? resolveMediaAbsPath(refVid.replace(/^\/static\//, 'static/')) : null
         if (!vidAbs) throw new Error('Workflow lipsync_postpass memerlukan video referensi')
         uploadedVideo = await uploadMediaToComfyUI(config.baseUrl, config.apiKey, vidAbs, 'video')
+        markUploadProgress()
       }
+      await db.update(schema.sysTask).set({ stage: 'submitting', updatedAt: now() }).where(eq(schema.sysTask.id, record.id))
+      setTaskProgress(record.id, null)
 
       const requestedRenderSize: typeof outputSize = params.comfyRetryVideoSize || outputSize
       // H3 and Wan need dimensions aligned to a 32-pixel grid.
@@ -1188,14 +1234,19 @@ async function runComfyWorkflowTask(
         comfyGraph: graph,
       })
 
-      const resp = await fetch(req.url, {
-        method: req.method,
-        headers: req.headers,
-        body: JSON.stringify(req.body),
-        signal: AbortSignal.timeout(120_000),
-      })
-      if (!resp.ok) throw new Error(`ComfyUI submit gagal (${resp.status}): ${await resp.text()}`)
-      const submitRes = await resp.json() as any
+      let resp: Response | undefined
+      for (let attempt = 0; attempt < 3; attempt++) {
+        resp = await fetch(req.url, {
+          method: req.method,
+          headers: req.headers,
+          body: JSON.stringify(req.body),
+          signal: AbortSignal.timeout(120_000),
+        })
+        if (resp.ok || (![408, 429].includes(resp.status) && resp.status < 500) || attempt === 2) break
+        await new Promise(resolve => setTimeout(resolve, 1000 * 2 ** attempt))
+      }
+      if (!resp!.ok) throw new Error(`ComfyUI submit gagal (${resp!.status}): ${await resp!.text()}`)
+      const submitRes = await resp!.json() as any
       promptId = adapter.parseGenerateResponse(submitRes).taskId
       if (!promptId) throw new Error('ComfyUI tidak mengembalikan prompt_id')
     }
@@ -1233,15 +1284,24 @@ async function runComfyWorkflowTask(
     }
     controller.signal.throwIfAborted()
 
+    await db.update(schema.sysTask)
+      .set({ stage: 'downloading', updatedAt: now() })
+      .where(eq(schema.sysTask.id, record.id))
+    setTaskProgress(record.id, 0)
     const chunkLocalAbs = path.join(chunkWorkDir, `chunk_${i}.mp4`)
-    const dlRes = await fetch(chunkRemoteUrl, {
-      headers: config.apiKey && new URL(chunkRemoteUrl).origin === new URL(config.baseUrl).origin
-        ? { Authorization: `Bearer ${config.apiKey}` }
-        : undefined,
-      signal: AbortSignal.timeout(120_000),
-    })
-    if (!dlRes.ok) throw new Error(`Gagal download chunk ${i} (${dlRes.status})`)
-    fs.writeFileSync(chunkLocalAbs, Buffer.from(await dlRes.arrayBuffer()))
+    const dlHeaders = config.apiKey && new URL(chunkRemoteUrl).origin === new URL(config.baseUrl).origin
+      ? { Authorization: `Bearer ${config.apiKey}` }
+      : undefined
+    try {
+      await downloadVideoToPath(chunkRemoteUrl, chunkLocalAbs, {
+        headers: dlHeaders,
+        attempts: 3,
+        timeoutMs: 300_000,
+        onProgress: pct => setTaskProgress(record.id, pct),
+      })
+    } finally {
+      setTaskProgress(record.id, null)
+    }
 
     if (i + 1 < chunks.length) {
       const lastFrameAbs = path.join(chunkWorkDir, `chunk_${i}_last.png`)
@@ -1256,6 +1316,11 @@ async function runComfyWorkflowTask(
     params.chunks = chunks
     await db.update(schema.sysTask).set({ params: JSON.stringify(params), updatedAt: now() }).where(eq(schema.sysTask.id, record.id))
   }
+
+  await db.update(schema.sysTask)
+    .set({ stage: 'saving', updatedAt: now() })
+    .where(eq(schema.sysTask.id, record.id))
+  setTaskProgress(record.id, null)
 
   const videoDir = path.join(STORAGE_ROOT, 'videos')
   fs.mkdirSync(videoDir, { recursive: true })

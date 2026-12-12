@@ -14,6 +14,7 @@ export interface UpdateState {
 }
 
 export interface HuobaoDesktopBridge {
+  restartApp: () => Promise<void>
   pickDirectory: () => Promise<{ ok: boolean, path?: string, freeBytes?: number | null, error?: string, canceled?: boolean }>
   startMigration: (opts: { targetDir: string, migrateFiles: boolean }) => Promise<{ ok: boolean }>
   onMigrateProgress: (cb: (progress: { phase: string, message?: string, copiedBytes?: number, totalBytes?: number }) => void) => () => void

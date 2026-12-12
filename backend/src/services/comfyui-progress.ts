@@ -3,8 +3,39 @@ import type { AIConfig } from './adapters/types.js'
 
 const renderProgress = new Map<number, number>()
 
+export function setTaskProgress(taskId: number, percent: number | null) {
+  if (percent == null || !Number.isFinite(percent)) {
+    renderProgress.delete(taskId)
+    return
+  }
+  renderProgress.set(taskId, Math.min(100, Math.max(0, Math.floor(percent))))
+}
+
 export function getComfyRenderProgress(taskId: number) {
   return renderProgress.get(taskId) ?? null
+}
+
+function parseComfyProgressPercent(type: unknown, data: any): number | null {
+  if (type === 'progress') {
+    const { value, max } = data ?? {}
+    if (Number.isFinite(value) && Number.isFinite(max) && max > 0 && value >= 0 && value <= max) {
+      return Math.floor(value * 100 / max)
+    }
+    return null
+  }
+  if (type === 'progress_state' && data?.nodes && typeof data.nodes === 'object') {
+    const nodes = Object.values(data.nodes) as Array<{ value?: number; max?: number; state?: string }>
+    let totalValue = 0
+    let totalMax = 0
+    for (const node of nodes) {
+      if (Number.isFinite(node?.value) && Number.isFinite(node?.max) && (node.max as number) > 0) {
+        totalValue += Math.min(node.value as number, node.max as number)
+        totalMax += node.max as number
+      }
+    }
+    if (totalMax > 0) return Math.floor(totalValue * 100 / totalMax)
+  }
+  return null
 }
 
 export async function withComfyRenderProgress<T>(
@@ -34,24 +65,21 @@ export async function withComfyRenderProgress<T>(
         : undefined)
       socket.addEventListener('close', () => {
         if (stopped) return
-        renderProgress.delete(id)
         reconnect = setTimeout(connect, 5000)
       })
       socket.addEventListener('message', event => {
         if (stopped || typeof event.data !== 'string') return
         try {
           const { type, data } = JSON.parse(event.data)
-          if (data?.prompt_id !== promptId) return
-          if (type === 'executing') renderProgress.delete(id)
-          if (type !== 'progress') return
-          const { value, max } = data
-          if (!Number.isFinite(value) || !Number.isFinite(max) || max <= 0 || value < 0 || value > max) return
-          renderProgress.set(id, Math.floor(value * 100 / max))
+          if (data?.prompt_id && data.prompt_id !== promptId) return
+          const percent = parseComfyProgressPercent(type, data)
+          if (percent != null) setTaskProgress(id, percent)
         } catch { /* Ignore unrelated or malformed socket events. */ }
       })
     } catch { /* History polling remains available without the socket. */ }
   }
 
+  setTaskProgress(id, null)
   connect()
   try {
     return await poll()

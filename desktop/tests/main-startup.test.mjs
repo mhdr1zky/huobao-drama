@@ -9,6 +9,7 @@ const code = fs.readFileSync(new URL('../dist/main.js', import.meta.url), 'utf8'
 
 async function boot(mode = 'pending', options = {}) {
   const windows = [], errors = [], logs = [], timers = new Map()
+  const ipcHandlers = new Map()
   let requests = 0, forks = 0, now = 0, timerId = 0, forkArgs = null
   const app = new EventEmitter()
   app.setAppUserModelId = () => {}
@@ -26,7 +27,7 @@ async function boot(mode = 'pending', options = {}) {
     loadURL(url) { this.loadedURL = url; return mode === 'page-failure' ? Promise.reject(new Error('ERR_CONNECTION_RESET')) : Promise.resolve() }
   }
   const child = new EventEmitter(); child.stdout = new EventEmitter(); child.stderr = new EventEmitter(); child.kill = () => {}
-  const electron = { app, BrowserWindow: Window, dialog: { showErrorBox: (...args) => errors.push(args) }, ipcMain: { handle() {} }, shell: {}, utilityProcess: { fork(...args) { forks++; forkArgs = args; return child } } }
+  const electron = { app, BrowserWindow: Window, dialog: { showErrorBox: (...args) => errors.push(args) }, ipcMain: { handle: (name, handler) => ipcHandlers.set(name, handler) }, shell: {}, utilityProcess: { fork(...args) { forks++; forkArgs = args; return child } } }
   const childProcess = { execFile(_file, _args, _options, callback) {
     queueMicrotask(() => options.shortPath
       ? callback(null, options.shortPath, '')
@@ -69,7 +70,7 @@ async function boot(mode = 'pending', options = {}) {
   vm.runInContext(code, context)
   async function flush() { for(let i=0;i<50;i++) await Promise.resolve() }
   await flush()
-  return { windows, errors, logs, app, child, requests: () => requests, forks: () => forks, forkArgs: () => forkArgs, flush,
+  return { windows, errors, logs, app, child, ipcHandlers, requests: () => requests, forks: () => forks, forkArgs: () => forkArgs, flush,
     async expireHealth() { now=60_001; for(const t of [...timers.values()]) if(t.at <= now && t.at <= 1000) {timers.delete(t.id);t.fn()} await flush() } }
 }
 
@@ -85,6 +86,24 @@ test('successful page load shows window without ready-to-show and a second launc
   assert.equal(p.windows[0].visible,true)
   p.windows[0].visible=false; p.app.emit('second-instance')
   assert.equal(p.windows[0].visible,true); assert.equal(p.windows[0].focused,true); assert.equal(p.errors.length,0)
+})
+test('application restart waits for the replacement backend and accepts only the local main frame', async () => {
+  const p = await boot('healthy')
+  const window = p.windows[0]
+  const sender = window.webContents
+  sender.mainFrame = { url: window.loadedURL }
+  const restart = p.ipcHandlers.get('huobao:restart-app')
+  const event = { sender, senderFrame: sender.mainFrame }
+
+  await assert.rejects(restart({ ...event, senderFrame: { url: window.loadedURL } }), /unavailable/)
+  const request = restart(event)
+  await assert.rejects(restart(event), /unavailable/)
+  assert.equal(p.forks(), 1)
+  p.child.emit('exit', 0)
+  await request
+  assert.equal(p.forks(), 2)
+  assert.equal(p.requests(), 2)
+  assert.equal(p.errors.length, 0)
 })
 test('backend early exit reports once and includes startup stderr and log location', async () => {
   const p=await boot(); p.child.stderr.emit('data',Buffer.from('Cannot load native module'))

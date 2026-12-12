@@ -1,3 +1,4 @@
+import { agentModeEnabled, requireDirectGeneration } from '../mcp/connection.js'
 /**
  * AI 服务抽象层 — 从数据库配置中获取 provider 和 API key
  */
@@ -102,6 +103,7 @@ export async function getActiveConfig(serviceType: ServiceType): Promise<AIConfi
 }
 
 export async function getTextConfig(): Promise<AIConfig> {
+  requireDirectGeneration()
   const config = await getActiveConfig('text')
   if (!config) throw new Error('未配置文本模型，请先到「设置」页添加并启用 AI 服务')
   return config
@@ -111,6 +113,7 @@ export async function getTextConfig(): Promise<AIConfig> {
  * 取某服务类型当前启用且优先级最高的官方配置 ID（创建集时自动锁定用）
  */
 export async function getActiveConfigId(serviceType: ServiceType): Promise<number | null> {
+  if (serviceType !== 'video' && agentModeEnabled()) return null
   const rows = (await db.select().from(schema.aiServiceConfigs)
     .where(eq(schema.aiServiceConfigs.serviceType, serviceType))
   )

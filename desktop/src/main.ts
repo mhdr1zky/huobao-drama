@@ -203,6 +203,12 @@ function startBackend(): void {
     ...process.env,
     PORT: String(backendPort),
     HUOBAO_DESKTOP: '1',
+    HUOBAO_MCP_COMMAND: process.execPath,
+    HUOBAO_MCP_ELECTRON: '1',
+    HUOBAO_MCP_PROFILE: path.join(userDataDir, 'mcp'),
+    HUOBAO_MCP_SCRIPT: app.isPackaged
+      ? path.join(resources, 'huobao-mcp.mjs')
+      : path.join(REPO_ROOT, 'backend', 'scripts', 'huobao-mcp.mjs'),
     // 数据目录单一来源：重启/迁移后只需改 currentDataDir
     HUOBAO_DATA_DIR: currentDataDir,
     SQLITE_PATH: path.join(currentDataDir, 'huobao.sqlite3'),
@@ -362,10 +368,25 @@ async function assertWritable(dir: string): Promise<void> {
   await fsp.rm(probe)
 }
 
+function isAppMainFrame(event: Electron.IpcMainInvokeEvent): boolean {
+  return Boolean(mainWindow && event.sender === mainWindow.webContents && event.senderFrame
+    && event.senderFrame === event.sender.mainFrame
+    && new URL(event.senderFrame.url).origin === `http://127.0.0.1:${backendPort}`)
+}
+
+ipcMain.handle('huobao:restart-app', async event => {
+  if (!isAppMainFrame(event) || quitting || backendRestarting || !backendReady) {
+    throw new Error('Application restart is unavailable.')
+  }
+  await stopBackend()
+  if (quitting) return
+  backendRestarting = false
+  startBackend()
+  await waitHealthy(backendPort)
+})
+
 ipcMain.handle('huobao:notify-render-done', (event, message) => {
-  if (!mainWindow || event.sender !== mainWindow.webContents || !event.senderFrame
-    || event.senderFrame !== event.sender.mainFrame
-    || new URL(event.senderFrame.url).origin !== `http://127.0.0.1:${backendPort}`) return
+  if (!isAppMainFrame(event)) return
   if (!Notification.isSupported() || typeof message?.title !== 'string' || typeof message?.body !== 'string') return
 
   const notification = new Notification({

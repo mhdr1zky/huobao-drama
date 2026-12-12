@@ -1,20 +1,47 @@
 <template>
-  <details class="keyframe-panel">
+  <details class="keyframe-panel" :open="standalone || undefined">
     <summary>
       <strong>{{ t('videoWorkspace.opening.title') }}</strong>
-      <span class="opening-status">{{ t(activeFrame ? 'videoWorkspace.opening.custom' : 'videoWorkspace.opening.auto') }}</span>
+      <span class="opening-status">{{ t(activeFrame ? 'videoWorkspace.opening.custom' : continuity.visual.customOpening ? 'keyframes.continuity.missing' : 'videoWorkspace.opening.auto') }}</span>
     </summary>
     <div class="opening-body">
-      <p v-if="!activeFrame">{{ t(incomingAnchor ? 'videoWorkspace.opening.previousHelp' : 'videoWorkspace.opening.autoHelp') }}</p>
-      <figure v-if="activeFrame || incomingAnchor" class="current-opening">
-        <img :src="activeFrame || incomingAnchor" :alt="t('videoWorkspace.opening.activeImage')" loading="lazy" />
+      <p v-if="!activeFrame && continuity.visual.customOpening" role="status">{{ t('keyframes.continuity.openingHelp') }}</p>
+      <p v-else-if="!activeFrame">{{ t(incomingAnchor ? 'videoWorkspace.opening.previousHelp' : 'videoWorkspace.opening.autoHelp') }}</p>
+      <figure v-if="effectiveOpening" class="current-opening">
+        <a :href="effectiveOpening" target="_blank" rel="noopener">
+          <img :src="effectiveOpening" :alt="t('videoWorkspace.opening.activeImage')" loading="lazy" />
+        </a>
       </figure>
+      <fieldset class="visual-continuity" :disabled="renderPending">
+        <legend>{{ t('keyframes.continuity.title') }}</legend>
+        <label v-for="field in continuityFields" :key="field" class="field">
+          {{ t(`keyframes.continuity.${field}`) }}
+          <textarea :value="continuity.visual[field]" maxlength="500" rows="2"
+            :placeholder="t(`keyframes.continuity.${field}Example`)"
+            @input="updateVisualState(field, $event.target.value)" />
+        </label>
+        <label class="field">
+          {{ t('keyframes.continuity.face') }}
+          <textarea :value="continuity.face" maxlength="500" rows="2"
+            :placeholder="t('keyframes.continuity.faceExample')"
+            @input="emit('update:continuity', { ...continuity, face: $event.target.value })" />
+        </label>
+        <label class="keyframe-source-choice">
+          <input type="checkbox" :checked="continuity.visual.customOpening"
+            @change="updateVisualState('customOpening', $event.target.checked)" />
+          {{ t('keyframes.continuity.requireOpening') }}
+        </label>
+        <button type="button" class="btn btn-xs" :disabled="savingContinuity || !continuityDirty"
+          @click="emit('save-continuity')">
+          {{ t(savingContinuity ? 'keyframes.continuity.saving' : 'keyframes.continuity.save') }}
+        </button>
+      </fieldset>
       <div class="keyframe-actions">
         <button type="button" class="btn btn-sm btn-primary"
           :disabled="generating || renderingBlocking || !draftPrompt.trim()" @click="generateKeyframe">
           {{ t(generating ? 'videoWorkspace.opening.generating' : 'videoWorkspace.opening.generate') }}
         </button>
-        <button v-if="activeFrame" type="button" class="btn btn-sm" :disabled="saving || renderPending" @click="useAutomaticAnchor">
+        <button v-if="activeFrame && !continuity.visual.customOpening" type="button" class="btn btn-sm" :disabled="saving || renderPending" @click="useAutomaticAnchor">
           {{ t('videoWorkspace.opening.useAutomatic') }}
         </button>
       </div>
@@ -69,7 +96,7 @@
 
       <details class="opening-options">
         <summary>{{ t('videoWorkspace.opening.options') }}</summary>
-        <figure v-if="activeFrame && incomingAnchor && activeFrame !== incomingAnchor" class="current-opening">
+        <figure v-if="incomingAnchor && effectiveOpening !== incomingAnchor" class="current-opening">
           <figcaption>{{ t('videoWorkspace.opening.previousImage') }}</figcaption>
           <img :src="incomingAnchor" :alt="t('videoWorkspace.opening.previousImage')" loading="lazy" />
         </figure>
@@ -170,16 +197,6 @@
             </button>
           </form>
         </details>
-        <label class="field facial-continuity">
-          Kondisi wajah di adegan ini
-          <textarea :value="facialContinuity" maxlength="500" rows="2"
-            placeholder="Contoh: Sun Jiao kembali ke warna kulit netral setelah sempat memerah."
-            @input="$emit('update:facial-continuity', $event.target.value)" />
-        </label>
-        <button type="button" class="btn btn-xs" :disabled="savingFacialContinuity || !facialContinuityDirty"
-          @click="$emit('save-facial-continuity')">
-          {{ savingFacialContinuity ? 'Menyimpan…' : 'Simpan kondisi wajah' }}
-        </button>
         <section v-if="videoReferences.length">
           <strong>Referensi video sebelum render</strong>
           <p>Gunakan @NamaKarakter di prompt agar nomor gambar disesuaikan saat render.</p>
@@ -234,6 +251,7 @@ import { useI18n } from 'vue-i18n'
 import { blenderAPI, uploadAPI, storyboardAPI } from '~/composables/useApi'
 
 const props = defineProps({
+  standalone: Boolean,
   shotId: { type: Number, required: true },
   prompt: { type: String, required: true },
   generate: { type: Function, required: true },
@@ -244,9 +262,9 @@ const props = defineProps({
   positionStill: { type: String, default: '' },
   keyframeFromCharacter: Boolean,
   videoReferences: { type: Array, default: () => [] },
-  facialContinuity: { type: String, default: '' },
-  savingFacialContinuity: Boolean,
-  facialContinuityDirty: Boolean,
+  continuity: { type: Object, required: true },
+  savingContinuity: Boolean,
+  continuityDirty: Boolean,
   aspectRatio: { type: String, required: true },
   activeFrame: { type: String, default: '' },
   incomingAnchor: { type: String, default: '' },
@@ -257,8 +275,13 @@ const props = defineProps({
   renderedVideo: { type: String, default: '' },
   reviewPlayer: { type: Object, default: null },
 })
-const emit = defineEmits(['saved', 'update:keyframe-from-character', 'update:facial-continuity', 'save-facial-continuity', 'update:position-still'])
+const emit = defineEmits(['saved', 'update:keyframe-from-character', 'update:continuity', 'save-continuity', 'update:position-still'])
 const { t } = useI18n()
+const continuityFields = ['start', 'change', 'end']
+const effectiveOpening = computed(() => props.activeFrame || (props.continuity.visual.customOpening ? '' : props.incomingAnchor))
+function updateVisualState(field, value) {
+  emit('update:continuity', { ...props.continuity, visual: { ...props.continuity.visual, [field]: value } })
+}
 const selectedPositionStill = computed(() => props.positionStills.find(still => still.path === props.positionStill))
 const draftPrompt = ref(props.prompt)
 watch(() => props.prompt, (next, previous) => {
@@ -619,6 +642,8 @@ async function saveImage() {
 .opening-body p { margin: 0; }
 .opening-options { border-top: 1px solid var(--surface-outline); padding-top: 10px; }
 .opening-options > :not(summary) { margin-block: 8px; }
+.visual-continuity { display: grid; gap: 8px; min-width: 0; margin: 0; padding: 10px; border: 1px solid var(--surface-outline); }
+.visual-continuity button { justify-self: start; }
 .current-opening, .opening-preview { width: min(100%, 420px); }
 .current-opening img { max-height: 220px; object-fit: contain; object-position: center; background: var(--bg-2); }
 .current-opening button { margin-top: 6px; }

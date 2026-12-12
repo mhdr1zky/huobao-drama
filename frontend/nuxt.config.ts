@@ -40,6 +40,12 @@ export default defineNuxtConfig({
     server: {
       allowedHosts: ['aivideo.local'],
       proxy: {
+        '/api/v1/app-restart': {
+          target: 'http://127.0.0.1:5679',
+          changeOrigin: false,
+          headers: { 'X-Huobao-Frontend-Generation': process.env.HUOBAO_RESTART_GENERATION || '' },
+        },
+        '/api/v1/agent-mcp': { target: 'http://127.0.0.1:5679', changeOrigin: false },
         '/api': { target: 'http://127.0.0.1:5679', changeOrigin: true },
         '/static': { target: 'http://127.0.0.1:5679', changeOrigin: true },
       },

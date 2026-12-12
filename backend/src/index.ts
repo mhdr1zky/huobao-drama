@@ -3,6 +3,7 @@ import { createAdaptorServer } from '@hono/node-server'
 import { serveStatic } from '@hono/node-server/serve-static'
 import { Hono } from 'hono'
 import { cors } from 'hono/cors'
+import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import path from 'path'
 import { fileURLToPath } from 'url'
@@ -18,6 +19,9 @@ import aiConfigs, { aiProviders } from './routes/aiConfigs.js'
 import stylePresets from './routes/stylePresets.js'
 import prompts from './routes/prompts.js'
 import agent from './routes/agent.js'
+import agentMcp, { setRestartHandler } from './routes/agent-mcp.js'
+import appRestart from './routes/appRestart.js'
+import { agentModeEnabled, writeAgentConnection } from './mcp/connection.js'
 import merge from './routes/merge.js'
 import skills from './routes/skills.js'
 import props from './routes/props.js'
@@ -64,6 +68,8 @@ api.route('/ai-providers', aiProviders)
 api.route('/style-presets', stylePresets)
 api.route('/prompts', prompts)
 api.route('/agent', agent)
+api.route('/agent-mcp', agentMcp)
+api.route('/app-restart', appRestart)
 api.route('/merge', merge)
 api.route('/skills', skills)
 api.route('/props', props)
@@ -90,15 +96,42 @@ app.get('*', serveStatic({ root: distPath, path: 'index.html' }))
 const port = Number(process.env.PORT || 5679)
 let ready = false
 const server = createAdaptorServer({
-  fetch: (request) => ready
-    ? app.fetch(request)
+  fetch: (request, env) => ready
+    ? app.fetch(request, env)
     : Response.json({ status: 'starting' }, { status: 503 }),
 })
 const listening = once(server, 'listening')
 server.listen({ port, host: process.env.HUOBAO_BIND_HOST })
 await listening
 
+let restarting = false
+setRestartHandler(() => {
+  if (restarting) return
+  restarting = true
+  setTimeout(() => {
+    const respawn = () => {
+      if (process.env.HUOBAO_MANAGED_RESTART !== '1') {
+        spawn(process.execPath, [...process.execArgv, ...process.argv.slice(1)], {
+          cwd: process.cwd(),
+          env: process.env,
+          detached: true,
+          stdio: 'ignore',
+        }).unref()
+      }
+      process.exit(0)
+    }
+    server.close(respawn)
+    if ('closeAllConnections' in server && typeof server.closeAllConnections === 'function') {
+      server.closeAllConnections()
+    }
+    setTimeout(respawn, 1500).unref()
+  }, 150)
+})
+
 await failInterruptedMerges()
 await resumeInterruptedTasks()
+if (agentModeEnabled()) {
+  try { writeAgentConnection(port) } catch (error) { console.error('[Huobao MCP] Cannot refresh the connection file:', error) }
+}
 ready = true
 console.log(`🚀 Huobao Drama TS server on http://localhost:${port}`)

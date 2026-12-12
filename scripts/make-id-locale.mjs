@@ -929,7 +929,7 @@ const idLocale = {
       "restoreDownload": "Lanjutkan unduhan",
       "localDownloadFailed": "Dihasilkan · Unduhan gagal",
       "restore": "Pulihkan video",
-      "newGeneration": "Buat baru lagi",
+      "newGeneration": "Buat Ulang Video",
       "downloadFailed": "Video berhasil dibuat; pengiriman atau penyimpanan gagal. Pulihkan video.",
       "unknownSubmission": "Pengiriman tidak pasti. Periksa tugas hulu sebelum membuat ulang.",
       "downloading": "Video berhasil dibuat; sedang mengunduh",
@@ -939,7 +939,7 @@ const idLocale = {
       "restoreFailed": "Pulihkan video ({n})",
       "transferring": "Video berhasil dibuat; sedang mentransfer",
       "awaitingDelivery": "Video berhasil dibuat; menunggu pengiriman",
-      "restoreHint": "Pulihkan tugas yang sudah ada daripada membuat ulang dari awal"
+      "restoreHint": "Pulihkan video untuk melanjutkan tugas render yang sudah ada."
     }
   },
   "errors": {

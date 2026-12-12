@@ -22,6 +22,59 @@
       "review": "Analyze video notes"
     }
   },
+  "keyframes": {
+    "title": "Keyframes",
+    "progress": "{done} of {total} shots approved",
+    "workflowHelp": "Prepare one opening still per shot. Use the previous shot’s final frame for continuous action, or create a new still when the camera angle or location changes.",
+    "checkHelp": "Check the location, faces, wardrobe, props, and poses against the opening action and dialogue timing.",
+    "toKeyframes": "Continue to Keyframes",
+    "toVideo": "Continue to Video Production",
+    "approve": "Approve keyframe",
+    "unapprove": "Withdraw approval",
+    "approveAll": "Approve all ({n})",
+    "unapproveAll": "Withdraw all ({n})",
+    "approveAllSuccess": "{n} shot keyframes approved.",
+    "unapproveAllSuccess": "Withdrew approval for {n} shot keyframes.",
+    "noLocation": "Location not set",
+    "camera": "Camera",
+    "dialogue": "Dialogue timeline",
+    "timelineStale": "The audio master changed for this shot. Lock the updated timeline in Audio Production before approving.",
+    "episodeRange": "Episode time · {start}–{end} seconds",
+    "shotRange": "Times are relative to the start of the shot.",
+    "noTiming": "Dialogue timing is unavailable for this shot.",
+    "timingError": "Could not load dialogue timing.",
+    "silent": "This shot has no dialogue.",
+    "assets": "Character, location, and prop references",
+    "editAssets": "Edit shot references",
+    "noAssets": "No reference assets are linked.",
+    "noImage": "Image unavailable",
+    "confirmRender": "Keyframes for shots {shots} have not been approved. Render anyway?",
+    "continuity": {
+      "title": "Shot visual continuity",
+      "start": "Opening visual state",
+      "startExample": "Both wrists are still tied. Skin tone is natural from the first frame.",
+      "change": "Change during the shot",
+      "changeExample": "After the dialogue, the officer unties the rope. Leave blank if the state stays the same.",
+      "end": "Final-frame visual state",
+      "endExample": "Both hands are free. The rope is on the table.",
+      "face": "Facial appearance in this shot",
+      "faceExample": "The red light is gone. Neutral light falls on the face.",
+      "requireOpening": "Require a custom opening image for this shot",
+      "missing": "Custom opening image needed",
+      "openingHelp": "Create or upload an image showing the opening state, then choose Use This Image.",
+      "missingForRender": "Choose a custom opening image for shots {shots} before rendering.",
+      "previewChanged": "Visual continuity saved. Check the updated multishot preview before rendering.",
+      "save": "Save continuity",
+      "saving": "Saving…",
+      "saveFailed": "Could not save the shot's visual continuity."
+    },
+    "status": {
+      "missing": "No opening image",
+      "review": "Ready for review",
+      "approved": "Approved",
+      "stale": "Review again"
+    }
+  },
   "videoWorkspace": {
     "exportSubtitles": "Burn in subtitles from the locked audio",
     "exportFrameRate": "Export frame rate",
@@ -289,6 +342,14 @@
       "projects": "Projects",
       "settings": "Settings"
     },
+    "restart": {
+      "label": "Restart",
+      "inProgress": "Restarting…",
+      "confirm": "Restart the frontend and backend? Save your changes before continuing. Running tasks may be interrupted.",
+      "unavailable": "Open the app on this computer using the launcher to restart it.",
+      "failed": "Could not request an application restart.",
+      "timeout": "The frontend and backend are still unavailable. Check the launcher logs, then reload the page."
+    },
     "banner": {
       "missing": "{types} model not configured yet. AI features are unavailable.",
       "goSettings": "Go to Settings"
@@ -328,8 +389,10 @@
       "title": "Confirm delete"
     },
     "vastPod": {
+      "autoRenderLabel": "Auto-render from Shot 1 when machine is ready",
+      "autoRenderStarted": "Machine ready — starting auto-render for {n} shots from Shot 1.",
       "completionLabel": "After all renders finish",
-      "completionDefault": "Default",
+      "completionDefault": "Idle (default)",
       "completionStop": "Stop automatically",
       "completionDestroy": "Destroy automatically",
       "completionHint": "Runs 30 seconds after the last successful render when the queue is empty.",
@@ -596,16 +659,43 @@
       "langNameKo": "Korean",
       "unifiedSwitchWarning": "Switched to {lang} — UI and AI content language update together. Refreshing…"
     },
+    "agentMode": {
+      "title": "AI Agent Mode",
+      "desc": "Use Codex, Antigravity, or another local MCP client to create text and images. Results are saved to Huobao without text or image API keys.",
+      "enable": "Enable AI Agent Mode",
+      "useApi": "Use API Mode",
+      "copyCodex": "Copy Codex configuration",
+      "copyAntigravity": "Copy Antigravity configuration",
+      "copyTest": "Copy test prompt",
+      "waiting": "Waiting for an MCP client. Paste the test prompt into the connected chat.",
+      "lastSeen": "Last MCP request at {time}",
+      "guide": "MCP setup and usage",
+      "codexStep": "Codex Desktop — add the copied TOML section to your Codex config.toml and start a new chat after restarting the MCP connection.",
+      "antigravityStep": "Antigravity Desktop — open Customizations, Installed, MCP Servers. Open the configuration file and merge the huobao entry into mcpServers.",
+      "chatStep": "Keep Huobao open. Paste the connection test in chat. Then ask the agent to inspect an episode, rewrite the script, or fill missing assets.",
+      "handoffStep": "To switch agents, give the new chat the same Huobao work ID. Ask it to call get_work and continue from the saved handoff.",
+      "imageStep": "Image generation depends on the connected client. The agent copies the generated image into the Huobao work inbox and attaches it through MCP.",
+      "backendUnavailable": "The Huobao backend does not have AI Agent Mode loaded. Restart Huobao, then refresh these settings.",
+      "localOnly": "Open Huobao on the same computer via localhost to configure the MCP client.",
+      "copied": "Copied to clipboard",
+      "testPrompt": "Use Huobao MCP. Call get_usage_guide and list_projects, then tell me whether you can see my projects.",
+      "episodePrompt": "Use Huobao MCP for project {project}, episode database ID {episode}. Read get_usage_guide, inspect the episode, and start or resume a task. {action} Save and verify the results in Huobao. Record the handoff and tell me the work ID.",
+      "copyEpisode": "Copy agent prompt",
+      "actionAudit": "Audit the episode and identify missing or inconsistent work. Keep the episode unchanged and report your findings.",
+      "actionRewrite": "Rewrite the source into a screenplay in the project language.",
+      "actionAssets": "Fill missing character, prop, and scene records from the script.",
+      "actionAssetType": "Fill missing records of this type from the script: {kind}.",
+      "actionStoryboard": "Create the storyboard with one shot per camera cut and prompts for each shot.",
+      "episodeCreate": "Create text and images from agent chat. Set up a video provider when you are ready to render.",
+      "newTour": "Choose AI Agent Mode for MCP or configure a provider for direct API generation.",
+      "restartServer": "Restart Server",
+      "restarting": "Restarting…",
+      "restarted": "Server restarted",
+      "restartTimeout": "The server is restarting and has not responded yet. Try refreshing shortly."
+    },
     "ai": {
       "title": "AI Service Configs",
-      "desc": "Start with a recommended template, then fine-tune per service type. The workbench locks the chosen image and video capabilities when creating an episode.",
-      "quickTitle": "Huobao Quick Config",
-      "recommended": "Recommended",
-      "quickDesc": "Enter a Huobao API Key to write three recommended configs (text, image, video) at once.",
-      "getKey": "Get a Huobao API key",
-      "regionCn": "China",
-      "regionCom": "Global",
-      "applyQuick": "Apply Huobao Config",
+      "desc": "Choose how Huobao generates content and configure your video providers.",
       "manualTitle": "Manual Templates",
       "manualDesc": "Pick a service type, then fill the recommended `provider / base URL / model` from a template.",
       "activeCount": "{n} active",
@@ -615,8 +705,6 @@
       "setDefault": "Set as default model for this type",
       "noBaseUrl": "Base URL not set",
       "test": "Test",
-      "apiKeyRequired": "Please enter a Huobao API Key",
-      "quickApplied": "Huobao quick config written",
       "defaultModelSwitched": "Default {type} model switched to {model}",
       "meta": {
         "text": "Text capabilities: script rewriting, asset extraction, storyboard breaking",
@@ -1153,7 +1241,10 @@
       "emptyGenerating": "Video generating…",
       "emptyNoVideo": "No video generated yet",
       "emptyGeneratingDesc": "Once generated, it can be previewed here",
-      "renderProgress": "ComfyUI node progress {percent}%",
+      "renderProgress": "Render progress {percent}%",
+      "uploading": "Uploading assets",
+      "uploadingProgress": "Uploading assets {percent}%",
+      "downloadingProgress": "Downloading render output {percent}%",
       "submitting": "Submitting video request",
       "saving": "Saving video",
       "emptyNoVideoDesc": "Click the button below to generate a video for this shot",
@@ -1348,14 +1439,10 @@
       },
       "settings": {
         "title": "Step 1 · Configure AI services",
-        "desc": "Every AI feature needs this first. Open Settings and paste a Huobao API Key to set up text/image/video in one click."
+        "desc": "Choose AI Agent Mode for MCP or configure a provider for direct API generation."
       }
     },
     "settings": {
-      "quick": {
-        "title": "Fastest setup: Quick Setup",
-        "desc": "Paste a Huobao API Key to write the three recommended configs (text/image/video) at once, with connectivity testing."
-      },
       "nav": {
         "title": "Everything lives here",
         "desc": "Switch sections on the left: AI services, general (UI & content language), style presets, agent prompts & skills, storage, about."

@@ -18,22 +18,32 @@ export function safeTaskError(error: unknown): string {
     .slice(0, 600)
 }
 
-/** 下载到临时文件，校验容器头后原子改名；同任务重复恢复不会新增媒体文件。 */
-export async function downloadVideo(url: string, taskId: number, options: {
-  root?: string; attempts?: number; timeoutMs?: number; retryDelayMs?: number; maxBytes?: number
-} = {}): Promise<string> {
+export interface DownloadVideoOptions {
+  root?: string
+  attempts?: number
+  timeoutMs?: number
+  retryDelayMs?: number
+  maxBytes?: number
+  headers?: Record<string, string>
+  onProgress?: (percent: number | null) => void
+}
+
+/** 流式下载视频到目标路径，校验容器头并原子改名；失败自动重试并清理临时文件。 */
+export async function downloadVideoToPath(
+  url: string,
+  destPath: string,
+  options: Omit<DownloadVideoOptions, 'root'> = {},
+): Promise<'mp4' | 'webm'> {
   const parsed = new URL(url)
   if (!['http:', 'https:'].includes(parsed.protocol)) throw new VideoDownloadError('download_url', 'Invalid video URL protocol')
-  const root = options.root ?? STORAGE_ROOT
-  const dir = path.join(root, 'videos')
-  await fs.promises.mkdir(dir, { recursive: true })
-  const partial = path.join(dir, `task-${taskId}.part`)
+  await fs.promises.mkdir(path.dirname(destPath), { recursive: true })
+  const partial = `${destPath}.part`
   const attempts = options.attempts ?? 3
   const maxBytes = options.maxBytes ?? 512 * 1024 * 1024
   for (let attempt = 0; attempt < attempts; attempt++) {
     try {
-      const signal = AbortSignal.timeout(options.timeoutMs ?? 120_000)
-      const resp = await fetch(url, { signal })
+      const signal = AbortSignal.timeout(options.timeoutMs ?? 300_000)
+      const resp = await fetch(url, { headers: options.headers, signal })
       if (!resp.ok) {
         await resp.body?.cancel()
         throw new VideoDownloadError('download_http', `Video download HTTP ${resp.status}`, [408, 429].includes(resp.status) || resp.status >= 500)
@@ -43,21 +53,30 @@ export async function downloadVideo(url: string, taskId: number, options: {
         throw new VideoDownloadError('download_size', 'Video exceeds download size limit')
       }
       if (!resp.body) throw new VideoDownloadError('download_empty', 'Empty video response', true)
+      const totalBytes = Number(resp.headers.get('content-length')) || 0
+      let lastPercent = -1
+      if (totalBytes > 0) options.onProgress?.(0)
       let bytes = 0
       let head = Buffer.alloc(0)
       const validator = new Transform({ transform(chunk, _encoding, callback) {
         bytes += chunk.length
         if (head.length < 16) head = Buffer.concat([head, chunk.subarray(0, 16 - head.length)])
         if (bytes > maxBytes) return callback(new VideoDownloadError('download_size', 'Video exceeds download size limit'))
+        if (totalBytes > 0) {
+          const percent = Math.min(100, Math.floor((bytes * 100) / totalBytes))
+          if (percent !== lastPercent) {
+            lastPercent = percent
+            options.onProgress?.(percent)
+          }
+        }
         callback(null, chunk)
       } })
       await pipeline(Readable.fromWeb(resp.body as any), validator, fs.createWriteStream(partial), { signal })
       const mp4 = head.length >= 12 && head.toString('ascii', 4, 8) === 'ftyp'
       const webm = head.length >= 4 && head.readUInt32BE(0) === 0x1a45dfa3
       if (!mp4 && !webm) throw new VideoDownloadError('download_format', 'Response is not an MP4 or WebM video')
-      const name = `task-${taskId}.${webm ? 'webm' : 'mp4'}`
-      await fs.promises.rename(partial, path.join(dir, name))
-      return `static/videos/${name}`
+      await fs.promises.rename(partial, destPath)
+      return webm ? 'webm' : 'mp4'
     } catch (error) {
       await fs.promises.rm(partial, { force: true })
       const retryable = error instanceof VideoDownloadError ? error.retryable
@@ -67,4 +86,15 @@ export async function downloadVideo(url: string, taskId: number, options: {
     }
   }
   throw new VideoDownloadError('download_failed', 'Video download failed')
+}
+
+/** 下载到临时文件，校验容器头后原子改名；同任务重复恢复不会新增媒体文件。 */
+export async function downloadVideo(url: string, taskId: number, options: DownloadVideoOptions = {}): Promise<string> {
+  const root = options.root ?? STORAGE_ROOT
+  const dir = path.join(root, 'videos')
+  const stagingPath = path.join(dir, `task-${taskId}.tmp`)
+  const ext = await downloadVideoToPath(url, stagingPath, options)
+  const name = `task-${taskId}.${ext}`
+  await fs.promises.rename(stagingPath, path.join(dir, name))
+  return `static/videos/${name}`
 }

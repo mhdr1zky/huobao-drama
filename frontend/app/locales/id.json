@@ -22,6 +22,59 @@
       "review": "Analisis catatan video"
     }
   },
+  "keyframes": {
+    "title": "Keyframe",
+    "progress": "{done} dari {total} shot disetujui",
+    "workflowHelp": "Siapkan satu gambar pembuka per shot. Gunakan frame akhir shot sebelumnya jika aksi berlanjut, atau buat gambar baru saat sudut kamera atau lokasi berganti.",
+    "checkHelp": "Cocokkan lokasi, wajah, kostum, properti, dan pose dengan awal aksi serta waktu dialog.",
+    "toKeyframes": "Lanjut ke Keyframe",
+    "toVideo": "Lanjut ke Produksi Video",
+    "approve": "Setujui keyframe",
+    "unapprove": "Tarik persetujuan",
+    "approveAll": "Setujui semua ({n})",
+    "unapproveAll": "Tarik semua ({n})",
+    "approveAllSuccess": "{n} keyframe shot berhasil disetujui.",
+    "unapproveAllSuccess": "Persetujuan {n} keyframe shot ditarik.",
+    "noLocation": "Lokasi belum ditetapkan",
+    "camera": "Kamera",
+    "dialogue": "Timeline dialog",
+    "timelineStale": "Audio Induk berubah untuk shot ini. Kunci ulang timeline di Produksi Audio sebelum menyetujui.",
+    "episodeRange": "Waktu episode · {start}–{end} detik",
+    "shotRange": "Waktu dihitung dari awal shot.",
+    "noTiming": "Waktu dialog belum tersedia untuk shot ini.",
+    "timingError": "Waktu dialog gagal dimuat.",
+    "silent": "Shot tanpa dialog.",
+    "assets": "Acuan karakter, lokasi, dan properti",
+    "editAssets": "Ubah acuan shot",
+    "noAssets": "Belum ada aset acuan yang terhubung.",
+    "noImage": "Gambar belum tersedia",
+    "confirmRender": "Keyframe shot {shots} belum disetujui. Lanjut render?",
+    "continuity": {
+      "title": "Kontinuitas visual per shot",
+      "start": "Kondisi saat shot dimulai",
+      "startExample": "Kedua pergelangan tangan masih terikat. Warna kulit tampak alami sejak frame pertama.",
+      "change": "Perubahan selama shot",
+      "changeExample": "Setelah dialog selesai, petugas membuka simpul dan melepas tali. Kosongkan jika kondisi tetap sama.",
+      "end": "Kondisi pada frame terakhir",
+      "endExample": "Kedua tangan sudah bebas. Tali berada di atas meja.",
+      "face": "Kondisi wajah di shot ini",
+      "faceExample": "Pantulan cahaya merah sudah hilang. Wajah diterangi cahaya netral.",
+      "requireOpening": "Wajibkan gambar pembuka khusus untuk shot ini",
+      "missing": "Gambar khusus belum dipilih",
+      "openingHelp": "Buat atau unggah gambar yang menunjukkan kondisi awal shot, lalu pilih Pakai Gambar Ini.",
+      "missingForRender": "Pilih gambar pembuka khusus untuk shot {shots} sebelum render.",
+      "previewChanged": "Kondisi visual tersimpan. Tinjau pratinjau multishot yang diperbarui sebelum render.",
+      "save": "Simpan kontinuitas",
+      "saving": "Menyimpan…",
+      "saveFailed": "Kondisi visual shot belum tersimpan."
+    },
+    "status": {
+      "missing": "Belum ada gambar",
+      "review": "Siap ditinjau",
+      "approved": "Disetujui",
+      "stale": "Perlu tinjau ulang"
+    }
+  },
   "videoWorkspace": {
     "exportSubtitles": "Tampilkan subtitle dari Audio Induk pada video",
     "exportFrameRate": "Frame rate ekspor",
@@ -289,6 +342,14 @@
       "projects": "Proyek",
       "settings": "Pengaturan"
     },
+    "restart": {
+      "label": "Mulai Ulang",
+      "inProgress": "Memulai ulang…",
+      "confirm": "Mulai ulang frontend dan backend? Simpan perubahan sebelum melanjutkan. Proses yang sedang berjalan dapat terhenti.",
+      "unavailable": "Buka aplikasi di komputer ini melalui launcher untuk memulai ulang.",
+      "failed": "Gagal meminta aplikasi untuk memulai ulang.",
+      "timeout": "Frontend dan backend belum siap. Periksa log launcher, lalu muat ulang halaman."
+    },
     "banner": {
       "missing": "Model {types} belum dikonfigurasi. Fitur AI belum dapat digunakan.",
       "goSettings": "Buka Pengaturan"
@@ -328,8 +389,10 @@
       "title": "Konfirmasi Hapus"
     },
     "vastPod": {
+      "autoRenderLabel": "Mulai render otomatis dari Shot 1 saat mesin siap",
+      "autoRenderStarted": "Mesin siap — memulai render otomatis untuk {n} shot dari Shot 1.",
       "completionLabel": "Setelah semua render selesai",
-      "completionDefault": "Bawaan",
+      "completionDefault": "Idle (bawaan)",
       "completionStop": "Stop otomatis",
       "completionDestroy": "Destroy otomatis",
       "completionHint": "Dijalankan 30 detik setelah render terakhir berhasil dan antrean kosong.",
@@ -597,16 +660,43 @@
       "langNameId": "Bahasa Indonesia",
       "unifiedSwitchWarning": "Beralih ke {lang} — antarmuka dan bahasa konten AI diperbarui bersamaan. Memuat ulang…"
     },
+    "agentMode": {
+      "title": "Mode Agent AI",
+      "desc": "Gunakan Codex, Antigravity, atau klien MCP lokal lain untuk membuat teks dan gambar. Hasil tersimpan di Huobao tanpa API key teks atau gambar.",
+      "enable": "Aktifkan Mode Agent AI",
+      "useApi": "Pakai Mode API",
+      "copyCodex": "Salin konfigurasi Codex",
+      "copyAntigravity": "Salin konfigurasi Antigravity",
+      "copyTest": "Salin prompt uji",
+      "waiting": "Menunggu klien MCP. Tempel prompt uji di chat agent yang sudah disambungkan.",
+      "lastSeen": "Permintaan MCP terakhir pukul {time}",
+      "guide": "Cara memasang dan memakai MCP",
+      "codexStep": "Codex Desktop — tambahkan bagian TOML yang disalin ke config.toml Codex. Muat ulang koneksi MCP lalu buka chat baru.",
+      "antigravityStep": "Antigravity Desktop — buka Customizations, Installed, MCP Servers. Buka file konfigurasi dan gabungkan entri huobao ke mcpServers.",
+      "chatStep": "Biarkan Huobao tetap terbuka. Tempel prompt uji di chat, lalu minta agent memeriksa episode, menulis ulang naskah, atau melengkapi aset.",
+      "handoffStep": "Untuk pindah agent, beri chat baru ID tugas Huobao yang sama dan minta agent memanggil get_work untuk melanjutkan.",
+      "imageStep": "Pembuatan gambar bergantung pada kemampuan klien. Agent menyalin gambar yang dihasilkan ke folder tugas Huobao lalu memasangnya melalui MCP.",
+      "backendUnavailable": "Backend Huobao belum memuat Mode Agent AI. Mulai ulang Huobao, lalu muat ulang pengaturan.",
+      "localOnly": "Buka Huobao melalui localhost di komputer yang sama untuk memasang klien MCP.",
+      "copied": "Disalin ke clipboard",
+      "testPrompt": "Gunakan MCP Huobao. Panggil get_usage_guide dan list_projects, lalu beri tahu apakah proyek saya terlihat.",
+      "episodePrompt": "Gunakan MCP Huobao untuk proyek {project}, ID database episode {episode}. Baca get_usage_guide, periksa episode, lalu buat atau lanjutkan tugas. {action} Simpan dan verifikasi hasil di Huobao. Catat progres dan beri tahu ID tugasnya.",
+      "copyEpisode": "Salin prompt agent",
+      "actionAudit": "Periksa episode dan laporkan bagian yang kurang atau inkonsisten. Simpan temuan di catatan tugas.",
+      "actionRewrite": "Tulis ulang sumber menjadi naskah drama dalam bahasa proyek.",
+      "actionAssets": "Lengkapi data karakter, properti, dan adegan yang masih kurang berdasarkan naskah.",
+      "actionAssetType": "Lengkapi data aset jenis ini berdasarkan naskah: {kind}.",
+      "actionStoryboard": "Buat storyboard dengan satu potongan kamera per shot dan isi prompt setiap shot.",
+      "episodeCreate": "Teks dan gambar dibuat dari chat agent. Provider video dapat diatur saat siap merender.",
+      "newTour": "Pilih Mode Agent AI untuk MCP atau konfigurasi provider untuk pembuatan langsung lewat API.",
+      "restartServer": "Mulai Ulang Server",
+      "restarting": "Memulai ulang…",
+      "restarted": "Server berhasil dimulai ulang",
+      "restartTimeout": "Server sedang dimulai ulang, tetapi belum merespons. Coba muat ulang halaman beberapa saat lagi."
+    },
     "ai": {
       "title": "Konfigurasi Layanan AI",
-      "desc": "Mulai dengan template yang direkomendasikan, lalu sesuaikan per jenis layanan. Meja kerja mengunci kemampuan gambar dan video yang dipilih saat membuat episode.",
-      "quickTitle": "Konfigurasi Cepat Huobao",
-      "recommended": "Direkomendasikan",
-      "quickDesc": "Masukkan Huobao API Key untuk mengisi tiga konfigurasi rekomendasi (teks, gambar, video) sekaligus.",
-      "getKey": "Dapatkan Huobao API Key",
-      "regionCn": "China",
-      "regionCom": "Global",
-      "applyQuick": "Terapkan Konfigurasi Huobao",
+      "desc": "Pilih cara Huobao membuat konten dan atur provider video.",
       "manualTitle": "Template Manual",
       "manualDesc": "Pilih jenis layanan, lalu isi `provider / base URL / model` yang disarankan dari template.",
       "activeCount": "{n} aktif",
@@ -616,8 +706,6 @@
       "setDefault": "Jadikan model bawaan untuk jenis ini",
       "noBaseUrl": "Base URL belum diatur",
       "test": "Uji",
-      "apiKeyRequired": "Harap masukkan Huobao API Key",
-      "quickApplied": "Konfigurasi cepat Huobao berhasil disimpan",
       "defaultModelSwitched": "Model {type} bawaan diganti ke {model}",
       "meta": {
         "text": "Kemampuan teks: penulisan ulang naskah, ekstraksi aset, pemecahan storyboard",
@@ -1186,7 +1274,10 @@
       "emptyGenerating": "Video sedang dibuat…",
       "emptyNoVideo": "Belum ada video yang dibuat",
       "emptyGeneratingDesc": "Setelah dibuat, pratinjau dapat dilihat di sini",
-      "renderProgress": "Progres node ComfyUI {percent}%",
+      "renderProgress": "Proses render {percent}%",
+      "uploading": "Mengunggah aset",
+      "uploadingProgress": "Mengunggah aset {percent}%",
+      "downloadingProgress": "Mengunduh hasil render {percent}%",
       "submitting": "Mengirim permintaan video",
       "saving": "Menyimpan video",
       "emptyNoVideoDesc": "Klik tombol di bawah untuk membuat video untuk shot ini",
@@ -1330,7 +1421,7 @@
       "restoreDownload": "Lanjutkan unduhan",
       "localDownloadFailed": "Dihasilkan · Unduhan gagal",
       "restore": "Pulihkan video",
-      "newGeneration": "Buat baru lagi",
+      "newGeneration": "Buat Ulang Video",
       "downloadFailed": "Video berhasil dibuat; pengiriman atau penyimpanan gagal. Pulihkan video.",
       "renderStatusUnknown": "Status render ComfyUI belum terkonfirmasi. Gunakan Pulihkan untuk memeriksa tugas yang sama.",
       "unknownSubmission": "Pengiriman tidak pasti. Periksa tugas hulu sebelum membuat ulang.",
@@ -1341,7 +1432,7 @@
       "restoreFailed": "Pulihkan video ({n})",
       "transferring": "Video berhasil dibuat; sedang mentransfer",
       "awaitingDelivery": "Video berhasil dibuat; menunggu pengiriman",
-      "restoreHint": "Pulihkan tugas yang sudah ada daripada membuat ulang dari awal"
+      "restoreHint": "Pulihkan video untuk melanjutkan tugas render yang sudah ada."
     }
   },
   "errors": {
@@ -1381,14 +1472,10 @@
       },
       "settings": {
         "title": "Langkah 1 · Konfigurasikan layanan AI",
-        "desc": "Semua fitur AI membutuhkan konfigurasi ini terlebih dahulu. Buka Pengaturan dan tempel Huobao API Key untuk mengatur teks/gambar/video dalam satu klik."
+        "desc": "Pilih Mode Agent AI untuk MCP atau konfigurasi provider untuk pembuatan langsung lewat API."
       }
     },
     "settings": {
-      "quick": {
-        "title": "Penyiapan Tercepat: Konfigurasi Cepat",
-        "desc": "Tempel Huobao API Key untuk mengisi tiga konfigurasi rekomendasi (teks/gambar/video) sekaligus, lengkap dengan pengujian koneksi."
-      },
       "nav": {
         "title": "Semua pengaturan ada di sini",
         "desc": "Pilih bagian di sebelah kiri: layanan AI, umum (bahasa antarmuka & konten), preset gaya, prompt & skill agent, penyimpanan, tentang."
