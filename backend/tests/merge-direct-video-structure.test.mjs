@@ -12,7 +12,9 @@ const composeServicePath = new URL('../src/services/ffmpeg-compose.ts', import.m
 test('episode merge uses generated videos directly without requiring compose output', () => {
   assert.doesNotMatch(mergeService, /Only composed storyboards can be merged/)
   assert.match(mergeService, /sb\.videoUrl\s*\|\|\s*sb\.composedVideoUrl/)
-  assert.match(mergeService, /readyVideos\.length !== storyboards\.length/)
+  assert.match(mergeService, /nativeAudio && clips\.length !== storyboards\.length/)
+  assert.match(mergeService, /lockedAudio && clips\.length !== storyboards\.length/)
+  assert.match(mergeService, /checkTake\(JSON.parse\(source.params\)/)
 })
 
 test('compose workflow is no longer exposed through API surfaces', () => {

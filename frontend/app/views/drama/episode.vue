@@ -46,13 +46,26 @@
             :default-disabled-reason="unsupportedNativeModel(defaultVideoConfig?.provider, defaultVideoModel)"
             :show-config="videoModelMultiCfg"
           />
+          <AppMenu v-else :min-width="240">
+            <template #trigger>
+              <button type="button" class="btn btn-sm">{{ t('common.serviceType.video') }} · {{ t('common.add') }} ▾</button>
+            </template>
+            <AppMenuItem @click="navigateTo('/settings?addVideo=vastai')">MiniMax H3 · Vast.ai</AppMenuItem>
+            <AppMenuItem @click="navigateTo('/settings?addVideo=minimax')">MiniMax H3 API</AppMenuItem>
+            <AppMenuItem @click="navigateTo('/settings')">{{ t('common.serviceType.video') }} · {{ t('common.add') }}</AppMenuItem>
+          </AppMenu>
           <ModelSelect
-            v-if="isComfyPodVideo && audioMode !== 'native'"
+            v-if="isComfyPodVideo || !videoModelOptions.length"
             v-model="h3Workflow"
             :label="t('episode.topbar.renderWorkflow')"
             :options="h3WorkflowOptions"
             hide-default
           />
+          <select v-if="videoModelOptions.length" class="btn btn-sm" :aria-label="t('audioIntegration.mode')"
+            :value="audioMode" :disabled="!episode?.id || audioBusy || audioModeSaving || batchVideoSubmitting" @change="saveAudioMode">
+            <option value="native" :disabled="!selectedVideoSupportsNativeAudio">{{ t('audioIntegration.native') }}</option>
+            <option value="separate">{{ t('audioIntegration.separate') }}</option>
+          </select>
           <ModelSelect
             v-model="episodeResolution"
             :label="t('episode.topbar.resolution')"
@@ -223,6 +236,9 @@
               </div>
             </div>
             <div class="toolbar-right">
+              <button v-if="scriptLen" class="btn btn-sm btn-primary" :disabled="rn || preparingAudio" @click="openAudio()">
+                <Volume2 :size="12" /> {{ t('episode.prod.audio') }} →
+              </button>
               <span v-if="scriptLen" class="char-count">{{ t('episode.script.charCount', { n: scriptLen }) }}</span>
               <button class="btn btn-sm" @click="openPromptModal('rewrite')" title="Salin prompt untuk AI Chat gratisan">
                 <Sparkles :size="11" />
@@ -232,7 +248,7 @@
                 <Download :size="11" />
                 Impor Naskah
               </button>
-              <button v-if="rawContent" class="btn btn-sm" @click="skipRewrite">
+              <button v-if="rawContent" class="btn btn-sm" :disabled="rn || preparingAudio" @click="skipRewrite">
                 <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14"/><path d="M13 18l6-6-6-6"/></svg>
                 {{ t('episode.script.skipRewrite') }}
               </button>
@@ -275,7 +291,7 @@
             <Loader2 :size="24" class="animate-spin" style="color:var(--accent)" />
             <div class="loading-text">{{ t('episode.script.rewriting') }}</div>
           </div>
-          <textarea v-else class="fill-textarea" v-model="localScript" :placeholder="t('episode.script.scriptPlaceholder')" />
+          <textarea v-else class="fill-textarea" v-model="localScript" :readonly="preparingAudio" :placeholder="t('episode.script.scriptPlaceholder')" />
         </div>
       </div>
 
@@ -299,9 +315,13 @@
               <span class="dim" style="font-size:12px">{{ t('episode.prod.assets') }}</span>
               <span class="tag mono">{{ t('episode.prod.readyCount', { ready: assetReadyCount, total: assetTotalCount }) }}</span>
               <div class="ml-auto flex gap-1 asset-bar-actions">
+                <button class="btn btn-sm btn-primary" @click="prodTab = 'keyframes'">{{ t('keyframes.toKeyframes') }}</button>
                 <button class="btn btn-sm" @click="openPromptModal(activeExtractTab || 'all')" title="Salin prompt untuk AI Chat gratisan">
                   <Sparkles :size="11" />
                   Prompt AI Chat
+                </button>
+                <button class="btn btn-sm" @click="openPromptModal('images')">
+                  <Copy :size="12" /> Prompt Gambar AI Chat
                 </button>
                 <button class="btn btn-sm" @click="openImportModal(activeExtractTab || 'all')" title="Impor JSON dari AI Chat gratisan">
                   <Download :size="11" />
@@ -333,6 +353,15 @@
                   {{ t('episode.prod.batchProp') }}
                 </button>
               </div>
+            </div>
+            <div v-if="agentModeEnabled && epId" class="asset-mcp-bar">
+              <button class="btn btn-primary btn-sm" :disabled="!missingAssetCount || refreshingAssets" @click="copyAssetImageTask()">
+                {{ t('settings.agentMode.copyAllImages', { count: missingAssetCount }) }}
+              </button>
+              <span class="dim">{{ t('settings.agentMode.imageHint') }}</span>
+              <button class="btn btn-sm" :disabled="refreshingAssets" @click="refreshAgentAssets">
+                {{ t('settings.agentMode.refreshAssets') }}
+              </button>
             </div>
             <div v-if="extractingTargets.length && !chars.length && !scenes.length && !propItems.length" class="step-loading">
               <Loader2 :size="24" class="animate-spin" style="color:var(--accent)" />
@@ -1107,19 +1136,24 @@
           <!-- Sub: Audio Production (Studio Meja Kerja Audio: Fokus Voiceover Dialog & 1 BGM Episode) -->
           <div v-if="prodTab === 'audio'" class="prod-content audio-workbench">
             <div class="prod-section-bar">
-              <strong>Produksi Audio</strong>
+              <strong>{{ t('episode.prod.audio') }}</strong>
               <button v-if="sbs.length" class="btn btn-sm" type="button" @click="showAudioModal = true">
                 {{ t('videoWorkspace.audioSettings') }}
               </button>
               <button class="btn btn-sm ml-auto" :class="{ 'btn-primary': audioMode === 'native' || audioMasterStatus === 'locked' }"
-                @click="prodTab = 'keyframes'">{{ t('keyframes.toKeyframes') }}</button>
+                @click="prodTab = 'assets'">{{ t('episode.prod.assets') }} →</button>
             </div>
 
             <div class="audio-workbench-body">
+              <div v-if="!sbs.length" class="audio-mode-card card">
+                <p>{{ t('episode.prod.audioFallback') }}</p>
+                <button class="btn btn-sm" :disabled="rn" @click="doBreakdown">{{ t('videoWorkspace.createScenes') }}</button>
+                <button class="btn btn-sm" @click="openStoryboardImportModal">{{ t('videoWorkspace.importScenes') }}</button>
+              </div>
               <section class="audio-mode-card card">
                 <label class="field">
                   <span class="field-label">{{ t('audioIntegration.mode') }}</span>
-                  <select class="input" :value="audioMode" :disabled="!episode?.id || audioBusy || audioModeSaving" @change="saveAudioMode">
+                  <select class="input" :value="audioMode" :disabled="!episode?.id || audioBusy || audioModeSaving || batchVideoSubmitting" @change="saveAudioMode">
                     <option value="native" :disabled="!selectedVideoSupportsNativeAudio">
                       {{ t('audioIntegration.native') }}{{ !selectedVideoSupportsNativeAudio ? ` · ${t('audioIntegration.nativeUnsupported')}` : '' }}
                     </option>
@@ -1138,12 +1172,13 @@
                   <AudioVoiceSettings :characters="chars" mode="native" @saved="refresh" />
                 </details>
               </section>
-              <EpisodeAudioMaster v-if="audioMode !== 'native' && epId" :key="epId" :episode-id="epId"
+              <EpisodeAudioMaster v-if="audioMode !== 'native' && epId && sbs.length" :key="epId" :episode-id="epId"
                 @loaded="audioMasterStatus = $event; audioModeError = ''" @saved="refresh" />
 
-              <details v-if="audioMode === 'native' || audioMasterStatus === 'unlocked'" class="ac-card">
+              <details v-if="audioMode === 'native' || audioMasterStatus === 'unlocked'" :open="audioMode === 'native'" class="ac-card">
                 <summary>
-                  {{ audioMode === 'native' ? 'Dialog per shot' : 'Kelola audio per shot secara manual' }}
+                  {{ audioMode === 'native' ? t('audioIntegration.timeline') : 'Kelola audio per shot secara manual' }}
+                  <small v-if="sceneTimeline.length"> · {{ totalDuration }} s · {{ sceneTimeline.filter(row => row.crowded).length }} {{ t('audioIntegration.crowded') }}</small>
                   <small v-if="audioMode !== 'native' && dialogueShots.length" class="dim"> · {{ totalDialogReady }}/{{ dialogueShots.length }} audio dialog siap</small>
                 </summary>
                 <div class="audio-bar-actions">
@@ -1192,6 +1227,8 @@
                   >
                     <div class="as-shot-top">
                       <span class="as-shot-num font-mono">Shot #{{ idx + 1 }}</span>
+                      <span v-if="sceneTimeline[idx]" class="font-mono">{{ sceneTimeline[idx].start }}–{{ sceneTimeline[idx].end }} s</span>
+                      <span v-if="sceneTimeline[idx]?.crowded" class="text-warning">{{ t('audioIntegration.suggested', { seconds: sceneTimeline[idx].suggested }) }}</span>
                       <strong class="as-shot-title truncate">{{ sb.title || `Shot ${idx + 1}` }}</strong>
 
                       <span v-if="audioMode !== 'native' && !getShotAudioInfo(sb).isSilent" class="as-file-hint font-mono" title="Beri nama file ElevenLabs dengan nama ini agar otomatis cocok">
@@ -1206,7 +1243,16 @@
                     </div>
 
                     <!-- JIKA ADA DIALOG -->
-                    <div v-if="getShotAudioInfo(sb).hasDialogue" class="as-dialogue-block">
+                    <form v-if="sceneTimeline[idx]" class="flex flex-col gap-2" @submit.prevent="saveNativeScene(sb, $event)">
+                      <textarea class="input" name="dialogue" :value="sb.dialogue || ''" rows="2" placeholder="Rani: Halo…" aria-label="Dialog"></textarea>
+                      <div class="flex items-center gap-2">
+                        <label>{{ t('audioIntegration.durationSec') }}
+                          <input class="input" type="number" name="duration" min="1" step="1" required style="width:6rem" :value="sceneTimeline[idx].seconds" />
+                        </label>
+                        <button type="submit" class="btn btn-sm btn-primary" :disabled="audioModeSaving || batchVideoSubmitting">{{ t('audioIntegration.saveScene') }}</button>
+                      </div>
+                    </form>
+                    <div v-else-if="getShotAudioInfo(sb).hasDialogue" class="as-dialogue-block">
                       <div class="dialogue-block-label">💬 Dialog Karakter:</div>
                       <div class="as-dialogue-quote">
                         "{{ getShotAudioInfo(sb).dialogue }}"
@@ -1358,9 +1404,9 @@
                     class="aidialog-textarea font-mono"
                     placeholder='Contoh output AI:
 [
-  { "shot": 1, "dialogue": "" },
-  { "shot": 2, "dialogue": "Sun Jiao: \"Nama?\"\nJiang Chen: \"Jiang Chen...\"" },
-  { "shot": 3, "dialogue": "Sun Jiao: \"Jawab pertanyaanku!\"" }
+  {"shot":1,"dialogue":""},
+  {"shot":2,"dialogue":"Rani: \"Sudah pulang?\""},
+  {"shot":3,"dialogue":"Raka (O.S.): \"Baru sampai.\""}
 ]'
                     rows="10"
                   ></textarea>
@@ -2064,6 +2110,10 @@
       />
 
       <AiChatPromptModal
+        :audio-mode="audioMode"
+        :image-briefs="imageBriefs"
+        :image-style="drama?.style_preset || drama?.style || 'Cinematic'"
+        :image-ratio="dramaAspectRatio"
         :open="showPromptModal"
         :default-type="promptModalType"
         :raw-content="localRaw"
@@ -2216,6 +2266,7 @@ import ShotPostprocess from '~/components/ShotPostprocess.vue'
 import ShotLipSyncReview from '~/components/ShotLipSyncReview.vue'
 import AudioImportModal from '~/components/AudioImportModal.vue'
 import AudioVoiceSettings from '~/components/AudioVoiceSettings.vue'
+import { nativeTimeline } from '../../../../shared/native-scene.mjs'
 import { isNoMusicCue, nativeAudioPrompt, parseDialogueSpeaker, supportsNativeAudio } from '../../../../shared/video-audio.mjs'
 import { isNarratorCharacter, matchShotAssetMentions, selectShotReferences } from '../../../../shared/shot-reference-selection.mjs'
 
@@ -2244,6 +2295,8 @@ const audioModeSaving = ref(false)
 const audioModeError = ref('')
 const audioBusy = ref(false)
 const audioMasterStatus = ref(null)
+const sceneTimeline = computed(() => audioMode.value === 'native' ? nativeTimeline(sbs.value) : [])
+const audioStageName = computed(() => audioMode.value === 'native' ? t('audioIntegration.timeline') : t('episode.prod.audio'))
 const multishotSubmitting = ref(false)
 const multishotRevision = ref(0)
 const multishotOpeningRevision = ref(0)
@@ -2252,6 +2305,20 @@ const stopAudioBatch = ref(false)
 const audioProgress = reactive({ done: 0, total: 0 })
 const dialogueShots = computed(() => sbs.value.filter(sb => (sb.dialogue || '').trim()))
 const missingDialogueShots = computed(() => dialogueShots.value.filter(sb => !sb.audio_url && !sb.audioUrl))
+async function saveNativeScene(sb, event) {
+  if (audioMode.value !== 'native' || audioModeSaving.value) return
+  const form = new FormData(event.currentTarget)
+  const duration = Number(form.get('duration'))
+  const dialogue = String(form.get('dialogue') || '').trim()
+  if (!Number.isSafeInteger(duration) || duration < 1) return
+  audioModeSaving.value = true
+  try {
+    await storyboardAPI.update(sb.id, { duration, dialogue })
+    Object.assign(sb, { duration, dialogue })
+    toast.success(t('audioIntegration.sceneSaved'))
+  } catch (error) { toast.error(error.message) }
+  finally { audioModeSaving.value = false }
+}
 async function saveAudioMode(event) {
   const select = event.currentTarget
   const mode = select.value
@@ -2269,6 +2336,7 @@ async function saveAudioMode(event) {
   } catch (error) {
     select.value = audioMode.value
     audioModeError.value = error.message
+    toast.error(error.message)
   }
   finally { audioModeSaving.value = false }
 }
@@ -2344,7 +2412,7 @@ async function copyAgentEpisodePrompt(action, options = {}) {
   try {
     const task = t(`settings.agentMode.${action}`, options)
     await writeClipboardText(t('settings.agentMode.episodePrompt', { project: dramaId, episode: epId.value, action: task }))
-    toast.success(t('settings.agentMode.copied'))
+    toast.success(t(action === 'actionImages' ? 'settings.agentMode.imageCopied' : 'settings.agentMode.copied'))
   } catch (error) { toastError(error) }
 }
 const rawLen = computed(() => localRaw.value.replace(/\s/g, '').length || 0)
@@ -2383,7 +2451,7 @@ function openStoryboardImportModal() {
 async function onAssetsImported(result) {
   if (result?.type === 'script') {
     localScript.value = result.content
-    await refresh()
+    await onScriptReady()
     return
   }
   await refresh()
@@ -2463,13 +2531,13 @@ async function loadExportMerges() {
 const scriptStep = ref(storedPanel ? (storedPanel.scriptStep === 0 ? 0 : 1) : 0)
 // 旧版本地存储的 'storyboard' 子步骤已并入 'videos'（视频制作）
 const storedProdTab = storedPanel?.prodTab === 'storyboard' ? 'videos' : storedPanel?.prodTab
-const productionTabs = ['assets', 'audio', 'keyframes', 'videos']
-const prodTab = ref(productionTabs.includes(storedProdTab) ? storedProdTab : 'assets')
+const productionTabs = ['audio', 'assets', 'keyframes', 'videos']
+const prodTab = ref(productionTabs.includes(storedProdTab) ? storedProdTab : 'audio')
 const isKeyframeStage = computed(() => prodTab.value === 'keyframes')
 watch(isKeyframeStage, active => {
   if (active && epId.value) void refresh()
 })
-watch([prodTab, epId, audioMode], () => { audioMasterStatus.value = null }, { flush: 'sync' })
+watch([epId, audioMode], () => { audioMasterStatus.value = null }, { flush: 'sync' })
 // 面板位置变化即持久化
 watch([panel, scriptStep, prodTab], ([p, s, pt]) => {
   try { localStorage.setItem(PANEL_STORE_KEY, JSON.stringify({ panel: p, scriptStep: s, prodTab: pt })) } catch { /* 静默 */ }
@@ -2477,7 +2545,7 @@ watch([panel, scriptStep, prodTab], ([p, s, pt]) => {
 const activeExtractTab = ref('characters')
 const prodTabIdx = computed({
   get: () => prodTabDefs.value.findIndex(d => d.id === prodTab.value),
-  set: (v) => { prodTab.value = prodTabDefs.value[v]?.id || 'assets' },
+  set: (v) => { prodTab.value = prodTabDefs.value[v]?.id || 'audio' },
 })
 const imageConfigs = ref([])
 const videoConfigs = ref([])
@@ -2491,13 +2559,7 @@ function readStoredModel(key, legacyKey = '') {
 const chatModel = ref(readStoredModel(MODEL_STORE_KEYS.chat, 'huobao:model:rewrite'))
 const imageModel = ref(readStoredModel(MODEL_STORE_KEYS.image))
 const videoModel = ref(readStoredModel(MODEL_STORE_KEYS.video))
-const H3_WORKFLOW_KEY = 'huobao:workflow:h3'
-const PI_H3_PRESET = 'pi_h3_2step'
-const h3Workflow = ref(readStoredModel(H3_WORKFLOW_KEY) === PI_H3_PRESET ? PI_H3_PRESET : 'h3_audio_driven')
-const h3WorkflowOptions = computed(() => [
-  { key: 'h3_audio_driven', model: t('episode.topbar.prismSteps') },
-  { key: PI_H3_PRESET, model: t('episode.topbar.piH3Steps') },
-])
+const { h3Workflow, h3WorkflowOptions, PI_H3_PRESET } = useH3Workflow(audioMode)
 function persistModel(modelRef, key) {
   watch(modelRef, v => {
     try { v ? localStorage.setItem(key, v) : localStorage.removeItem(key) } catch {}
@@ -2506,7 +2568,6 @@ function persistModel(modelRef, key) {
 persistModel(chatModel, MODEL_STORE_KEYS.chat)
 persistModel(imageModel, MODEL_STORE_KEYS.image)
 persistModel(videoModel, MODEL_STORE_KEYS.video)
-persistModel(h3Workflow, H3_WORKFLOW_KEY)
 // 左侧菜单栏收起/展开：收起为窄图标栏给内容区让位，持久化到 localStorage
 const SIDEBAR_COLLAPSED_KEY = 'huobao:sidebar-collapsed'
 const sidebarCollapsed = ref((() => {
@@ -3090,6 +3151,11 @@ function onVideoTaskRowClick(sb) {
 }
 
 const visualChars = computed(() => chars.value.filter(c => !isNarratorCharacter(c)))
+const imageBriefs = computed(() => [
+  ...visualChars.value.map(item => ({ kind: 'Karakter', item })),
+  ...scenes.value.map(item => ({ kind: 'Lokasi', item })),
+  ...propItems.value.map(item => ({ kind: 'Properti', item })),
+])
 const lockedVideoConfigId = computed(() => episode.value?.video_config_id || episode.value?.videoConfigId || null)
 // 集视频分辨率：顶栏直接修改（持久化 episodes.resolution，生成任务按此值锁定）。
 // 内部统一存 480p/720p/1080p 三档，界面按当前选中的视频模型显示厂商原生档位
@@ -3234,7 +3300,8 @@ function usesDrivenAudio(sb, isComfyProvider = isComfyPodVideo.value) {
   return isComfyProvider && audioMode.value !== 'native' && Boolean(sb?.audio_url || sb?.audioUrl)
 }
 function h3PresetForShot(sb, isComfy, workflow = h3Workflow.value) {
-  if (!isComfy || audioMode.value === 'native') return undefined
+  if (!isComfy) return undefined
+  if (audioMode.value === 'native') return 'h3_audio_driven'
   if (workflow === PI_H3_PRESET) return PI_H3_PRESET
   return usesDrivenAudio(sb, isComfy) ? 'h3_audio_driven' : undefined
 }
@@ -3669,8 +3736,7 @@ function goProductionBlockTarget() {
     scriptStep.value = rawContent.value ? 1 : 0
     return
   }
-  panel.value = 'production'
-  prodTab.value = 'assets'
+  goMainStage('audio')
 }
 const stepLabels = computed(() => [t('episode.script.raw'), t('episode.script.rewrite')])
 
@@ -3687,16 +3753,16 @@ const assetTotalCount = computed(() => visualCharTotal.value + scenes.value.leng
 const assetReadyCount = computed(() => charImgCount.value + sceneImgCount.value + propImgCount.value)
 
 const prodTabDefs = computed(() => [
+  { id: 'audio', label: audioStageName.value, icon: Volume2, badge: `${chars.value.length} Suara` },
   { id: 'assets', label: t('episode.prod.assets'), icon: FolderKanban, badge: assetTotalCount.value ? `${assetReadyCount.value}/${assetTotalCount.value}` : '' },
-  { id: 'audio', label: 'Produksi Audio', icon: Volume2, badge: `${chars.value.length} Suara` },
   { id: 'keyframes', label: t('keyframes.title'), icon: ImageIcon, badge: sbs.value.length ? `${approvedKeyframeCount.value}/${sbs.value.length}` : '' },
   { id: 'videos', label: t('episode.prod.videos'), icon: Clapperboard, badge: sbs.value.length ? `${shotVidCount.value}/${sbs.value.length}` : '' },
 ])
 
 const mainStageDefs = computed(() => ([
   { id: 'script', label: t('episode.stage.script'), desc: t('episode.stage.scriptDesc'), icon: FileText },
+  { id: 'audio', label: audioStageName.value, desc: audioMode.value === 'native' ? t('audioIntegration.native') : 'Dialog, suara karakter & Lip-Sync', icon: Volume2 },
   { id: 'assets', label: t('episode.prod.assets'), desc: t('episode.stage.assetsDesc'), icon: FolderKanban },
-  { id: 'audio', label: 'Produksi Audio', desc: 'Dialog, suara karakter & Lip-Sync', icon: Volume2 },
   { id: 'keyframes', label: t('keyframes.title'), desc: t('keyframes.checkHelp'), icon: ImageIcon },
   { id: 'videos', label: t('episode.stage.videos'), desc: t('episode.stage.videosDesc'), icon: Clapperboard },
   { id: 'export', label: t('episode.stage.export'), desc: t('episode.stage.exportDesc'), icon: Download },
@@ -3715,8 +3781,8 @@ const sidebarSections = computed(() => ([
     id: 'production',
     label: t('episode.stage.production'),
     items: [
+      { key: 'prod:audio', label: audioStageName.value, desc: '', icon: Volume2 },
       { key: 'prod:assets', label: t('episode.prod.assets'), desc: '', icon: Users },
-      { key: 'prod:audio', label: 'Produksi Audio', desc: '', icon: Volume2 },
       { key: 'prod:keyframes', label: t('keyframes.title'), desc: '', icon: ImageIcon },
       { key: 'prod:videos', label: t('episode.prod.videos'), desc: '', icon: Clapperboard },
     ],
@@ -3736,7 +3802,7 @@ function sectionState(sectionId) {
   if (sectionId === 'export') return 'none'
   const done = sectionId === 'script'
     ? mainStageDone('script')
-    : mainStageDone('assets') && mainStageDone('keyframes') && mainStageDone('videos')
+    : mainStageDone('audio') && mainStageDone('assets') && mainStageDone('keyframes') && mainStageDone('videos')
   if (done) return 'done'
 
   const hasProgress = sectionId === 'script'
@@ -3761,7 +3827,9 @@ function mainStageDone(stageId) {
   if (stageId === 'videos') {
     return !!sbs.value.length && shotVidCount.value === sbs.value.length
   }
-  if (stageId === 'audio') return chars.value.length > 0
+  if (stageId === 'audio') return sbs.value.length > 0 && (audioMode.value === 'native'
+    ? selectedVideoSupportsNativeAudio.value
+    : audioMasterStatus.value === 'locked' || (audioMasterStatus.value === 'unlocked' && !missingDialogueShots.value.length))
   if (stageId === 'export') return exportDone.value
   return false
 }
@@ -3772,6 +3840,7 @@ function goMainStage(stageId) {
     scriptStep.value = Math.min(scriptStep.value, 1)
     return
   }
+  if (stageId === 'audio' && scriptContent.value) return openAudio()
   if (productionTabs.includes(stageId)) {
     panel.value = 'production'
     prodTab.value = stageId
@@ -3791,8 +3860,8 @@ const activeSubStepKey = computed(() => {
 
 const mainProgressSteps = computed(() => [
   { id: 'script', label: t('episode.stage.script') },
+  { id: 'audio', label: audioStageName.value },
   { id: 'assets', label: t('episode.prod.assets') },
-  { id: 'audio', label: 'Produksi Audio' },
   { id: 'keyframes', label: t('keyframes.title') },
   { id: 'videos', label: t('episode.stage.videos') },
   { id: 'export', label: t('episode.stage.export') },
@@ -3813,8 +3882,7 @@ function goSubStep(key) {
     return
   }
   if (key.startsWith('prod:')) {
-    panel.value = 'production'
-    prodTab.value = key.replace('prod:', '')
+    goMainStage(key.slice(5))
     return
   }
   panel.value = 'export'
@@ -4037,6 +4105,7 @@ async function refresh() {
       try { scenes.value = await episodeAPI.scenes(ep.id) } catch { scenes.value = [] }
       try { propItems.value = await episodeAPI.props(ep.id) } catch { propItems.value = [] }
       const rawSbs = await episodeAPI.storyboards(ep.id)
+      audioMasterStatus.value = rawSbs?.[0]?.audio_master_status ?? null
       sbs.value = (rawSbs || []).map(sb => ({
         ...sb,
         title: normalizeShotText(sb.title),
@@ -4067,7 +4136,11 @@ async function refresh() {
 }
 
 function saveRaw() { episodeAPI.update(epId.value, { content: localRaw.value }); episode.value.content = localRaw.value }
-function saveScr() { episodeAPI.update(epId.value, { script_content: localScript.value }); episode.value.script_content = localScript.value }
+async function saveScr() {
+  const script = localScript.value
+  await episodeAPI.update(epId.value, { script_content: script })
+  episode.value.script_content = script
+}
 const savingRewriteInput = ref(false)
 async function doRewrite() {
   if (rn.value || savingRewriteInput.value || !epId.value) return
@@ -4083,27 +4156,50 @@ async function doRewrite() {
   }
   if (agentModeEnabled.value) return copyAgentEpisodePrompt('actionRewrite')
   const rewriteMessages = {
-    id: 'Silakan baca naskah/novel asli, tulis ulang menjadi naskah drama terformat dalam Bahasa Indonesia, lalu simpan dengan save_script.',
+    id: 'Adaptasikan seluruh sumber menjadi naskah drama bahasa Indonesia yang alami. Gunakan ## S01 | INT · Lokasi | Waktu, satu giliran Nama: "Ucapan" per baris, aksi terpisah serta [SFX] dan [BGM] sesuai adegan. Simpan dengan save_script.',
     en: 'Please read the original novel/script, rewrite it into a formatted screenplay in English, and save it with save_script.',
     ja: '原作を読み込み、日本語のフォーマット済み脚本に書き直してsave_scriptで保存してください。',
     ko: '원작을 읽고 한국어 포맷 대본으로 각색한 뒤 save_script로 저장하세요.',
     zh: '请读取剧本并改写为中文格式化剧本，然后保存',
   }
-  const currentLang = i18n.global.locale.value || 'id'
+  const currentLang = locale.value || 'id'
   const msg = rewriteMessages[currentLang] || rewriteMessages.en
-  runAgent('script_rewriter', msg, dramaId, epId.value, refresh, chatModelOverride(), chatConfigId())
+  runAgent('script_rewriter', msg, dramaId, epId.value, onScriptReady, chatModelOverride(), chatConfigId())
 }
-function skipRewrite() {
+const preparingAudio = ref(false)
+async function onScriptReady() {
+  await refresh()
+  if (panel.value === 'script' && scriptContent.value) await openAudio(false)
+}
+
+async function openAudio(saveChanges = true) {
+  if (preparingAudio.value || !epId.value) return
+  preparingAudio.value = true
+  try {
+    if (saveChanges && localScript.value.trim() && localScript.value !== scriptContent.value) await saveScr()
+    if (!sbs.value.length) {
+      const { created } = await episodeAPI.prepareAudio(epId.value)
+      await refresh()
+      if (created) toast.success(t('episode.prod.audioPrepared', { n: created }))
+    }
+    panel.value = 'production'
+    prodTab.value = 'audio'
+    return true
+  } catch (error) {
+    toastError(error)
+  } finally {
+    preparingAudio.value = false
+  }
+}
+
+async function skipRewrite() {
   const raw = (localRaw.value || rawContent.value || '').trim()
   if (!raw) {
     toast.warning(t('episode.script.rawRequired'))
     return
   }
   localScript.value = raw
-  saveScr()
-  toast.success(t('episode.script.skipDone'))
-  panel.value = 'production'
-  prodTab.value = 'assets'
+  if (await openAudio()) toast.success(t('episode.script.skipDone'))
 }
 // 资产提取：按类型独立的异步任务（后端任务表驱动），三类可并行；前端轮询状态直到完成
 // label 渲染时求值（语言切换即时生效），key 为逻辑值
@@ -4116,11 +4212,17 @@ const extractingTargets = ref([])
 const extractingLabels = computed(() => EXTRACT_TARGETS.value.filter(x => extractingTargets.value.includes(x.key)).map(x => x.label).join(t('common.listJoin')))
 function isExtracting(target) { return extractingTargets.value.includes(target) }
 
-function doExtract(target) {
+async function doExtract(target) {
   if (isExtracting(target) || !epId.value) return
   if (agentModeEnabled.value) return copyAgentEpisodePrompt('actionAssetType', { kind: target })
-  saveScr()
   extractingTargets.value.push(target)
+  try {
+    if (localScript.value !== scriptContent.value) await saveScr()
+  } catch (error) {
+    extractingTargets.value = extractingTargets.value.filter(x => x !== target)
+    toastError(error)
+    return
+  }
   episodeAPI.extract(epId.value, target, chatModelOverride(), chatConfigId())
     .then(() => pollExtractStatus(target))
     .catch(e => {
@@ -4270,6 +4372,9 @@ Karakter yang ada di episode: ${charList}
 Adegan yang ada di episode: ${sceneList}
 Properti yang ada di episode: ${propList}
 
+Tulis deskripsi, image_prompt, video_prompt dan arahan audio dalam bahasa Indonesia. Pertahankan istilah teknis, nama aset dan ucapan naskah.
+${audioMode.value === 'native' ? 'Video dengan audio bawaan. Sisakan waktu untuk pengucapan dan jeda alami.' : 'Ikuti waktu Audio Induk jika tersedia. Jangan mengarang waktu rekaman.'}
+
 Aturan format dan pengikatan (SANGAT PENTING):
 - Satu baris = satu potongan kamera. Jangan menggabungkan beberapa potongan, sudut, atau sub-shot dalam satu baris dan jangan memakai penanda 【Shot N】 di description. Pergantian penutur, reaksi, atau sudut baru menjadi baris baru.
 - Isi shot_type, angle, movement, duration, description, result, dialogue, image_prompt, dan video_prompt dengan lengkap.
@@ -4346,7 +4451,7 @@ async function genVideoPrompt(sb) {
     genMsg = `Silakan buatkan video_prompt untuk storyboard #${idx}(ID:${sb.id}). Model video: ${label}.
 Info storyboard: durasi ${sb.duration || 10}s; adegan: ${getSceneName(sb) || 'Belum diikat'}; karakter: ${charNames}; properti: ${propNames}.
 
-Panggil read_storyboard_context untuk membaca deskripsi visual (memuat sub-shot 【Shot N】 dan dialog/narasi), suasana, serta durasi. Hasilkan video_prompt dengan rentang waktu berurutan yang mengikuti aksi dan panjang dialog, mulai dari 0 hingga durasi storyboard, gunakan @NamaKarakter / @NamaAdegan / @NamaProperti, lalu simpan dengan update_storyboard. DILARANG menggunakan karakter Cina seperti 【镜头}.`
+Panggil read_storyboard_context. Tulis video_prompt dalam bahasa Indonesia untuk satu potongan kamera. Urutkan aksi dari awal hingga akhir sesuai durasi, pertahankan ucapan, (O.S.) dan waktu dialog yang tersedia. Gunakan @NamaKarakter / @NamaAdegan / @NamaProperti persis sesuai daftar. Simpan dengan update_storyboard.`
   } else if (locale.value === 'en') {
     genMsg = `Please generate video_prompt for storyboard #${idx}(ID:${sb.id}). Video model: ${label}.
 Storyboard info: duration ${sb.duration || 10}s; scene: ${getSceneName(sb) || 'None'}; characters: ${charNames}; props: ${propNames}.
@@ -4407,10 +4512,37 @@ function assetImageOptions(kind) {
   }[kind]
 }
 
+const refreshingAssets = ref(false)
+async function refreshAgentAssets() {
+  const id = epId.value
+  refreshingAssets.value = true
+  try {
+    const results = await Promise.all([episodeAPI.characters(id), episodeAPI.scenes(id), episodeAPI.props(id)])
+    if (epId.value !== id) return
+    chars.value = results[0]
+    scenes.value = results[1]
+    propItems.value = results[2]
+  } catch (error) { toastError(error) }
+  finally { refreshingAssets.value = false }
+}
+
+const missingAssetGroups = computed(() => ['character', 'scene', 'prop'].map(kind => {
+  const { items, pending } = assetImageOptions(kind)
+  const ids = items.value.filter(item => !item.image_url && !item.imageUrl && !pending.value.includes(item.id)).map(item => item.id)
+  return { kind, ids }
+}))
+const missingAssetCount = computed(() => missingAssetGroups.value.reduce((sum, group) => sum + group.ids.length, 0))
+
+function copyAssetImageTask(groups = missingAssetGroups.value) {
+  const scope = groups.filter(group => group.ids.length).map(group => group.kind + ' IDs ' + group.ids.join(', ')).join(' | ')
+  if (scope && epId.value) return copyAgentEpisodePrompt('actionImages', { scope })
+}
+
 async function createAssetImages(kind, ids) {
   const { api: assets, pending } = assetImageOptions(kind)
   const targets = ids.filter(id => !pending.value.includes(id))
   if (!targets.length) return
+  if (agentModeEnabled.value) return copyAssetImageTask([{ kind, ids: targets }])
   pending.value.push(...targets)
   const feedback = startAiFeedback('images', { n: targets.length })
   const model = bareModelName(imageModel.value) || undefined
@@ -4462,7 +4594,7 @@ function batchCharImages() { return batchAssetImages('character') }
 function batchSceneImages() { return batchAssetImages('scene') }
 function batchPropImages() { return batchAssetImages('prop') }
 function getVideoUrl(s) { return s?.video_url || s?.videoUrl || s?.composed_video_url || s?.composedVideoUrl || null }
-function getPlaybackVideoUrl(s) { return s?.composed_video_url || s?.composedVideoUrl || s?.lip_sync_video_url || s?.lipSyncVideoUrl || getVideoUrl(s) }
+function getPlaybackVideoUrl(s) { if (audioMode.value === 'native') return s?.video_url || s?.videoUrl || null; return s?.composed_video_url || s?.composedVideoUrl || s?.lip_sync_video_url || s?.lipSyncVideoUrl || getVideoUrl(s) }
 function hasVid(s) { return !!getVideoUrl(s) }
 function exportVideoUrl(s) {
   if (audioMode.value === 'native') return s?.video_url || s?.videoUrl
@@ -5483,6 +5615,7 @@ async function loadConfigs() {
     ])
     imageConfigs.value = imgCfgs || []
     videoConfigs.value = vidCfgs || []
+    if (!videoModelOptions.value.some(option => option.key === videoModel.value)) videoModel.value = ''
     textConfigs.value = txtCfgs || []
   } catch (e) { console.error('Failed to load AI configs', e) }
 }
@@ -5663,15 +5796,15 @@ Cocokkan dialog dari naskah ke nomor shot yang sesuai. Tiap shot berlangsung beb
 ATURAN OUTPUT WAJIB:
 1. Output HARUS berupa JSON array saja — mulai langsung dengan '[', tidak ada teks sebelum atau sesudahnya
 2. Format: { "shot": <nomor>, "dialogue": "<dialog>" }
-3. Format dialog: NamaKarakter: "kalimat yang diucapkan" (pisahkan antar karakter dengan \\n)
+3. Salin ucapan bahasa Indonesia sesuai naskah tanpa menambah kata atau arahan akting. Pertahankan (O.S.) dan label narator. Format dialog: NamaKarakter: "kalimat yang diucapkan" (pisahkan antar karakter dengan \\n)
 4. Shot murni visual tanpa ucapan → "dialogue": ""
 5. Total elemen harus = ${sbs.value.length} (satu per shot)
 
 CONTOH FORMAT:
 [
-  { "shot": 1, "dialogue": "" },
-  { "shot": 2, "dialogue": "Sun Jiao: \\"Nama?\\"\nJiang Chen: \\"Jiang Chen... namaku Jiang Chen.\\"" },
-  { "shot": 3, "dialogue": "Sun Jiao: \\"Jawab jujur, dari mana asalmu?\\"" }
+  {"shot":1,"dialogue":""},
+  {"shot":2,"dialogue":"Rani: \\"Sudah pulang?\\""},
+  {"shot":3,"dialogue":"Raka (O.S.): \\"Baru sampai.\\""}
 ]
 
 OUTPUT JSON:
@@ -7665,7 +7798,9 @@ function dataURLtoFile(dataurl, filename) {
 .prod-section-bar { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
 
 /* 资产栏动作：提取（虚线中性）与批量生成（强调色）视觉分组 */
-.asset-bar-actions { align-items: center; }
+.asset-bar-actions { align-items: center; flex-wrap: wrap; }
+.asset-mcp-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 16px; background: var(--surface-container); font-size: 12px; }
+.asset-mcp-bar .dim { flex: 1 1 240px; }
 .asset-bar-divider { width: 1px; height: 16px; margin: 0 4px; background: var(--surface-outline-strong); }
 .asset-btn-extract {
   background: transparent;

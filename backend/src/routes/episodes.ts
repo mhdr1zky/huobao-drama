@@ -14,7 +14,8 @@ import { canCancelVideoTask } from '../services/generation.js'
 import { canContinueScene, incomingSceneAnchor, resolveSceneAnchor, sceneAnchorTarget } from '../services/scene-anchor.js'
 import { reviewRenderInputs } from '../services/render-input-review.js'
 import { episodeKeyframeReviews } from '../services/keyframe-review.js'
-import { getEpisodeAudioRevision } from '../services/episode-audio.js'
+import { prepareAudio } from '../services/prepare-audio.js'
+import { getEpisodeAudioRevision, matchesLockedShot } from '../services/episode-audio.js'
 import episodeReviews from './episode-reviews.js'
 import episodeAudio from './episode-audio.js'
 import multishot from './multishot.js'
@@ -23,6 +24,14 @@ const app = new Hono()
 app.route('/:id/reviews', episodeReviews)
 app.route('/:id/audio-master', episodeAudio)
 app.route('/:id/multishot', multishot)
+
+app.post('/:id/prepare-audio', c => {
+  try {
+    return success(c, { created: prepareAudio(Number(c.req.param('id'))) })
+  } catch (err) {
+    return badRequest(c, err instanceof Error ? err.message : 'Gagal menyiapkan audio')
+  }
+})
 
 // POST /episodes — Create a new episode
 app.post('/', async (c) => {
@@ -271,9 +280,14 @@ app.get('/:episode_id/storyboards', async (c) => {
     return previous ? (canContinueScene(previous, row) ? previous.lastFrameImage || undefined : undefined) : incoming
   })
   const keyframeReviews = episodeKeyframeReviews(episodeId, rows)
+  const revision = getEpisodeAudioRevision(episodeId)
+  const timeline = new Map(revision?.timeline.map(item => [item.shotId, item]))
+  const audioStatus = !revision ? 'unlocked'
+    : timeline.size === rows.length && rows.every(row => matchesLockedShot(row, timeline.get(row.id))) ? 'locked' : 'stale'
 
   return success(c, rows.map((row, index) => ({
     ...toSnakeCase(row),
+    audio_master_status: audioStatus,
     keyframe_review: keyframeReviews.get(row.id),
     previous_shot_anchor_image: incomingFrames[index],
     continuity_first_frame_image: row.firstFrameImage || row.visualContinuity?.customOpening ? undefined : incomingFrames[index],

@@ -27,6 +27,9 @@
         <AppRestartButton class="nav-link" />
       </nav>
 
+      <ModelSelect class="header-workflow" v-model="h3Workflow"
+        :label="t('episode.topbar.renderWorkflow') + ' H3'"
+        :options="h3WorkflowOptions" hide-default />
       <div class="header-right">
         <a
           class="github-link"
@@ -64,6 +67,7 @@ import brandLogo from '~/assets/brand-logo.png'
 
 const { t } = useI18n()
 const route = useRoute()
+const { h3Workflow, h3WorkflowOptions } = useH3Workflow()
 const showBrandImage = ref(true)
 
 // 渲染时求值，语言切换即时生效（不能模块级常量固化）
@@ -112,6 +116,7 @@ watch(() => route.path, checkAiConfigs)
 }
 
 .header-left { display: flex; align-items: center; min-width: 0; }
+.header-workflow { grid-column: 1 / -1; justify-content: center; }
 
 .brand {
   display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 44px;
@@ -242,7 +247,7 @@ watch(() => route.path, checkAiConfigs)
 /* Content */
 .content { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
 
-@media (min-width: 48rem) {
+@media (min-width: 64rem) {
   .header { display: flex; height: 60px; padding: 0 24px; gap: 24px; }
   .brand { gap: 11px; }
   .brand-sub { display: block; }

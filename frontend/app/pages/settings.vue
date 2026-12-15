@@ -897,6 +897,7 @@ import { confirmUnifiedLanguage } from '~/composables/useUnifiedLanguage'
 
 const { t, locale } = useI18n()
 const route = useRoute()
+const addVideo = ['minimax', 'vastai'].includes(route.query.addVideo) && route.query.addVideo
 
 const efficiencyExpanded = ref(true)
 const showBrandImage = ref(true)
@@ -1566,7 +1567,7 @@ onMounted(() => {
   loadAllSkills()
   loadAgentPrompt(selectedAgent.value)
   loadStylePresets()
-  if (route.query.addVideo === 'minimax') startAddCfg('video', 'minimax')
+  if (addVideo) startAddCfg('video', addVideo)
 })
 
 // ===== 应用内引导（设置页）：快捷配置 + 手动模板两步 =====
@@ -1575,7 +1576,7 @@ const SETTINGS_TOUR = [
   { element: '.nav-item:has(.lucide-cpu), .nav-item:nth-of-type(1)', titleKey: 'tour.settings.nav.title', descKey: 'tour.settings.nav.desc', popoverSide: 'right' },
 ]
 onMounted(() => {
-  if (route.query.addVideo !== 'minimax') setTimeout(() => autoTour('settings', SETTINGS_TOUR, t), 800)
+  if (!addVideo) setTimeout(() => autoTour('settings', SETTINGS_TOUR, t), 800)
 })
 function replaySettingsTour() { startTour('settings', SETTINGS_TOUR, t) }
 

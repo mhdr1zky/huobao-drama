@@ -9,7 +9,7 @@
             </div>
             <div>
               <h2 class="prompt-title">Prompt Siap Pakai untuk AI Chat Gratisan</h2>
-              <p class="prompt-subtitle">Jalankan di ChatGPT, Claude, Gemini, atau DeepSeek tanpa perlu token API</p>
+              <p class="prompt-subtitle">{{ currentTab === 'images' ? 'Gunakan AI Chat yang mendukung pembuatan gambar.' : 'Jalankan di ChatGPT, Claude, Gemini, atau DeepSeek tanpa perlu token API' }}</p>
             </div>
           </div>
           <button type="button" class="btn-icon" @click="emit('close')" aria-label="Tutup">
@@ -29,7 +29,17 @@
           </button>
         </div>
 
-        <div class="prompt-instructions">
+        <div v-if="currentTab === 'images'" class="image-options">
+          <select v-model="imageScope" aria-label="Pilih aset gambar">
+            <option value="missing">Belum ada gambar ({{ missingImages.length }})</option>
+            <option value="all">Semua aset ({{ imageBriefs.length }})</option>
+            <option v-for="entry in imageBriefs" :key="imageKey(entry)" :value="imageKey(entry)">
+              {{ imageLabel(entry) }} {{ hasImage(entry) ? '✓' : '' }}
+            </option>
+          </select>
+          <span>Tempel di AI Chat, lalu unggah setiap gambar ke aset yang sesuai. Jika chat hanya membuat satu gambar, pilih aset satu per satu.</span>
+        </div>
+        <div v-else class="prompt-instructions">
           <div class="instruction-step">
             <span class="step-num">1</span>
             <span>Salin prompt lengkap di bawah ini</span>
@@ -50,6 +60,7 @@
               class="prompt-textarea"
               readonly
               :value="fullPromptText"
+              :placeholder="imageBriefs.length ? 'Semua gambar tersedia. Pilih Semua aset untuk melihat prompt.' : 'Tambahkan data aset terlebih dahulu.'"
               ref="textareaRef"
             ></textarea>
           </div>
@@ -57,11 +68,12 @@
 
         <div class="prompt-footer">
           <div class="footer-meta">
-            <span>Panjang teks sumber: <strong>{{ sourceTextLength }}</strong> karakter</span>
+            <span v-if="currentTab === 'images'">{{ selectedImages.length }} gambar · {{ fullPromptText.length }} karakter</span>
+            <span v-else>Panjang teks sumber: <strong>{{ sourceTextLength }}</strong> karakter</span>
           </div>
           <div class="footer-actions">
             <button type="button" class="btn" @click="emit('close')">Tutup</button>
-            <button type="button" class="btn btn-primary" @click="copyPrompt">
+            <button type="button" class="btn btn-primary" :disabled="!fullPromptText" @click="copyPrompt">
               <Copy v-if="!copied" :size="15" />
               <Check v-else :size="15" />
               {{ copied ? 'Berhasil Disalin!' : 'Salin Prompt Lengkap' }}
@@ -81,12 +93,16 @@ import { writeClipboardText } from '~/utils/clipboard'
 
 const props = defineProps({
   open: { type: Boolean, default: false },
+  audioMode: { type: String, default: 'separate' },
   defaultType: { type: String, default: 'rewrite' }, // 'rewrite' | 'characters' | 'scenes' | 'props' | 'all' | 'storyboards'
   rawContent: { type: String, default: '' },
   scriptContent: { type: String, default: '' },
   characters: { type: Array, default: () => [] },
   scenes: { type: Array, default: () => [] },
   propsList: { type: Array, default: () => [] },
+  imageBriefs: { type: Array, default: () => [] },
+  imageStyle: String,
+  imageRatio: String,
 })
 
 const emit = defineEmits(['close'])
@@ -94,9 +110,21 @@ const emit = defineEmits(['close'])
 const currentTab = ref(props.defaultType || 'rewrite')
 const copied = ref(false)
 const textareaRef = ref(null)
+const imageScope = ref('missing')
+const imageKey = ({ kind, item }) => kind + '-' + item.id
+const imageLabel = ({ kind, item }) => kind + ' #' + item.id + ' — ' + (item.location || item.name)
+const hasImage = ({ item }) => Boolean(item.image_url || item.imageUrl)
+const missingImages = computed(() => props.imageBriefs.filter(entry => !hasImage(entry)))
+const selectedImages = computed(() => {
+  if (imageScope.value === 'missing') return missingImages.value
+  if (imageScope.value === 'all') return props.imageBriefs
+  return props.imageBriefs.filter(entry => imageKey(entry) === imageScope.value)
+})
+watch([currentTab, imageScope], () => { copied.value = false })
 
 watch(() => props.open, (val) => {
   if (val && props.defaultType) {
+    imageScope.value = 'missing'
     currentTab.value = props.defaultType
   }
   copied.value = false
@@ -105,6 +133,7 @@ watch(() => props.open, (val) => {
 const availableTabs = [
   { key: 'rewrite', label: '1. Tulis Ulang Naskah' },
   { key: 'all', label: 'All-in-One (Semua Aset)' },
+  { key: 'images', label: 'Gambar Aset' },
   { key: 'characters', label: 'Karakter Saja' },
   { key: 'scenes', label: 'Adegan Saja' },
   { key: 'props', label: 'Properti Kunci' },
@@ -119,6 +148,26 @@ const sourceTextLength = computed(() => {
 })
 
 const fullPromptText = computed(() => {
+  if (currentTab.value === 'images') {
+    if (!selectedImages.value.length) return ''
+    const direction = {
+      Karakter: 'Tampilkan seluruh tubuh dengan siluet jelas dan latar studio netral. Pertahankan ciri wajah, kostum, dan aksesori. Untuk kelompok, tampilkan variasi anggota dalam satu komposisi.',
+      Lokasi: 'Buat establishing shot tanpa tokoh. Perjelas tata ruang, kedalaman, arah cahaya dan posisi benda untuk kontinuitas adegan.',
+      Properti: 'Tampilkan objek utuh dari sudut tiga perempat dengan detail bahan dan jejak pemakaian. Pertahankan jumlah benda dalam set. Gunakan latar sederhana tanpa orang.',
+    }
+    const blocks = selectedImages.value.map(entry => {
+      const { kind, item } = entry
+      const final = item.final_prompt || item.finalPrompt
+      const details = [item.appearance, item.styling, item.time, item.lighting, item.description, item.prompt]
+      return [imageLabel(entry), final || direction[kind], ...new Set(details.filter(Boolean))].join('\n')
+    })
+    return [
+      'Buat ' + blocks.length + ' gambar referensi produksi. Hasilkan satu file gambar terpisah untuk setiap entri. Jangan gabungkan aset berbeda dalam kolase. Jangan cetak judul, ID, atau watermark pada gambar.',
+      'Gaya visual: ' + props.imageStyle + '. Rasio: ' + props.imageRatio + '. Jaga konsistensi palet, bahan dan desain benda yang muncul di beberapa gambar. Utamakan instruksi prompt final jika tersedia.',
+      'Jika ada batas jumlah gambar, kerjakan berurutan dan beri tahu ID terakhir yang selesai agar saya bisa meminta lanjut.',
+      ...blocks,
+    ].join('\n\n')
+  }
   const raw = (props.rawContent || props.scriptContent || '').trim() || '[TEMPELKAN TEKS MENTAH DI SINI]'
   const script = (props.scriptContent || props.rawContent || '').trim() || '[TEMPELKAN NASKAH SKENARIO DI SINI]'
 
@@ -132,8 +181,11 @@ Anda adalah penulis skenario (screenwriter) profesional spesialis drama pendek. 
    (Contoh: ## S01 | INT · Ruang Tamu Mewah | Malam atau ## S02 | EXT · Taman Kota | Pagi)
 2. Deskripsi Aksi: Ditulis dalam paragraf alami tanpa istilah teknis kamera (jangan tulis 'Close-up', 'Pan', 'Tilt'). Fokus pada tindakan karakter, ekspresi, dan suasana visual.
 3. Dialog Karakter WAJIB mengikuti format:
-   Nama Karakter: (kondisi emosi/ekspresi) Dialog yang diucapkan
-   (Contoh: Rangga: (menatap tajam, menahan amarah) Bukankah sudah kubilang jangan pernah temui dia lagi?!)
+   Nama Karakter: "Ucapan"
+   Letakkan ekspresi, intonasi, dan gerak dalam paragraf aksi tersendiri. Gunakan nama yang konsisten dan satu penutur per baris. Contoh:
+   Rangga menahan amarah. Suaranya merendah.
+   Rangga: "Bukankah sudah kubilang jangan pernah temui dia lagi?"
+   Rangga (O.S.): "Tunggu."
 4. Sesuaikan durasi dengan dialog, aksi, reaksi, dan jeda. Perjelas posisi awal tokoh, urutan gerak atau interaksi, serta keadaan akhir yang dibawa ke adegan berikutnya.
 5. Pertahankan rangkaian peristiwa sampai akhir, identitas pembicara, urutan dialog, hubungan, dan waktu pengungkapan informasi. Tambah detail yang sesuai dengan kejadian dan latar sumber.
 6. Hindari kata-kata vulgar, kekerasan ekstrem, atau istilah sensitif yang memicu sensor.
@@ -264,19 +316,21 @@ ${charsList}
 [DAFTAR ADEGAN/LOKASI RESMI PROYEK]
 ${scenesList}
 
+${props.audioMode === 'native' ? 'Video dengan audio bawaan. Beri waktu untuk pengucapan bahasa Indonesia dan jeda. Jangan menambahkan ucapan pada shot hening.' : 'Audio terpisah. Pertahankan waktu Audio Induk jika tersedia. Jangan mengarang timestamp audio.'}
+
 [ATURAN PEMECAHAN STORYBOARD - KETAT]
 1. Pecah naskah mengikuti perubahan aksi dan reaksi dalam satu lokasi per shot. Sediakan waktu yang cukup untuk ucapan dan jeda.
-2. Variasikan Jenis Shot (shot_type): Close-up (emosi wajah/detail), Medium Shot (interaksi tubuh/dialog), Wide Shot (establishing/suasana latar), Over-the-shoulder (percakapan 2 orang).
+2. Satu potongan kamera per shot. Untuk dialog tokoh, pilih Medium Close-up, Close-up atau Extreme Close-up. Pisahkan pergantian penutur. Gunakan Wide Shot hanya saat tidak ada dialog.
 3. Tentukan Sudut Kamera (angle): Eye-level, Low angle, High angle, Dutch angle.
 4. Tentukan Pergerakan Kamera (movement): Static, Slow zoom in, Pan left, Pan right, Tracking shot, Tilt up, Tilt down.
 5. Sebutkan karakter (characters) yang tampak dalam frame untuk setiap shot (cocokkan dengan nama karakter resmi).
 6. Deskripsi (description): Jelaskan dalam Bahasa Indonesia keadaan fisik saat shot dibuka, lalu aksi dan dialog sesuai urutan naskah. Nyatakan keadaan yang bertahan jika terlihat dan penting bagi cerita.
 7. Suasana (atmosphere): Deskripsikan mood visual dan pencahayaan (misal: "Tegang, remang dengan sorotan lampu jalan", "Hangat bernuansa emas matahari sore").
-8. Prompt Gambar (image_prompt): Tulis dalam BAHASA INGGRIS dan gambarkan keadaan pada frame pembuka.
-9. Prompt Video (video_prompt): Tulis dalam BAHASA INGGRIS. Nyatakan keadaan awal, perubahan sesuai urutan aksi, dan keadaan akhir jika penting bagi kelanjutan. Contoh untuk shot pelepasan tali: "Open on both wrists still bound by an intact rope. Show the rope being cut, then show the freed wrists."
+8. Prompt Gambar (image_prompt): Tulis dalam bahasa Indonesia dan gambarkan keadaan pada frame pembuka.
+9. Prompt Video (video_prompt): Tulis dalam bahasa Indonesia. Nyatakan keadaan awal, urutan aksi, dan keadaan akhir. Pertahankan nama aset, ID, dan penanda teknis.
 10. Durasi (duration): Angka bulat detik yang memuat seluruh aksi, dialog, dan jeda shot.
 11. Hasil visual (result): Catat keadaan fisik yang penting pada frame akhir. Cek setiap sambungan dalam aksi yang berlanjut. Pertahankan keadaan terakhir saat karakter atau properti muncul kembali setelah potongan ke subjek lain. Jika tali baru dipotong di shot berikutnya, simpul tetap utuh sepanjang shot sekarang.
-12. Dialog (dialogue): Salin ucapan sesuai pembicara dan urutan. Tulis satu giliran per baris dengan format Nama: "Ucapan". Isi string kosong untuk shot tanpa ucapan.
+12. Dialog (dialogue): Salin persis ucapan dari naskah tanpa arahan akting. Pertahankan (O.S.) dan label narator. Tulis satu giliran per baris dengan format Nama: "Ucapan". Isi string kosong untuk shot tanpa ucapan.
 13. Efek suara (sound_effect): Pindahkan cue [SFX] ke detik terjadinya di shot. Jaga kesinambungan ambience antar-shot selama sumbernya masih terdengar. Untuk naskah tanpa cue, ambil bunyi dari aksi atau latar yang sudah jelas. Pisahkan dialog, narasi, dan musik. Gunakan SILENCE jika seluruh shot sengaja tanpa efek dan suara latar.
 14. Musik (bgm_prompt): Pindahkan cue [BGM] sesuai alur dan waktu shot. Nyatakan bila motif masuk, berlanjut, atau memudar. Jaga musik di bawah dialog. Gunakan NO_MUSIC untuk shot yang sengaja tanpa musik.
 15. Ikuti wajah, proporsi, gaya rambut, dan kostum terakhir yang ditetapkan untuk tokoh. Pakaian atau ekspresi bisa berubah sesuai naskah dengan nama dan identitas yang sama. Jaga bibir pendengar diam. Untuk ucapan tokoh di luar frame, gunakan Nama (O.S.): "Ucapan".
@@ -302,8 +356,8 @@ Keluarkan HANYA JSON murni (Strict JSON) tanpa teks pendahuluan, tanpa penjelasa
       "bgm_prompt": "NO_MUSIC",
       "result": "Keadaan fisik yang terlihat pada frame akhir",
       "atmosphere": "Suasana dan pencahayaan",
-      "image_prompt": "Cinematic film still of ...",
-      "video_prompt": "Slow camera zoom in on ...",
+      "image_prompt": "Bingkai pembuka memperlihatkan ruang arsip yang remang.",
+      "video_prompt": "Kamera perlahan mendekati laci yang terbuka.",
       "duration": 4
     }
   ]
@@ -437,6 +491,9 @@ async function copyPrompt() {
   color: var(--text-2, #999);
   margin: 2px 0 0;
 }
+.image-options { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px 20px; font-size: 12px; }
+.image-options span { flex: 1 1 220px; }
+.image-options select { max-width: 100%; padding: 8px; background: var(--bg-0, #141418); color: var(--text-1, white); border-radius: 6px; }
 .prompt-nav {
   display: flex;
   gap: 6px;

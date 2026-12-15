@@ -66,9 +66,11 @@ export function nativeAudioPrompt(shot, characters, language = 'id') {
     .map(c => `${c.name}: ${c.voice_direction || c.voiceDirection || 'Natural, clear voice; keep the same timbre and accent across shots.'}`)
   return [
     '[NATIVE VIDEO AUDIO — ECONOMY MODE]',
-    `Generate picture and synchronized sound together. Spoken language: ${language}.`,
+    `Generate picture and synchronized sound together. Spoken language: ${language === 'id' ? 'Bahasa Indonesia (Indonesian)' : language}.`,
+    language === 'id' ? 'Use natural Indonesian pronunciation and conversational rhythm. Speak the supplied lines verbatim. Never translate names, read stage directions or add filler.' : '',
     'Keep character voices consistent across shots. Match visible mouth movements to the exact spoken dialogue. Do not read speaker labels or bracketed emotion directions aloud.',
     'Only the current on-screen speaker articulates. Keep the listeners’ lips at rest and preserve pauses. Off-screen narration does not move any visible character’s lips.',
+    Number(shot.duration) > 0 ? `Target length: ${Number(shot.duration)} seconds. Leave a brief lead-in and a clean ending. Speak each line once, in order, at a natural pace.` : '',
     voices.length ? `VOICE CAST:\n${voices.join('\n')}` : '',
     dialogue ? `EXACT DIALOGUE (no extra lines):\n${dialogue}` : 'NO SPEECH: this shot has no dialogue. Do not invent narration or dialogue.',
     offscreenTurns.length ? `Off-screen dialogue turns: ${offscreenTurns.join(', ')}. Keep every visible mouth at rest for these turns. (O.S.) is a direction and is never spoken.` : '',
@@ -83,6 +85,7 @@ export function nativeAudioPrompt(shot, characters, language = 'id') {
 export function supportsNativeAudio(provider, model) {
   const value = (model || '').toLowerCase()
   return (provider === 'volcengine' && value.includes('seedance-2'))
+    || (['vastai', 'comfyui'].includes(provider) && /^minimax-h3(?:-multishot|-prism)?$/.test(value))
     || (provider === 'minimax' && value.startsWith('minimax-h3'))
     || (provider === 'aliyun' && ['wan3.0-video', 'wan3.0-video-prime'].includes(value))
 }

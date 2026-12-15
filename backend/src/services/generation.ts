@@ -1,3 +1,4 @@
+import { nativeScene, sceneKey, checkTake, prismMediaError } from '../../../shared/native-scene.mjs'
 import { requireDirectGeneration } from '../mcp/connection.js'
 /**
  * 统一生成任务服务 — 图片/视频生成共用 sys_task 表与同一条生命周期：
@@ -232,6 +233,9 @@ async function submitVideo(params: GenerateVideoParams): Promise<number> {
     let lipSync: { dialogue: string; timings?: DialogueTiming[]; silentShot: boolean } | undefined
     let dialogueAudioVersion: string | null | undefined
     let episodeAudioRevision: string | undefined
+    let prismNativeAudio = false
+    let prismScene: string | undefined
+    let sceneMode: string | undefined
     if (params.multishot) {
       const plan = params.multishot
       await verifyMultishotMedia(plan)
@@ -245,11 +249,26 @@ async function submitVideo(params: GenerateVideoParams): Promise<number> {
       const shot = db.select().from(schema.storyboards).where(eq(schema.storyboards.id, params.storyboardId)).get()
       const episode = shot && db.select().from(schema.episodes).where(eq(schema.episodes.id, shot.episodeId)).get()
       dramaId = episode?.dramaId ?? dramaId
+      sceneMode = episode?.audioMode || 'separate'
       facialContinuity = shot?.facialContinuity
       visualContinuity = shot?.visualContinuity
       if (shot && episode?.audioMode === 'native') {
         if (!supportsNativeAudio(config.provider, params.model || config.model)) {
-          throw new Error('Mode hemat memerlukan model video bersuara: Seedance 2.0, MiniMax H3, atau Wan 3.0. Untuk RunPod/ComfyUI gunakan mode audio terpisah atau ekspor PDF ke generator video bersuara.')
+          throw new Error('Mode hemat memerlukan MiniMax H3 PRISM, MiniMax H3 API, Seedance 2.0, atau Wan 3.0.')
+        }
+        prismNativeAudio = ['vastai', 'comfyui'].includes(config.provider)
+        if (prismNativeAudio) {
+          if (isLipSync || params.blenderSequenceDir || (params.workflowPreset && params.workflowPreset !== 'h3_audio_driven')) {
+            throw new Error('Audio bawaan H3 memerlukan PRISM 8 langkah.')
+          }
+          const plan = nativeScene(shot)
+          if (params.duration != null && Number(params.duration) !== plan.seconds) {
+            throw new Error('Durasi adegan berubah. Muat ulang sebelum render PRISM.')
+          }
+          params.duration = plan.seconds
+          prismScene = sceneKey(shot)
+          params.workflowPreset = 'h3_audio_driven'
+          params.drivenAudioUrl = undefined
         }
         const characters = db.select({ name: schema.characters.name, voiceDirection: schema.characters.voiceDirection })
           .from(schema.characters).innerJoin(schema.episodeCharacters, eq(schema.episodeCharacters.characterId, schema.characters.id))
@@ -364,6 +383,8 @@ async function submitVideo(params: GenerateVideoParams): Promise<number> {
       firstFrameUrl: params.firstFrameUrl,
       openingReference: params.openingReference,
       dialogueAudioVersion,
+      prismNativeAudio,
+      prismScene, sceneMode,
       episodeAudioRevision,
       multishot: params.multishot,
       lastFrameUrl: params.lastFrameUrl,
@@ -817,7 +838,7 @@ async function hasNewerImageTask(record: SysTaskRecord, condition: SQL<unknown>,
 
 async function handleVideoComplete(record: SysTaskRecord, videoUrl: string, duration: number | null | undefined) {
   // 先落库地址与实际时长；后续下载失败仍可恢复，且不重新提交生成。
-  const params = { ...parseTaskParams(record.params), resultDuration: duration }
+  const params: Record<string, any> = { ...parseTaskParams(record.params), resultDuration: duration }
   await db.update(schema.sysTask).set({ resultUrl: videoUrl, params: JSON.stringify(params),
     stage: 'downloading', status: 'processing', errorCode: null, errorMsg: null, updatedAt: now() })
     .where(eq(schema.sysTask.id, record.id))
@@ -832,6 +853,11 @@ async function handleVideoComplete(record: SysTaskRecord, videoUrl: string, dura
     db.transaction(tx => {
       const newer = record.storyboardId ? tx.select({ id: schema.sysTask.id }).from(schema.sysTask)
         .where(and(eq(schema.sysTask.storyboardId, record.storyboardId), eq(schema.sysTask.type, 'video'), gt(schema.sysTask.id, record.id))).get() : null
+      if (record.storyboardId && !newer && params.sceneMode) {
+        const current = tx.select().from(schema.storyboards).where(eq(schema.storyboards.id, record.storyboardId)).get()
+        const ep = current && tx.select().from(schema.episodes).where(eq(schema.episodes.id, current.episodeId)).get()
+        if (!current || !ep || checkTake(params, ep.audioMode, current)) throw new Error('Mode audio berubah. Render ulang adegan.')
+      }
       if (record.storyboardId && !newer) tx.update(schema.storyboards)
         .set({ videoUrl: localPath, updatedAt: now(),
           composedVideoUrl: sql`CASE WHEN ${schema.storyboards.videoUrl} IS ${localPath} THEN ${schema.storyboards.composedVideoUrl} ELSE NULL END`,
@@ -1120,7 +1146,7 @@ async function runComfyWorkflowTask(
         ? record.taskId : undefined)
     if (!promptId) {
       if (!checkedNodes) {
-        const nodes = await inspectComfyNodes(config.baseUrl, config.apiKey, preset, Boolean(fullAudioAbs))
+        const nodes = await inspectComfyNodes(config.baseUrl, config.apiKey, preset, Boolean(fullAudioAbs), undefined, params.prismNativeAudio)
         if (!nodes.ok) throw new Error(`Pod ComfyUI belum memiliki node wajib untuk ${preset}: ${nodes.missing.join(', ')}`)
         checkedNodes = true
       }
@@ -1218,6 +1244,7 @@ async function runComfyWorkflowTask(
         prompt: isH3 ? prompt.replace(/@图片(\d+)/g, '<Picture $1>') : prompt,
         uploadedImages,
         openingImageIndex,
+        nativeAudio: params.prismNativeAudio,
         uploadedAudio,
         uploadedVideo,
         sequenceDir: params.blenderSequenceDir ? resolveMediaAbsPath(params.blenderSequenceDir) : undefined,
@@ -1340,6 +1367,10 @@ async function runComfyWorkflowTask(
     }
   }
   await concatAndRemuxComfyChunks(chunkVideos, fullAudioAbs, finalAbs, outputSize, audioSegmentDurations)
+  if (params.prismNativeAudio) {
+    const issue = prismMediaError(await probeMedia(finalAbs), chunks[0].frameCount)
+    if (issue) throw new ComfyRenderError(issue)
+  }
   const localRel = `static/videos/${finalName}`
   await extractVideoPoster(localRel)
   if (multishot) {
@@ -1354,6 +1385,11 @@ async function runComfyWorkflowTask(
     const newer = record.storyboardId ? tx.select({ id: schema.sysTask.id }).from(schema.sysTask)
       .where(and(eq(schema.sysTask.storyboardId, record.storyboardId), eq(schema.sysTask.type, 'video'), gt(schema.sysTask.id, record.id))).get() : null
     const shot = record.storyboardId ? tx.select().from(schema.storyboards).where(eq(schema.storyboards.id, record.storyboardId)).get() : undefined
+    if (shot && !newer && params.sceneMode) {
+      const ep = tx.select().from(schema.episodes).where(eq(schema.episodes.id, shot.episodeId)).get()
+      const issue = checkTake(params, ep?.audioMode, shot)
+      if (issue) throw new ComfyRenderError(issue + ' Render ulang adegan. Video sebelumnya dipertahankan.')
+    }
     const activeRevision = shot && getEpisodeAudioRevision(shot.episodeId)
     const lockedInput = activeRevision?.timeline.find(item => item.shotId === shot?.id)
     const matchesLock = activeRevision

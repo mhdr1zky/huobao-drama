@@ -1,3 +1,4 @@
+import { checkTake } from '../../../shared/native-scene.mjs'
 /**
  * FFmpeg 多镜头拼接 — 将所有生成后的镜头视频拼接为一集
  */
@@ -176,6 +177,17 @@ export async function mergeEpisodeVideos(
     .filter(c => Boolean(c.url)) as { sb: typeof storyboards[number]; url: string }[]
 
   if (clips.length === 0) throw new Error('所选镜头还没有可拼接的视频')
+  if (nativeAudio && clips.length !== storyboards.length) {
+    throw new Error('Video native belum lengkap. Render shot yang kosong atau pilih hanya shot yang siap.')
+  }
+  for (const { sb, url } of clips) {
+    const source = db.select({ params: schema.sysTask.params }).from(schema.sysTask)
+      .where(and(eq(schema.sysTask.storyboardId, sb.id), eq(schema.sysTask.type, 'video'),
+        eq(schema.sysTask.localPath, url))).get()
+    if (!source?.params) continue // Imports and legacy videos may lack render metadata.
+    const issue = checkTake(JSON.parse(source.params), episode?.audioMode, sb)
+    if (issue) throw new Error(`Shot #${sb.storyboardNumber}: ${issue} Render ulang sebelum menggabungkan.`)
+  }
   if (lockedAudio && clips.length !== storyboards.length) {
     const ready = new Set(clips.map(({ sb }) => sb.id))
     const missing = storyboards.filter(sb => !ready.has(sb.id)).map(sb => sb.storyboardNumber).join(', ')

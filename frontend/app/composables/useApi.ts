@@ -91,6 +91,7 @@ export const episodeAPI = {
   scenes: (id: number) => api.get(`/episodes/${id}/scenes`),
   props: (id: number) => api.get(`/episodes/${id}/props`),
   storyboards: (id: number) => api.get(`/episodes/${id}/storyboards`),
+  prepareAudio: (id: number) => api.post<{ created: number }>(`/episodes/${id}/prepare-audio`, {}),
   audioMaster: (id: number) => api.get<EpisodeAudioState>(`/episodes/${id}/audio-master`),
   lockAudioMaster: (id: number, data: { version: string; audioUrl: string; audioName: string; shots: EpisodeAudioShot[] }) =>
     api.put<EpisodeAudioState>(`/episodes/${id}/audio-master`, data),

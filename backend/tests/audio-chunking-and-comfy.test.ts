@@ -3,6 +3,21 @@ import assert from 'node:assert/strict'
 import { alignFrameCount17kPlus5, computeChunkSplitPoints, parseSilenceDetectOutput } from '../src/services/audio-chunking.js'
 import { buildComfyWorkflowGraph, cancelComfyVideo, ComfyRenderError, ComfyTrackingError, getComfyVideoSize, inspectComfyNodes, PI_H3_PRESET, pollComfyVideo, uploadMediaToComfyUI } from '../src/services/comfyui-client.js'
 import { VastAIVideoAdapter } from '../src/services/adapters/vastai-video.js'
+import { nativeAudioPrompt, supportsNativeAudio } from '../../shared/video-audio.mjs'
+
+test('PRISM native audio decodes sampler audio with dialogue, effects and music', async () => {
+  assert.equal(supportsNativeAudio('vastai', 'MiniMax-H3-Multishot'), true)
+  assert.equal(supportsNativeAudio('vastai', 'Wan-2.1-Multishot'), false)
+  const prompt = nativeAudioPrompt({ dialogue: 'Rani: Halo!', sound_effect: 'Rain', bgm_prompt: 'Piano' }, [], 'id')
+  const graph = await buildComfyWorkflowGraph('h3_audio_driven', { nativeAudio: true, prompt })
+  assert.match(graph.ref_0.inputs.prompt, /Halo![\s\S]*Rain[\s\S]*Piano/)
+  assert.equal(graph.aud_ctrl, undefined)
+  assert.equal(graph.aud_0, undefined)
+  assert.deepEqual(graph.decode_audio, { class_type: 'VAEDecodeAudio', inputs: { samples: ['sampler', 0], vae: ['vae_audio', 0] } })
+  assert.deepEqual(graph.combine.inputs.audio, ['decode_audio', 0])
+  await assert.rejects(buildComfyWorkflowGraph(PI_H3_PRESET, { nativeAudio: true }), /PRISM/)
+  await assert.rejects(buildComfyWorkflowGraph('h3_audio_driven', { nativeAudio: true, uploadedAudio: 'voice.wav' }), /PRISM/)
+})
 
 test('alignFrameCount17kPlus5 always returns N = 17*k + 5', () => {
   for (const sec of [1.2, 4.5, 10.0, 14.0]) {

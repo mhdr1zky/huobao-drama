@@ -252,12 +252,14 @@ export async function inspectComfyNodes(
   preset: ComfyWorkflowPreset,
   requiresAudio = true,
   signal = AbortSignal.timeout(30_000),
+  nativeAudio = false,
 ): Promise<{ ok: boolean; missing: string[] }> {
   const headers: Record<string, string> = {}
   if (apiKey) headers['Authorization'] = `Bearer ${apiKey}`
 
   const required = (REQUIRED_NODES[preset] || []).filter(node =>
     !isH3Workflow(preset) || requiresAudio || !['LoadAudio', 'MiniMaxH3AudioLatentControlT8'].includes(node))
+  if (nativeAudio) required.push('VAEDecodeAudio')
   const checked = await Promise.all(required.map(async node => {
     const url = joinProviderUrl(baseUrl, '', `/object_info/${encodeURIComponent(node)}`)
     const fetchNode = async () => {
@@ -299,6 +301,7 @@ export async function buildComfyWorkflowGraph(
     uploadedImages?: string[]
     openingImageIndex?: number
     uploadedAudio?: string
+    nativeAudio?: boolean
     uploadedVideo?: string
     sequenceDir?: string
     frameCount?: number
@@ -312,6 +315,9 @@ export async function buildComfyWorkflowGraph(
   const raw = await fs.readFile(templatePath, 'utf-8')
   const graph = JSON.parse(raw) as Record<string, any>
   let prompt = inputs.prompt
+  if (inputs.nativeAudio && (preset !== 'h3_audio_driven' || inputs.uploadedAudio)) {
+    throw new Error('Audio bawaan memerlukan PRISM tanpa audio penggerak.')
+  }
 
   if (isH3Workflow(preset)) {
     delete graph.img_0
@@ -333,7 +339,15 @@ export async function buildComfyWorkflowGraph(
       delete graph.aud_0
       delete graph.aud_ctrl
       graph.sampler.inputs.latent_image = ['ref_0', 1]
-      delete graph.combine.inputs.audio
+      if (inputs.nativeAudio) {
+        graph.decode_audio = {
+          class_type: 'VAEDecodeAudio',
+          inputs: { samples: ['sampler', 0], vae: ['vae_audio', 0] },
+        }
+        graph.combine.inputs.audio = ['decode_audio', 0]
+      } else {
+        delete graph.combine.inputs.audio
+      }
     }
   }
 
