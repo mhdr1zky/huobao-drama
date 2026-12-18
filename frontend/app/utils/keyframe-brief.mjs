@@ -1,5 +1,6 @@
 import { characterFaceReference } from './shot-video-references.mjs'
 import { selectShotReferences } from '../../../shared/shot-reference-selection.mjs'
+import { keyframeCamera, speakersFirst } from '../../../shared/camera-framing.mjs'
 
 const text = value => (value == null ? '' : String(value).trim())
 
@@ -85,7 +86,7 @@ export function buildShotKeyframeReferences({
   if (scene) {
     add(scene.image_url || scene.imageUrl, `Lokasi: ${scene.location}`, 'scene', `SCENE-${scene.id}`)
   }
-  for (const character of characters) {
+  for (const character of speakersFirst(characters, shot.dialogue)) {
     const face = characterFaceReference(character)
     add(face, `Identitas wajah: ${character.name}`, 'face', `CHAR-${character.id}`)
     add(
@@ -138,7 +139,7 @@ export function buildShotKeyframePrompt({
   previousShot = null,
   scene = null,
   references = [],
-  aspectRatio = '16:9',
+  aspectRatio = '9:16',
   keyframeFromCharacter = false,
   descriptionOverride = null,
 }) {
@@ -154,19 +155,20 @@ export function buildShotKeyframePrompt({
   const face = text(shot.facial_continuity ?? shot.facialContinuity)
   const visual = parseVisualContinuity(shot)
   const useOwnOpening = keyframeFromCharacter || visual.customOpening
+  const source = useOwnOpening ? (description || imagePrompt || videoPrompt) : (imagePrompt || description || videoPrompt)
 
   return [
     `Buat satu gambar sinematik rasio ${aspectRatio} sebagai frame pembuka adegan berikut.`,
     ...refs,
     location,
-    [shot.shot_type || shot.shotType, shot.angle, shot.atmosphere].filter(Boolean).join(' · '),
+    keyframeCamera(shot, source),
     delay > 0 && `Ucapan pertama mulai ${delay.toFixed(2)} detik setelah awal shot. Pada gambar pembuka, tampilkan pose dan ekspresi sebelum tokoh berbicara.`,
     !useOwnOpening && previousShot && [
       'Kontinuitas: gambar pembuka ini terjadi tepat setelah shot sebelumnya.',
       previousShot.description && `Konteks shot sebelumnya: ${previousShot.description}`,
       'Pertahankan keadaan akhir tokoh dan properti. Jika denah Blender tersedia, gunakan denah tersebut sebagai acuan posisi dan kamera untuk shot ini. Gambar hanya momen pembuka; tunda perubahan yang terjadi sesudahnya.',
     ].filter(Boolean).join(' '),
-    useOwnOpening ? (description || imagePrompt || videoPrompt) : (imagePrompt || description || videoPrompt),
+    source,
     face && `Kondisi wajah untuk shot ini: ${face}. Sesuaikan pantulan cahaya, warna kulit dan riasan dengan kondisi ini.`,
     visual.start && `Kondisi visual pada frame pertama: ${visual.start}. Tampilkan kondisi ini sebelum aksi atau perubahan yang terjadi selama shot.`,
     'Gunakan komposisi pada awal aksi. Pertahankan identitas, pakaian, tata ruang dan properti sesuai acuan. Tunjukkan pose, arah pandang, posisi tokoh dan ruang untuk gerakan kamera berikutnya. Keluarkan satu gambar utuh.',
@@ -177,7 +179,7 @@ export function keyframeBriefText({
   dramaTitle = '',
   episodeNumber = 1,
   episodeTitle = '',
-  aspectRatio = '16:9',
+  aspectRatio = '9:16',
   styleName = '',
   assets = [],
   shotSpecs = [],

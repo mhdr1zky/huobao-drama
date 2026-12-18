@@ -1,6 +1,8 @@
 /**
  * Agent 聊天路由 — 非流式版本
  */
+import { eq } from 'drizzle-orm'
+import { db, schema } from '../db/index.js'
 import { Hono } from 'hono'
 import { validAgentTypes } from '../agents/index.js'
 import { buildAgentRequestContext } from '../agents/context.js'
@@ -61,6 +63,10 @@ app.post('/:type/chat', async (c) => {
     return badRequest(c, '需要 drama_id 与 episode_id')
   }
 
+  if (agentType === 'script_rewriter') {
+    const ep = db.select().from(schema.episodes).where(eq(schema.episodes.id, episode_id)).get()
+    if (!ep?.videoLanguage && !ep?.scriptContent?.trim()) return badRequest(c, 'Pilih bahasa video terlebih dahulu.')
+  }
   const agent = mastra.getAgent(agentType)
   if (!agent) {
     logTaskError('Agent', agentType, { reason: 'agent not found' })
@@ -93,7 +99,10 @@ app.post('/:type/chat', async (c) => {
         && getToolResult(entry)?.message === 'Script saved')
       if (!saved) {
         logTaskError('Agent', agentType, { elapsedSeconds: elapsed, reason: 'no successful save_script' })
-        return badRequest(c, 'Naskah belum tersimpan. Jalankan ulang rewrite untuk menyimpan hasil lengkap.')
+        const failed = results.filter(entry => ['save_script', 'saveScript'].includes(normalizeToolName(entry))).at(-1)
+        const reason = failed && getToolResult(failed)?.error
+        return badRequest(c, typeof reason === 'string' ? 'Naskah belum tersimpan. ' + reason
+          : 'Naskah belum tersimpan. Jalankan ulang rewrite untuk menyimpan hasil lengkap.')
       }
     }
     if (storyboardDraft && !storyboardDraft.finalized) {

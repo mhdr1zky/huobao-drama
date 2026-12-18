@@ -1613,6 +1613,10 @@ onMounted(load)
 .mat-detail-secondary-actions,
 .mat-detail-primary-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 
+@media (max-width: 63.99rem) {
+  .page { padding-bottom: calc(80px + env(safe-area-inset-bottom)); }
+}
+
 @media (min-width: 36rem) {
   .head-action { flex: 0 0 auto; }
   .mat-detail-edit-grid--prop { grid-template-columns: repeat(2, minmax(0, 1fr)); }

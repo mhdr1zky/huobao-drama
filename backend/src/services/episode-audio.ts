@@ -89,6 +89,7 @@ export function episodeAudioState(episodeId: number) {
     stale: Boolean(revision && (lockedShots.size !== shots.length || shots.some(shot => !matchesLockedShot(shot, lockedShots.get(shot.id))))),
     shots: shots.map(shot => ({
       id: shot.id, number: shot.storyboardNumber, title: shot.title, lines: dialogueLines(shot.dialogue ?? ''),
+      durationMs: Number(shot.duration) > 0 ? Math.round(Number(shot.duration) * 1000) : 2000,
     })),
   }
 }

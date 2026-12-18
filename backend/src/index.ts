@@ -5,8 +5,10 @@ import { Hono } from 'hono'
 import { cors } from 'hono/cors'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
+import fs from 'node:fs'
 import path from 'path'
 import { fileURLToPath } from 'url'
+import { isAllowedLanOrigin } from './utils/lan-info.js'
 
 import dramas from './routes/dramas.js'
 import episodes from './routes/episodes.js'
@@ -41,7 +43,7 @@ const app = new Hono()
 
 // Middleware
 app.use('*', cors({
-  origin: ['http://localhost:3013', 'http://localhost:5679'],
+  origin: (origin) => (!origin || isAllowedLanOrigin(origin) ? origin || '*' : ''),
   credentials: true,
 }))
 app.use('*', requestLogger)
@@ -89,7 +91,9 @@ app.use('/static/*', async (c, next) => {
 app.use('/static/*', serveStatic({ root: DATA_ROOT }))
 
 // Serve frontend (production build) — 桌面版由主进程注入 FRONTEND_DIST（resources/frontend）
-const distPath = process.env.FRONTEND_DIST || path.join(projectRoot, 'frontend', 'dist')
+const nuxtOutputPublic = path.join(projectRoot, 'frontend', '.output', 'public')
+const distPath = process.env.FRONTEND_DIST
+  || (fs.existsSync(path.join(nuxtOutputPublic, 'index.html')) ? nuxtOutputPublic : path.join(projectRoot, 'frontend', 'dist'))
 app.use('*', serveStatic({ root: distPath }))
 app.get('*', serveStatic({ root: distPath, path: 'index.html' }))
 

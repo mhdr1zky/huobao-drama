@@ -5,6 +5,7 @@
 import { OpenAIImageAdapter } from './openai-image'
 import { GeminiImageAdapter } from './gemini-image'
 import { VolcEngineImageAdapter } from './volcengine-image'
+import { ComfyUIImageAdapter } from './comfyui-image'
 import { VolcEngineVideoAdapter } from './volcengine-video'
 import { MiniMaxVideoAdapter } from './minimax-video'
 import { AliyunWanVideoAdapter } from './aliyun-wan-video'
@@ -17,6 +18,7 @@ export const imageAdapters: Record<string, ImageProviderAdapter> = {
   openai: new OpenAIImageAdapter(),
   gemini: new GeminiImageAdapter(),
   volcengine: new VolcEngineImageAdapter(),
+  comfyui: new ComfyUIImageAdapter(),
   custom: new OpenAIImageAdapter(), // Universal OpenAI-compatible image adapter
 }
 

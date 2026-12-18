@@ -563,7 +563,7 @@ async function applyAllVideos() {
       successCount++
     }
 
-    toast.success(`Berhasil menerapkan ${successCount} video eksternal ke timeline episode!`)
+    toast.success(`Sebanyak ${successCount} video eksternal telah ditambahkan ke urutan klip episode.`)
     emit('applied')
     emit('close')
   } catch (err) {

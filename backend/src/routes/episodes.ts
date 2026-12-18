@@ -1,4 +1,5 @@
 import { agentModeEnabled } from '../mcp/connection.js'
+import { isContentLanguage } from '../services/app-settings.js'
 import { Hono } from 'hono'
 import { and, eq, isNull } from 'drizzle-orm'
 import { db, getInsertId, schema } from '../db/index.js'
@@ -81,6 +82,22 @@ app.put('/:id', async (c) => {
   const id = Number(c.req.param('id'))
   const body = await c.req.json()
 
+  if ('video_language' in body) {
+    const lang = body.video_language
+    if (!isContentLanguage(lang)) return badRequest(c, 'Bahasa video tidak valid.')
+    const updated = db.update(schema.episodes).set({ videoLanguage: lang, updatedAt: now() })
+      .where(and(eq(schema.episodes.id, id), isNull(schema.episodes.deletedAt), isNull(schema.episodes.videoLanguage))).run()
+    if (!updated.changes) {
+      const current = db.select().from(schema.episodes).where(and(eq(schema.episodes.id, id), isNull(schema.episodes.deletedAt))).get()
+      if (!current) return notFound(c, 'Episode tidak ditemukan.')
+      if (current.videoLanguage !== lang) return badRequest(c, 'Bahasa video sudah terkunci. Muat ulang episode.')
+    }
+    if (Object.keys(body).length === 1) return success(c)
+  }
+  if (body.script_content?.trim()) {
+    const ep = db.select().from(schema.episodes).where(eq(schema.episodes.id, id)).get()
+    if (!ep?.videoLanguage && !ep?.scriptContent?.trim()) return badRequest(c, 'Pilih bahasa video terlebih dahulu.')
+  }
   const allowed = ['content', 'script_content', 'title', 'description', 'status', 'resolution', 'audio_mode', 'bgm_audio_url', 'bgm_audio_name', 'bgm_tracks']
   const updates: Record<string, any> = {}
   for (const key of allowed) {

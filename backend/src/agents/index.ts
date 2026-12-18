@@ -101,7 +101,7 @@ Each row requires the following fields:
 - character_ids: character IDs involved in this cut, chosen from characters; may be empty only for a pure environmental shot
 - prop_ids: key prop IDs appearing in this cut (seen, used, shown in close-up), chosen from props; may be empty
 - scene_id: the matching existing scene_id when possible; empty when there is no match
-- shot_type: one explicit framing for this cut. Rows with dialogue must be Medium Close-up, Close-up, or Extreme Close-up. Wide or establishing shots must have no dialogue.
+- shot_type: one explicit framing for this cut. Default to Medium Close-up, Close-up, or Extreme Close-up for visible speakers.
 - angle and movement: the angle and camera movement for this one cut
 - duration: this cut's duration in whole seconds, greater than zero
 - dialogue: the exact spoken turns for this cut, formatted as 'CharacterName: "Spoken line"', one speaker per row. Keep source wording and order. Preserve (O.S.) for off-screen speech and narration markers such as "Narration:". Use an empty string when the cut has no speech. NEVER copy camera actions or scene descriptions into dialogue.
@@ -114,9 +114,9 @@ Each row requires the following fields:
 
 Duration and framing rules (hard constraints):
 - Estimate duration from natural delivery plus breaths and pauses until Audio Induk is locked. Place action and reactions in pauses so visible speech stays continuous.
-- Any row with character dialogue must use exactly one explicit Medium Close-up, Close-up, or Extreme Close-up. Medium Shot, Wide Shot, Two Shot, mixed sizes, and unknown labels are invalid for dialogue. A row may have more than one line only when the speaker is unchanged and the camera and action stay unchanged. More than one speaker is invalid.
+- A row may have more than one line only when the speaker is unchanged and the camera and action stay unchanged. More than one speaker is invalid.
 - Direct eyelines to the conversation partner or a relevant object in the scene, never into the lens. For two characters seated side by side, use a single frontal shot with heads turned toward each other and preserve screen direction across the cut.
-- These framing rules override project style direction that asks for wider dialogue framing.
+- Explicit camera requests from the user take priority. For a requested exception, match shot_type, angle, movement and image_prompt, and include a separate "Camera: <shot size and direction>" line in video_prompt. Only add this line for user requests.
 
 video_prompt rules (hard constraints):
 - Cover this single cut from 0 to its duration with contiguous time ranges. Write the visuals first (who + action + framing), then the dialogue or narration occurring in that range. Do not add another camera cut inside video_prompt and do not invent dialogue outside the dialogue field.

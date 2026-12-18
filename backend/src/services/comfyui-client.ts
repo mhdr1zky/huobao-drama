@@ -356,6 +356,19 @@ export async function buildComfyWorkflowGraph(
     prompt = ['r34l1sm', body].filter(Boolean).join('\n\n')
   }
 
+  if (typeof prompt === 'string' && prompt.trim()) {
+    const extras: string[] = []
+    if (!/\b(steady\s+gaze|eye\s+contact|wandering\s+eyes)\b/i.test(prompt)) {
+      extras.push('steady gaze, natural blinking, consistent eye direction')
+    }
+    if (!/\bno\s+subtitles?\b/i.test(prompt)) {
+      extras.push('No subtitles, no captions, no on-screen text, no watermark.')
+    }
+    if (extras.length) {
+      prompt = `${prompt.trim()}\n\n${extras.join('. ').replace(/\.\./g, '.')}`
+    }
+  }
+
   const seed = inputs.seed ?? Math.floor(Math.random() * 1_000_000)
   const prefix = inputs.filenamePrefix || `huobao/${preset}-${Date.now()}`
 

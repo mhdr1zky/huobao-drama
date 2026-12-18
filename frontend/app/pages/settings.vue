@@ -22,6 +22,32 @@
           <section class="card svc-group">
             <div class="svc-group-head">
               <div class="svc-group-heading">
+                <span class="svc-group-title">{{ t('lan.title') }}</span>
+                <div class="svc-group-sub">{{ t('lan.subtitle') }}</div>
+              </div>
+            </div>
+            <div class="config-row">
+              <div class="provider-badge" style="background:var(--accent-bg);color:var(--accent)"><Smartphone :size="15" /></div>
+              <div class="config-main">
+                <div class="config-line">
+                  <span class="config-name mono">{{ lanInfo?.primaryUrl || '—' }}</span>
+                </div>
+                <div class="config-sub">{{ lanInfo?.lanGatewayActive ? t('lan.activeBadge') : t('lan.sameWifiHint') }}</div>
+              </div>
+              <div class="lan-card-actions">
+                <button v-if="lanInfo?.primaryUrl" type="button" class="btn btn-sm" @click="copyLanPrimary">
+                  {{ t('lan.copyUrl') }}
+                </button>
+                <button type="button" class="btn btn-sm btn-primary" @click="showLanModal = true">
+                  <QrCode :size="13" />
+                  {{ t('lan.openQrGuide') }}
+                </button>
+              </div>
+            </div>
+          </section>
+          <section class="card svc-group">
+            <div class="svc-group-head">
+              <div class="svc-group-heading">
                 <span class="svc-group-title">{{ t('settings.general.contentLanguage') }}</span>
                 <div class="svc-group-sub">{{ t('settings.general.contentLanguageSub') }}</div>
               </div>
@@ -875,11 +901,12 @@
       @confirm="confirmDelSkill"
       @cancel="skillToDelete = null"
     />
+    <LanAccessModal :open="showLanModal" @close="showLanModal = false" />
   </div>
 </template>
 
 <script setup>
-import { Plus, Pencil, Trash2, FileText, ChevronDown, ChevronRight, Check, Loader2, Bot, Cpu, Sparkles, Palette, Star, HardDrive, Database, RefreshCw, Download, Languages, SunMoon, X } from 'lucide-vue-next'
+import { Plus, Pencil, Trash2, FileText, ChevronDown, ChevronRight, Check, Loader2, Bot, Cpu, Sparkles, Palette, Star, HardDrive, Database, RefreshCw, Download, Languages, SunMoon, X, Smartphone, QrCode } from 'lucide-vue-next'
 import BaseSelect from '~/components/BaseSelect.vue'
 import AudioVoiceSettings from '~/components/AudioVoiceSettings.vue'
 import { toast } from 'vue-sonner'
@@ -901,6 +928,19 @@ const addVideo = ['minimax', 'vastai'].includes(route.query.addVideo) && route.q
 
 const efficiencyExpanded = ref(true)
 const showBrandImage = ref(true)
+const showLanModal = ref(false)
+const lanInfo = ref(null)
+async function loadLanInfo() {
+  try { lanInfo.value = await settingsAPI.lanAccess() } catch {}
+}
+async function copyLanPrimary() {
+  const url = lanInfo.value?.primaryUrl
+  if (!url) return
+  try {
+    await writeClipboardText(url)
+    toast.success(t('lan.copied'))
+  } catch {}
+}
 const tab = ref('ai')
 const baseTabs = computed(() => [
   { id: 'ai', label: t('settings.tabs.ai'), icon: Cpu },
@@ -1028,6 +1068,7 @@ const providerPresets = {
   image: {
     gemini: { label: 'Gemini 官方', baseUrl: 'https://generativelanguage.googleapis.com', models: ['gemini-3-pro-image', 'gemini-3.1-flash-image'] },
     openai: { label: 'OpenAI 官方', baseUrl: 'https://api.openai.com', models: ['gpt-image-2'] },
+    comfyui: { label: 'ComfyUI (Local / Self-Hosted)', baseUrl: 'http://127.0.0.1:8188', models: ['flux-2-klein-4b-Q6_K.gguf'] },
     custom: { label: 'Custom (OpenAI Compatible)', baseUrl: 'https://api.openai.com/v1', models: ['dall-e-3', 'flux-schnell'] },
   },
   video: {
@@ -1730,6 +1771,7 @@ async function applyUpdate() {
 }
 
 watch(tab, (t) => {
+  if (t === 'general' && !lanInfo.value) loadLanInfo()
   if (t === 'about') refreshUpdateState()
   // 进入 Agent 页总是按当前内容语言重载（幂等）：兜住「先切语言、后进 Agent」的时序
   if (t === 'agents') {
@@ -1738,6 +1780,7 @@ watch(tab, (t) => {
   }
 })
 
+onMounted(() => { loadLanInfo() })
 onBeforeUnmount(stopUsagePoll)
 </script>
 
@@ -2146,6 +2189,17 @@ onBeforeUnmount(stopUsagePoll)
 .tip-title { font-weight: 700; color: var(--text-0); margin-bottom: 2px; }
 .tip-body { color: var(--text-2); }
 
+.lan-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+@media (max-width: 47.99rem) {
+  .settings-scroll { padding-bottom: 84px; }
+  .config-row { flex-wrap: wrap; }
+  .lan-card-actions { width: 100%; justify-content: flex-end; }
+}
 @media (min-width: 36rem) {
   .field-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

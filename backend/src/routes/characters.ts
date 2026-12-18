@@ -7,13 +7,12 @@ import { success, created, badRequest, notFound, now } from '../utils/response.j
 import { AUDIO_MAX_BYTES, AudioUploadError, saveAudioUpload } from '../utils/audio-upload.js'
 import { getAbsolutePath } from '../utils/storage.js'
 import { toSnakeCase } from '../utils/transform.js'
-import { generateImage } from '../services/generation.js'
+import { aspectRatioToImageSize, generateImage, resolveDramaAspectRatio } from '../services/generation.js'
 import { getDramaStylePrompt } from '../services/style-preset.js'
 import { ensureCharacterFinalPrompt } from '../services/final-prompt.js'
 import { logTaskError, logTaskStart, logTaskSuccess } from '../utils/task-logger.js'
 
 const app = new Hono()
-const CHARACTER_IMAGE_SIZE = '1920x1080'
 
 app.put('/:id/elevenlabs-voice', async c => {
   const id = Number(c.req.param('id'))
@@ -104,13 +103,11 @@ function characterImagePrompt(char: typeof schema.characters.$inferSelect, style
   return [
     stylePrompt || '',
     char.name,
-    char.appearance || char.description || '人物立绘',
+    char.appearance || char.description || 'character portrait',
     char.styling || '',
-    '16:9 横版角色定妆照',
-    '半身角色海报构图',
-    '正面',
-    '高质量',
-    '白色背景',
+    'single character portrait, medium close-up from chest up facing the camera directly',
+    'clear sharp facial features, neutral expression, steady gaze toward camera',
+    'clean neutral studio background, soft even studio lighting, high detail',
   ].filter(Boolean).join(', ')
 }
 
@@ -164,7 +161,8 @@ app.post('/:id/generate-image', async (c) => {
   const prompt = finalPrompt || characterImagePrompt(char, stylePrompt)
   try {
     logTaskStart('CharacterImage', 'generate', { characterId: id, episodeId: ep.id, dramaId: char.dramaId })
-    const genId = await generateImage({ characterId: id, dramaId: char.dramaId, prompt, model: body.model, size: CHARACTER_IMAGE_SIZE, configId: body.config_id ?? ep.imageConfigId ?? undefined })
+    const size = aspectRatioToImageSize(resolveDramaAspectRatio(char.dramaId))
+    const genId = await generateImage({ characterId: id, dramaId: char.dramaId, prompt, model: body.model, size, configId: body.config_id ?? ep.imageConfigId ?? undefined })
     logTaskSuccess('CharacterImage', 'generate', { characterId: id, generationId: genId })
     return success(c, { image_generation_id: genId })
   } catch (err: any) {
@@ -209,7 +207,8 @@ app.post('/batch-generate-images', async (c) => {
     const finalPrompt = await ensureCharacterFinalPrompt(char, ep.id, false, { model: body.text_model, configId: body.text_config_id ?? undefined })
     const prompt = finalPrompt || characterImagePrompt(char, stylePrompt)
     try {
-      const genId = await generateImage({ characterId: cid, dramaId: char.dramaId, prompt, model: body.model, size: CHARACTER_IMAGE_SIZE, configId: body.config_id ?? ep.imageConfigId ?? undefined })
+      const size = aspectRatioToImageSize(resolveDramaAspectRatio(char.dramaId))
+      const genId = await generateImage({ characterId: cid, dramaId: char.dramaId, prompt, model: body.model, size, configId: body.config_id ?? ep.imageConfigId ?? undefined })
       results.push(genId)
     } catch {}
   }

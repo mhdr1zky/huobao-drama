@@ -176,20 +176,21 @@ export class GeminiImageAdapter implements ImageProviderAdapter {
   }
 
   private parseAspectRatio(size?: string | null): string {
-    if (!size) return '16:9'
+    if (!size) return '9:16'
     const [w, h] = size.split('x').map(Number)
-    if (!w || !h) return '16:9'
+    if (!w || !h) return '9:16'
     const gcd = this.gcd(w, h)
     return `${w / gcd}:${h / gcd}`
   }
 
   private parseImageSize(size?: string | null): string {
     if (!size) return '1K'
-    const [w] = size.split('x').map(Number)
-    if (!w) return '1K'
-    if (w >= 2048) return '4K'
-    if (w >= 1024) return '2K'
-    if (w >= 512) return '1K'
+    const [w, h] = size.split('x').map(Number)
+    const maxDim = Math.max(w || 0, h || 0)
+    if (!maxDim) return '1K'
+    if (maxDim >= 2048) return '4K'
+    if (maxDim >= 1024) return '2K'
+    if (maxDim >= 512) return '1K'
     return '512'
   }
 

@@ -13,7 +13,9 @@ export interface TimedTurn {
   words: TimedWord[]
 }
 
-export function alignEpisodeDialogue(lines: string[], transcript: unknown[], durationMs: number, language?: string) {
+export function alignEpisodeDialogue(
+  lines: string[], transcript: unknown[], durationMs: number, language?: string, fallback?: TimedTurn[],
+) {
   const segmenter = new Intl.Segmenter(language, { granularity: 'word' })
   const tokenize = (text: string) => Array.from(segmenter.segment(text.normalize('NFKC').toLowerCase()))
     .filter(part => part.isWordLike)
@@ -77,7 +79,22 @@ export function alignEpisodeDialogue(lines: string[], transcript: unknown[], dur
     }
   }
   const missing = lines.findIndex((_, index) => !matchedTurns.has(index))
-  if (missing !== -1) throw new Error(`Giliran ${missing + 1} tidak ditemukan di rekaman. Periksa take sebelum mengunci Audio Induk.`)
+  if (missing !== -1) {
+    // Scribe can omit a short reply. Only use independently timed turns from the same audio.
+    if (fallback?.length === lines.length && fallback.every(({ startMs, endMs }, index) =>
+      startMs >= (fallback[index - 1]?.endMs ?? 0) && endMs > startMs && endMs <= durationMs)) {
+      const turns = fallback.map(turn => ({ ...turn, words: [...turn.words] }))
+      for (const [index, owner] of owners) {
+        const word = words[index]
+        const turn = turns[owner]
+        if (!fallback[owner].words.length && word.startMs >= turn.startMs && word.endMs <= turn.endMs) {
+          turn.words.push(word)
+        }
+      }
+      return { turns, events }
+    }
+    throw new Error(`Giliran ${missing + 1} «${lines[missing].slice(0, 100)}» tidak ditemukan di rekaman. Periksa take sebelum mengunci Audio Induk.`)
+  }
 
   const groups = lines.map((): TimedWord[] => [])
   const assigned = [...owners.entries()]

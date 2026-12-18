@@ -132,7 +132,7 @@ const props = defineProps({
   dramaTitle: { type: String, default: '' },
   episodeNumber: { type: [Number, String], default: 1 },
   episodeTitle: { type: String, default: '' },
-  dramaAspectRatio: { type: String, default: '16:9' },
+  dramaAspectRatio: { type: String, default: '9:16' },
   dramaStyleName: { type: String, default: '' },
   videoModelName: { type: String, default: '' },
   audioMode: { type: String, default: 'separate' },

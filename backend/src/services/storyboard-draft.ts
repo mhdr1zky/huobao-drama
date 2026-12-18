@@ -12,6 +12,8 @@ import { db, getInsertId, schema } from '../db/index.js'
 import { now } from '../utils/response.js'
 import { parseDialogueLine } from './elevenlabs-dialogue.js'
 import { dialogueLines } from './shot-lip-sync.js'
+import { customCamera, normalizeShotFraming } from '../../../shared/camera-framing.mjs'
+export { normalizeShotFraming }
 
 export interface StoryboardDraftRow {
   shot_number: number
@@ -56,42 +58,6 @@ export class StoryboardDraftError extends Error {
   }
 }
 
-type Framing = 'ECU' | 'CU' | 'MCU' | 'MS' | 'WS' | 'TWO' | 'OTS'
-
-/**
- * The app historically accepted many spellings for the same framing. Validate
- * against a canonical list so "Close up", "CLOSE-UP", "CU", and "Close-up"
- * cannot slip through as different values.
- */
-const FRAMING_PATTERNS: Array<{ framing: Framing; pattern: RegExp }> = [
-  { framing: 'ECU', pattern: /(extreme\s*close[\s-]?up|extreme\s*closeup|\bxcu\b|\becu\b|大特写|超大特写|익스트림\s*클로즈업|エクストリーム\s*クローズアップ)/gi },
-  { framing: 'MCU', pattern: /(medium\s*close[\s-]?up|medium\s*closeup|\bmcu\b|中近景|미디엄\s*클로즈업|ミディアム\s*クローズアップ)/gi },
-  { framing: 'TWO', pattern: /(two[\s-]?shot|2[\s-]?shot|双人镜头|투\s*샷|ツー\s*ショット)/gi },
-  { framing: 'OTS', pattern: /(over[\s-]*the[\s-]*shoulder|\bots\b|过肩镜头|어깨\s*너머|オーバー[\s-]*ザ[\s-]*ショルダー)/gi },
-  { framing: 'CU', pattern: /(close[\s-]?up|closeup|\bcu\b|特写|클로즈업|クローズアップ)/gi },
-  { framing: 'MS', pattern: /(medium\s*shot|\bms\b|mid[\s-]*shot|中景|미디엄\s*샷|ミディアム\s*ショット)/gi },
-  { framing: 'WS', pattern: /(wide\s*shot|long\s*shot|full\s*shot|establishing\s*shot|\bws\b|\bls\b|全景|远景|와이드\s*샷|롱\s*샷|ワイド\s*ショット|ロング\s*ショット)/gi },
-]
-
-export function normalizeShotFraming(shotType?: string | null) {
-  const raw = (shotType || '').trim()
-  const found: Framing[] = []
-  let remaining = raw
-  for (const { framing, pattern } of FRAMING_PATTERNS) {
-    pattern.lastIndex = 0
-    if (!pattern.test(remaining)) continue
-    found.push(framing)
-    remaining = remaining.replace(pattern, ' ')
-  }
-  const unique = [...new Set(found)]
-  return {
-    raw,
-    explicit: Boolean(raw),
-    canonical: unique.length === 1 ? unique[0] : null,
-    found: unique,
-    ambiguous: unique.length > 1,
-  }
-}
 
 function subShotNumbers(text?: string | null): number[] {
   if (!text) return []
@@ -115,7 +81,7 @@ function validateShotNumber(shot: StoryboardDraftRow) {
   }
 }
 
-export function validateDialogueFraming(shot: Pick<StoryboardDraftRow, 'shot_number' | 'shot_type' | 'dialogue'>) {
+export function validateDialogueFraming(shot: Pick<StoryboardDraftRow, 'shot_number' | 'shot_type' | 'dialogue' | 'video_prompt'>) {
   const lines = dialogueLines(shot.dialogue || '')
   if (!lines.length) return
 
@@ -170,7 +136,8 @@ export function validateDialogueFraming(shot: Pick<StoryboardDraftRow, 'shot_num
     return
   }
 
-  if (!['MCU', 'CU', 'ECU'].includes(framing.canonical)) {
+  const requested = normalizeShotFraming(customCamera(shot.video_prompt))
+  if (!['MCU', 'CU', 'ECU'].includes(framing.canonical) && requested.canonical !== framing.canonical) {
     throw issue(
       `Shot ${shot.shot_number} contains dialogue in ${framing.raw || framing.canonical}. Split the dialogue into a single-speaker Medium Close-up, Close-up, or Extreme Close-up shot.`,
       shot.shot_number,

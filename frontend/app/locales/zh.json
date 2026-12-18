@@ -1,4 +1,22 @@
 {
+  "lan": {
+    "button": "手机 / LAN",
+    "title": "在手机上打开（同一局域网）",
+    "subtitle": "在手机浏览器中使用移动端界面，或添加到主屏幕。",
+    "scanQr": "使用手机相机扫描此二维码",
+    "copyUrl": "复制链接",
+    "copied": "链接已复制",
+    "openQrGuide": "查看二维码与手机连接指南",
+    "activeBadge": "局域网网关已启用",
+    "devBadge": "请使用下方局域网 IP 链接",
+    "sameWifiHint": "请确保手机与电脑连接在同一 Wi-Fi / 局域网",
+    "noLanIp": "未检测到局域网 IP，请将电脑连接到 Wi-Fi 或网线。",
+    "step1": "确保手机与这台电脑连接在同一个 Wi-Fi 或热点下。",
+    "step2": "扫描上方二维码，或在手机浏览器中打开下方 IP 地址。",
+    "step3": "在手机浏览器菜单选择“添加到主屏幕”，即可获得类 App 体验。",
+    "firewallTitle": "手机无法访问？检查 Windows 防火墙",
+    "firewallDesc": "若手机访问超时，请在电脑管理员 PowerShell 中运行以下命令放行端口："
+  },
   "dialogueTiming": {
     "title": "对白时间",
     "ready": "对白时间已就绪",
@@ -334,7 +352,7 @@
       "stylePlaceholder": "选择风格",
       "aspectRatio": "画面比例",
       "aspectRatioPlaceholder": "选择画面比例",
-      "aspectRatioHint": "创建后固定，视频生成将统一使用该比例",
+      "aspectRatioHint": "默认 9:16 竖屏（手机短剧），可随时在项目或工作台顶栏切换",
       "submit": "创建项目"
     },
     "deleteDialog": {
@@ -676,10 +694,12 @@
       "episodeN": "第 {n} 集",
       "meta": "{roles} 角色 · {shots} 段落",
       "tasks": "任务",
+      "mobileControls": "模型与工作台设置",
       "viewFilm": "查看成片",
       "continue": "继续制作",
       "start": "开始制作",
       "resolution": "分辨率",
+      "aspectRatio": "比例",
       "renderWorkflow": "渲染预设",
       "prismSteps": "PRISM · 8 步",
       "piH3Steps": "pi-H3 · 2 步"
@@ -1003,6 +1023,7 @@
       "allDone": "所有镜头视频已生成",
       "moderationHint": "疑似真人/敏感内容审核未通过，可在顶栏切换其他视频模型后重试",
       "resolutionSwitched": "本集视频分辨率已切换为 {label}",
+      "aspectRatioSwitched": "项目画面比例已切换为 {label}",
       "noneToGenerate": "没有可生成的镜头",
       "batchStarted": "已发起 {n} 个视频生成任务",
       "retryFailed": "重试失败({n})",

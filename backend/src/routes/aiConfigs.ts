@@ -146,7 +146,7 @@ function buildProbe(serviceType: string, provider: string, baseUrl: string, mode
     }
   }
 
-  if (p === 'comfyui') {
+  if (p === 'comfyui' || (serviceType === 'video' && p === 'custom' && !baseUrl.includes('/v1'))) {
     return {
       method: 'GET',
       url: joinProviderUrl(baseUrl, '', '/system_stats'),

@@ -13,6 +13,7 @@ import { resolveMediaAbsPath } from './ffmpeg-audio-mix.js'
 import { canContinueScene, previousSceneShot } from './scene-anchor.js'
 import { dialogueLines } from './shot-lip-sync.js'
 import { validateDialogueFraming } from './storyboard-draft.js'
+import { cameraDirection, customCamera } from '../../../shared/camera-framing.mjs'
 import { checkShotActionTiming, offsetShotActionTimings } from './shot-action-timing.js'
 import { customOpeningMessage, shotVisualContinuityPrompt } from './shot-visual-continuity.js'
 
@@ -135,7 +136,7 @@ export function planMultishot(episodeId: number, shotIds: number[], opening: Mul
     const shot = selected[i]
     const shotType = shot.shotType?.trim() || (item.dialogue.trim() ? 'Medium Close-up' : null)
     validateDialogueFraming({ shot_number: shot.storyboardNumber ?? i + 1,
-      shot_type: shotType ?? undefined, dialogue: item.dialogue })
+      shot_type: shotType ?? undefined, dialogue: item.dialogue, video_prompt: shot.videoPrompt ?? undefined })
     const actionIssue = checkShotActionTiming(shot.videoPrompt, shot.storyboardNumber, item)
     if (actionIssue) throw new Error(actionIssue)
     const turns = dialogueLines(item.dialogue).map((line, index) => {
@@ -191,8 +192,9 @@ export function planMultishot(episodeId: number, shotIds: number[], opening: Mul
       const camera = i ? 'Cut to' : 'Open on'
       const framing = [shot.shotType, shot.angle].filter(Boolean).join(', ') || (shot.turns.length ? 'a medium close-up' : 'the action')
       return [
-        `[Shot ${i + 1}] At ${promptTime(shot.startMs)} ${camera} ${framing}.`,
+        `[Shot ${i + 1}] At ${promptTime(shot.startMs)} ${camera} ${customCamera(selected[i].videoPrompt) ? 'the requested composition' : framing}.`,
         refIndex >= 0 ? `Frame composition follows <Picture ${refIndex + 1}>.` : '',
+        cameraDirection(selected[i]),
         shot.visual, shot.facialContinuity, shotVisualContinuityPrompt(shot.visualContinuity),
         ...shot.turns.flatMap(turn => [
           `${promptTime(turn.startMs)}–${promptTime(turn.endMs)} ${turn.speaker}${turn.offscreen ? ' (off-screen)' : ''}: <d>${turn.text}</d>`,

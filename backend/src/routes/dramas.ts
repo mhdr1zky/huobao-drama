@@ -66,7 +66,7 @@ app.post('/', async (c) => {
     productionFormat: body.production_format,
     mood: body.mood,
     style: body.style,
-    aspectRatio: body.aspect_ratio || '16:9',
+    aspectRatio: body.aspect_ratio || '9:16',
     tags: body.tags ? JSON.stringify(body.tags) : null,
     metadata: body.metadata,
     status: 'draft',
@@ -172,7 +172,7 @@ app.put('/:id/episodes', async (c) => {
   const episodes = body.episodes || []
   const ts = now()
 
-  for (const ep of episodes) {
+  for (const { videoLanguage: _lang, video_language: _code, ...ep } of episodes) {
     if (ep.id) {
       await db.update(schema.episodes).set({ ...ep, updatedAt: ts }).where(eq(schema.episodes.id, ep.id))
     } else {

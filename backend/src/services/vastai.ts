@@ -73,6 +73,8 @@ interface ManagedPod {
   controller?: AbortController
   idleTimer?: NodeJS.Timeout
   renders: number
+  batchActive?: boolean
+  batchTimeoutTimer?: NodeJS.Timeout
   completionAction: VastCompletionAction
   completionTimer?: NodeJS.Timeout
   renderFailed?: boolean
@@ -673,12 +675,58 @@ export function hasActiveVastRender(apiKey: string) {
       inArray(schema.sysTask.status, ['pending', 'queued', 'processing']))).get())
 }
 
+const BATCH_HOLD_TIMEOUT_MS = 15 * 60_000
+
+function clearBatchHold(pod: ManagedPod) {
+  pod.batchActive = false
+  clearTimeout(pod.batchTimeoutTimer)
+  pod.batchTimeoutTimer = undefined
+}
+
+function refreshBatchTimeout(apiKey: string, pod: ManagedPod) {
+  clearTimeout(pod.batchTimeoutTimer)
+  if (!pod.batchActive) return
+  pod.batchTimeoutTimer = setTimeout(() => {
+    pod.batchTimeoutTimer = undefined
+    pod.batchActive = false
+    if (!pod.renders && !pod.renderFailed && pod.instanceId) {
+      scheduleCompletionAction(apiKey, pod, pod.instanceId)
+    }
+    resetIdleTimer(apiKey, pod)
+  }, BATCH_HOLD_TIMEOUT_MS)
+  pod.batchTimeoutTimer.unref()
+}
+
+export function beginVastBatch(apiKey: string) {
+  const pod = managedPod(apiKey)
+  pod.batchActive = true
+  if (!pod.renders && !pod.completionTimer) pod.renderFailed = false
+  clearTimeout(pod.completionTimer)
+  pod.completionTimer = undefined
+  if (pod.idleTimer) clearTimeout(pod.idleTimer)
+  pod.idleTimer = undefined
+  refreshBatchTimeout(apiKey, pod)
+  return { batchActive: true }
+}
+
+export function endVastBatch(apiKey: string, completed = true) {
+  const pod = managedPod(apiKey)
+  clearBatchHold(pod)
+  if (!completed) pod.renderFailed = true
+  if (completed && !pod.renders && !pod.renderFailed && pod.instanceId) {
+    scheduleCompletionAction(apiKey, pod, pod.instanceId)
+  }
+  resetIdleTimer(apiKey, pod)
+  return { batchActive: false }
+}
+
 function scheduleCompletionAction(apiKey: string, pod: ManagedPod, instanceId: number) {
-  if (pod.completionAction === 'default') return
+  if (pod.completionAction === 'default' || pod.batchActive) return
+  clearTimeout(pod.completionTimer)
   pod.completionTimer = setTimeout(() => {
     pod.completionTimer = undefined
     const action = pod.completionAction
-    if (action === 'default' || pod.instanceId !== instanceId || pod.renders || pod.renderFailed ||
+    if (action === 'default' || pod.batchActive || pod.instanceId !== instanceId || pod.renders || pod.renderFailed ||
         pod.destroying || pod.startPending || pod.stopPending || !['ready', 'warming'].includes(pod.phase)) return
     if (hasActiveVastRender(apiKey) || pod.preparation) {
       scheduleCompletionAction(apiKey, pod, instanceId)
@@ -702,10 +750,15 @@ export function retainVastPod(apiKey: string): (completed?: boolean) => void {
   pod.renders++
   if (pod.idleTimer) clearTimeout(pod.idleTimer)
   pod.idleTimer = undefined
+  if (pod.batchActive) {
+    clearTimeout(pod.batchTimeoutTimer)
+    pod.batchTimeoutTimer = undefined
+  }
   return completed => {
     pod.renders--
     if (completed === false) pod.renderFailed = true
-    if (completed && !pod.renders && !pod.renderFailed && pod.instanceId) {
+    if (pod.batchActive) refreshBatchTimeout(apiKey, pod)
+    if (completed && !pod.renders && !pod.renderFailed && !pod.batchActive && pod.instanceId) {
       scheduleCompletionAction(apiKey, pod, pod.instanceId)
     }
     resetIdleTimer(apiKey, pod)
@@ -782,6 +835,7 @@ export async function destroyManagedVastPod(apiKey: string, instanceId: number):
 
 function clearManagedPod(pod: ManagedPod) {
   pod.controller?.abort()
+  clearBatchHold(pod)
   clearTimeout(pod.completionTimer)
   pod.completionTimer = undefined
   if (pod.idleTimer) clearTimeout(pod.idleTimer)
@@ -997,7 +1051,7 @@ function buildInstanceEndpoint(inst: VastInstance): string {
 function resetIdleTimer(apiKey: string, pod: ManagedPod) {
   if (pod.idleTimer) clearTimeout(pod.idleTimer)
   pod.idleTimer = undefined
-  if (pod.destroying || pod.stopPending || pod.keepAlive || pod.completionAction !== 'default' || pod.renders || pod.phase !== 'ready' || !pod.instanceId) return
+  if (pod.destroying || pod.stopPending || pod.keepAlive || pod.batchActive || pod.completionAction !== 'default' || pod.renders || pod.phase !== 'ready' || !pod.instanceId) return
   const instanceId = pod.instanceId
   const idleMinutes = Number(process.env.VAST_IDLE_MINUTES || 45)
   pod.idleTimer = setTimeout(() => {

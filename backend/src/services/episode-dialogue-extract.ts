@@ -95,7 +95,7 @@ export async function extractEpisodeDialogue(episodeId: number): Promise<Dialogu
   const castRows = episodeCast(episodeId)
   const cast = castRows.map(row => row.name)
   const drama = db.select({ title: dramas.title }).from(dramas).where(eq(dramas.id, episode.dramaId)).get()
-  const language = await getContentLanguage()
+  const language = await getContentLanguage(episodeId)
   const model = await getModel(undefined)
   const agent = new Agent({
     id: 'dialogue-extractor',

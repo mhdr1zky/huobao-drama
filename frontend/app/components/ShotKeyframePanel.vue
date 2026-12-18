@@ -383,7 +383,7 @@ watch([reviewExpanded, () => props.renderedVideo, denseReview], async ([isOpen, 
     video.load()
   }
 })
-const crop = ref(false)
+const crop = ref(true)
 const message = ref('')
 const saving = ref(false)
 const submitting = ref(false)
@@ -407,7 +407,7 @@ const generatedUrl = computed(() => {
 })
 const ratio = computed(() => {
   const [w, h] = props.aspectRatio.split(':').map(Number)
-  return w > 0 && h > 0 ? w / h : 16 / 9
+  return w > 0 && h > 0 ? w / h : 9 / 16
 })
 const ratioMismatch = computed(() => Math.abs(width.value / height.value / ratio.value - 1) > 0.01)
 let sourceFile

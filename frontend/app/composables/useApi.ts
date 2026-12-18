@@ -98,7 +98,10 @@ export const episodeAPI = {
   deleteAudioMaster: (id: number, version: string) =>
     api.del<EpisodeAudioState & { cleanupFailed: boolean }>(`/episodes/${id}/audio-master?version=${encodeURIComponent(version)}`),
   releaseAudioMaster: (id: number, version: string) => api.post<EpisodeAudioState>(`/episodes/${id}/audio-master/release`, { version }),
-  generateAudioMaster: (id: number, opts?: { provider?: 'elevenlabs' | 'gemini'; include_sfx?: boolean; include_bgm?: boolean; auto_extract?: boolean }) =>
+  prepareDialogueTurn: (id: number, version: string, turn: number, replace: boolean) =>
+    api.post<DialogueClip>(`/episodes/${id}/audio-master/dialogue-turn`, { version, turn, replace }),
+  generateAudioMaster: (id: number, opts?: { provider?: 'elevenlabs' | 'gemini'; include_sfx?: boolean; include_bgm?: boolean; auto_extract?: boolean
+    timeline?: { version: string; clips: DialogueClip[] } }) =>
     api.post<EpisodeAudioState>(`/episodes/${id}/audio-master/generate`, opts || {}),
   verifyAudioMaster: (id: number, version: string) =>
     api.post<EpisodeAudioState>(`/episodes/${id}/audio-master/verify`, { version }),
@@ -128,13 +131,14 @@ export const episodeAPI = {
 }
 
 type EpisodeAudioRange = { startMs: number; endMs: number }
+export type DialogueClip = EpisodeAudioRange & { durationMs: number; audioUrl: string; stamp: number }
 export type EpisodeAudioTurn = EpisodeAudioRange & { words?: Array<EpisodeAudioRange & { text: string }> }
 export type EpisodeAudioShot = EpisodeAudioRange & { shotId: number; turns: EpisodeAudioTurn[] }
 export interface EpisodeAudioState {
   version: string
   stale: boolean
   revision: null | { id: string; audioUrl: string; audioName: string; durationMs: number; timeline: Array<EpisodeAudioShot & { dialogue: string }> }
-  shots: Array<{ id: number; number: number; title: string | null; lines: string[] }>
+  shots: Array<{ id: number; number: number; title: string | null; durationMs: number; lines: string[] }>
 }
 
 export type MultishotSelection = { shotIds: number[]; opening: 'keyframe' | 'continue' }
@@ -362,7 +366,7 @@ export const uploadAPI = {
   audio: (f: File) => uploadReq<{ url: string; path: string }>('/upload/audio', f),
 }
 export const mergeAPI = {
-  merge: (epId: number, storyboardIds?: number[], audioOptions?: { use_mixed_audio?: boolean; include_bgm?: boolean; bgm_volume?: number; auto_ducking?: boolean; keep_video_audio?: boolean; include_subtitles?: boolean; frame_rate?: number; reviewed_render_token?: string }) =>
+  merge: (epId: number, storyboardIds?: number[], audioOptions?: { use_mixed_audio?: boolean; include_bgm?: boolean; bgm_volume?: number; auto_ducking?: boolean; keep_video_audio?: boolean; include_subtitles?: boolean; frame_rate?: number; aspect_ratio?: string; fit_mode?: 'cover' | 'contain'; reviewed_render_token?: string }) =>
     api.post(`/merge/episodes/${epId}/merge`, {
       ...(storyboardIds?.length ? { storyboard_ids: storyboardIds } : {}),
       ...(audioOptions || {}),
@@ -457,6 +461,15 @@ export const settingsAPI = {
   bannedWords: () => api.get<{ words: { word: string; replace: string }[] }>('/settings/banned-words'),
   setBannedWords: (words: { word: string; replace?: string }[]) => api.put('/settings/banned-words', { words }),
   networkCheck: () => api.get<{ ok: boolean; latencyMs: number; quality: string; warnings: string[] }>('/settings/network-check'),
+  lanAccess: () => api.get<{
+    hostname: string
+    lanPort: number
+    lanGatewayActive: boolean
+    primaryUrl: string
+    mdnsUrl: string
+    addresses: Array<{ interfaceName: string; ip: string; cidr: string | null; isVirtual: boolean; url: string }>
+    firewallCommand: string
+  }>('/settings/lan-access'),
   blender: () => api.get<{ available: boolean; version: string | null; bin_path: string | null }>('/settings/blender'),
   setBlenderBin: (bin_path: string) => api.put<{ available: boolean; version: string | null; bin_path: string | null }>('/settings/blender', { bin_path }),
   // ── Vast.ai Dashboard API ──────────────────────────────────────────────────
@@ -472,6 +485,10 @@ export const settingsAPI = {
     api.get<{ credit: number }>(`/settings/vastai/managed/${configId}/balance`),
   setVastCompletionAction: (configId: number, action: VastCompletionAction) =>
     api.put<{ completionAction: VastCompletionAction }>(`/settings/vastai/managed/${configId}/completion-action`, { action }),
+  beginVastBatch: (configId: number) =>
+    api.post<{ batchActive: boolean }>(`/settings/vastai/managed/${configId}/batch/start`, {}),
+  endVastBatch: (configId: number, completed = true) =>
+    api.post<{ batchActive: boolean }>(`/settings/vastai/managed/${configId}/batch/end`, { completed }),
   prepareVastPod: (configId: number, offerId: number, workflowPreset?: string) =>
     api.post<VastPodStatus>(`/settings/vastai/managed/${configId}`, {
       offer_id: offerId,

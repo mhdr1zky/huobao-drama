@@ -6,6 +6,10 @@
     </summary>
     <form class="direction-form" @submit.prevent="save">
       <p class="field-hint">{{ t('productionDirection.projectScope') }}</p>
+      <label class="field">
+        <span class="field-label">{{ t('index.createDialog.aspectRatio') }}</span>
+        <BaseSelect v-model="draft.aspect_ratio" :options="aspectRatioOptions" :disabled="saving" />
+      </label>
       <ProductionDirectionFields v-model="draft" :presets="presets" :disabled="saving" />
       <button class="btn btn-primary btn-sm" type="submit" :disabled="saving">
         {{ t('common.save') }}
@@ -32,14 +36,24 @@ const currentStyle = computed(() => localizedStyleName(
   presets.value.find(preset => preset.value === props.drama.style) || props.drama.style, t,
 ))
 
+const aspectRatioOptions = computed(() => ([
+  { label: t('index.ratio.portrait'), value: '9:16' },
+  { label: t('index.ratio.landscape'), value: '16:9' },
+  { label: t('index.ratio.square'), value: '1:1' },
+  { label: t('index.ratio.adaptive'), value: 'adaptive' },
+]))
+
 watch([
   () => props.drama.id,
+  () => props.drama.aspect_ratio,
+  () => props.drama.aspectRatio,
   () => props.drama.style,
   () => props.drama.production_format,
   () => props.drama.genre,
   () => props.drama.mood,
-], ([, style, format, genre, mood]) => {
+], ([, aspect_ratio, aspectRatio, style, format, genre, mood]) => {
   draft.value = {
+    aspect_ratio: aspect_ratio || aspectRatio || '9:16',
     style: style || '',
     production_format: format || '',
     genre: genre || '',

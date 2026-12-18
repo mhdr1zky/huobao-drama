@@ -1,11 +1,11 @@
 <template>
   <Teleport to="body">
     <div v-if="open" class="overlay kf-import-overlay" @click.self="!saving && emit('close')">
-      <div class="dialog kf-import-dialog" role="dialog" aria-modal="true" aria-label="Impor Keyframe Manual">
+      <div class="dialog kf-import-dialog" role="dialog" aria-modal="true" aria-label="Impor gambar pembuka">
         <header class="kf-modal-header">
           <div>
-            <h2>Impor Keyframe (Upload Manual / Hasil AI Chat)</h2>
-            <p>Unggah gambar keyframe hasil AI Chat lain secara massal atau per shot untuk dipetakan langsung ke Episode #{{ episodeNumber }}.</p>
+            <h2>Impor gambar pembuka</h2>
+            <p>Unggah gambar pembuka satu per satu atau sekaligus untuk episode #{{ episodeNumber }}.</p>
           </div>
           <button type="button" class="btn-icon" :disabled="saving" aria-label="Tutup" @click="emit('close')">
             <X :size="18" />
@@ -22,9 +22,9 @@
           >
             <UploadCloud :size="28" class="kf-drop-icon" />
             <div class="kf-drop-texts">
-              <strong>Tarik &amp; Lepas Gambar Keyframe di Sini (Bisa Banyak Sekaligus)</strong>
+              <strong>Seret dan lepaskan gambar pembuka di sini</strong>
               <p>
-                Mendukung <code>.png</code>, <code>.jpg</code>, <code>.webp</code>. Sistem otomatis mencocokkan nomor shot dari nama file (contoh: <code>shot_01.png</code>, <code>keyframe-02.jpg</code>, <code>03.webp</code>).
+                Mendukung <code>.png</code>, <code>.jpg</code>, <code>.webp</code>. Sistem otomatis mencocokkan nomor klip dari nama berkas (contoh: <code>shot_01.png</code>, <code>keyframe-02.jpg</code>, <code>03.webp</code>).
               </p>
             </div>
             <label class="btn btn-sm btn-primary kf-file-btn">
@@ -48,7 +48,7 @@
             </label>
             <label class="kf-check">
               <input v-model="autoApprove" type="checkbox" :disabled="saving" />
-              <span>Langsung setujui keyframe setelah diunggah (jika timeline audio valid)</span>
+              <span>Setujui gambar pembuka setelah diunggah jika waktu audio sudah sesuai</span>
             </label>
           </div>
 
@@ -68,7 +68,7 @@
                 >
                   <option value="">-- Pilih Shot --</option>
                   <option v-for="shot in shotRows" :key="shot.id" :value="shot.id">
-                    Shot #{{ shot.number }}{{ shot.title ? ` · ${shot.title}` : '' }}
+                    Klip #{{ shot.number }}{{ shot.title ? ` · ${shot.title}` : '' }}
                   </option>
                 </select>
                 <button type="button" class="btn-icon" :disabled="saving" aria-label="Hapus" @click="removeUnmatched(idx)">
@@ -82,8 +82,8 @@
             <div v-for="row in shotRows" :key="row.id" class="kf-shot-row" :class="{ 'has-staged': !!stagedByShot[row.id] }">
               <div class="kf-shot-info">
                 <div class="kf-shot-title">
-                  <span class="kf-shot-num">Shot #{{ row.number }}</span>
-                  <strong>{{ row.title || 'Opening Keyframe' }}</strong>
+                  <span class="kf-shot-num">Klip #{{ row.number }}</span>
+                  <strong>{{ row.title || 'Gambar pembuka' }}</strong>
                 </div>
                 <p class="kf-shot-desc">{{ row.description || 'Tidak ada deskripsi' }}</p>
               </div>
@@ -140,8 +140,8 @@
 
         <footer class="kf-modal-footer">
           <div class="kf-footer-summary">
-            <span v-if="stagedCount">{{ stagedCount }} gambar keyframe siap disimpan.</span>
-            <span v-else class="dim">Pilih atau tarik gambar keyframe untuk memulai.</span>
+            <span v-if="stagedCount">{{ stagedCount }} gambar pembuka siap disimpan.</span>
+            <span v-else class="dim">Pilih atau seret gambar pembuka untuk memulai.</span>
           </div>
           <div class="kf-footer-btns">
             <button type="button" class="btn btn-sm" :disabled="saving" @click="emit('close')">Tutup</button>
@@ -152,7 +152,7 @@
               @click="saveAll"
             >
               <Loader2 v-if="saving" :size="14" class="animate-spin" />
-              <span>{{ saving ? `Menyimpan (${savedCount}/${stagedCount})...` : `Simpan Keyframe (${stagedCount})` }}</span>
+              <span>{{ saving ? `Menyimpan (${savedCount}/${stagedCount})...` : `Simpan gambar pembuka (${stagedCount})` }}</span>
             </button>
           </div>
         </footer>
@@ -172,7 +172,7 @@ const props = defineProps({
   open: { type: Boolean, default: false },
   episodeId: { type: [Number, String], default: null },
   episodeNumber: { type: [Number, String], default: 1 },
-  dramaAspectRatio: { type: String, default: '16:9' },
+  dramaAspectRatio: { type: String, default: '9:16' },
   storyboards: { type: Array, default: () => [] },
 })
 
@@ -190,8 +190,8 @@ const unmatchedFiles = ref([])
 let uidSeq = 0
 
 const targetRatio = computed(() => {
-  const [w, h] = (props.dramaAspectRatio || '16:9').split(':').map(Number)
-  return w > 0 && h > 0 ? w / h : 16 / 9
+  const [w, h] = (props.dramaAspectRatio || '9:16').split(':').map(Number)
+  return w > 0 && h > 0 ? w / h : 9 / 16
 })
 
 const shotRows = computed(() =>
@@ -408,11 +408,11 @@ async function saveAll() {
   saving.value = false
   if (updatedShotIds.length) {
     emit('saved')
-    toast.success(`${updatedShotIds.length} keyframe berhasil disimpan.`)
+    toast.success(`${updatedShotIds.length} gambar pembuka berhasil disimpan.`)
     if (!failed) emit('close')
   }
   if (failed) {
-    toast.error(lastErrorMsg || `${failed} keyframe gagal disimpan.`)
+    toast.error(lastErrorMsg || `${failed} gambar pembuka gagal disimpan.`)
   }
 }
 </script>

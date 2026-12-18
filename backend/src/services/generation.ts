@@ -21,6 +21,7 @@ import { previousSceneShot, queueSceneAnchor, type OpeningReference } from './sc
 import { customOpeningMessage, shotVisualContinuityPrompt, type ShotVisualContinuity } from './shot-visual-continuity.js'
 import { muxShotAudio, probeMedia, resolveMediaAbsPath } from './ffmpeg-audio-mix.js'
 import { shotDialogueTiming, shotLipSyncPrompt, type DialogueTiming } from './shot-lip-sync.js'
+import { cameraDirection } from '../../../shared/camera-framing.mjs'
 import { getEpisodeAudioRevision, localShotTimings, lockedShotAudio, matchesLockedShot } from './episode-audio.js'
 import { finishMultishot, MULTISHOT_FPS, MULTISHOT_MAX_FRAMES, pendingVideoForShots, planMultishot, prepareMultishotAudio,
   splitMultishotVideo, verifyMultishotMedia, type MultishotPlan } from './multishot.js'
@@ -136,6 +137,42 @@ interface GenerateVideoParams {
   multishot?: MultishotPlan
 }
 
+export function aspectRatioToImageSize(aspectRatio?: string | null): string {
+  switch ((aspectRatio || '').trim()) {
+    case '9:16':
+      return '1080x1920'
+    case '16:9':
+      return '1920x1080'
+    case '1:1':
+      return '1024x1024'
+    case '3:4':
+      return '1080x1440'
+    case '4:3':
+      return '1440x1080'
+    default:
+      return '1080x1920'
+  }
+}
+
+export function resolveDramaAspectRatio(dramaId?: number | null, storyboardId?: number | null): string {
+  let targetDramaId = dramaId ?? null
+  if (!targetDramaId && storyboardId) {
+    const shot = db.select({ episodeId: schema.storyboards.episodeId }).from(schema.storyboards)
+      .where(eq(schema.storyboards.id, storyboardId)).get()
+    if (shot) {
+      const ep = db.select({ dramaId: schema.episodes.dramaId }).from(schema.episodes)
+        .where(eq(schema.episodes.id, shot.episodeId)).get()
+      targetDramaId = ep?.dramaId ?? null
+    }
+  }
+  if (targetDramaId) {
+    const drama = db.select({ aspectRatio: schema.dramas.aspectRatio }).from(schema.dramas)
+      .where(eq(schema.dramas.id, targetDramaId)).get()
+    if (drama?.aspectRatio) return drama.aspectRatio
+  }
+  return '9:16'
+}
+
 export function findVideoRequest(storyboardId: number, requestId: string) {
   return db.select().from(schema.sysTask).where(and(
     eq(schema.sysTask.type, 'video'),
@@ -145,13 +182,21 @@ export function findVideoRequest(storyboardId: number, requestId: string) {
 }
 
 export async function generateImage(params: GenerateImageParams): Promise<number> {
-  requireDirectGeneration()
   // 指定配置（集锁定）可能已停用/删除/厂商收敛，失效时回退到当前启用配置，避免生成被旧引用卡死
   const config = params.configId
     ? (await getConfigById(params.configId)) ?? await getActiveConfig('image')
     : await getActiveConfig('image')
+  if (!config || config.provider.toLowerCase() !== 'comfyui') {
+    requireDirectGeneration()
+  }
   if (!config) throw new Error('未配置图片模型，请先到「设置」页添加并启用 AI 服务')
 
+  if (params.storyboardId) {
+    const shot = db.select().from(schema.storyboards).where(eq(schema.storyboards.id, params.storyboardId)).get()
+    const camera = shot && cameraDirection(shot, 'image', params.prompt)
+    if (camera && !params.prompt.includes(camera)) params.prompt = `${camera}\n\n${params.prompt}`
+  }
+  const resolvedSize = params.size || aspectRatioToImageSize(resolveDramaAspectRatio(params.dramaId, params.storyboardId))
   const id = await createTask('image', config, {
     storyboardId: params.storyboardId,
     dramaId: params.dramaId,
@@ -161,7 +206,7 @@ export async function generateImage(params: GenerateImageParams): Promise<number
     prompt: params.prompt,
     model: params.model || config.model,
   }, {
-    size: params.size || '1920x1080',
+    size: resolvedSize,
     frameType: params.frameType,
     referenceImages: params.referenceImages,
   })
@@ -228,6 +273,7 @@ async function submitVideo(params: GenerateVideoParams): Promise<number> {
 
     let dramaId = params.dramaId
     let facialContinuity: string | null | undefined
+    let camera = ''
     let visualContinuity: ShotVisualContinuity | null | undefined
     const isLipSync = params.workflowPreset === 'lipsync_postpass' || params.audioDrivenMode === 'lipsync_postpass'
     let lipSync: { dialogue: string; timings?: DialogueTiming[]; silentShot: boolean } | undefined
@@ -251,6 +297,9 @@ async function submitVideo(params: GenerateVideoParams): Promise<number> {
       dramaId = episode?.dramaId ?? dramaId
       sceneMode = episode?.audioMode || 'separate'
       facialContinuity = shot?.facialContinuity
+      if (shot && !params.blenderSequenceDir && params.workflowPreset !== 'controlnet_sequence') {
+        camera = cameraDirection(shot, 'video', params.prompt)
+      }
       visualContinuity = shot?.visualContinuity
       if (shot && episode?.audioMode === 'native') {
         if (!supportsNativeAudio(config.provider, params.model || config.model)) {
@@ -273,7 +322,7 @@ async function submitVideo(params: GenerateVideoParams): Promise<number> {
         const characters = db.select({ name: schema.characters.name, voiceDirection: schema.characters.voiceDirection })
           .from(schema.characters).innerJoin(schema.episodeCharacters, eq(schema.episodeCharacters.characterId, schema.characters.id))
           .where(eq(schema.episodeCharacters.episodeId, episode.id)).all()
-        params.prompt = `${nativeVisualPrompt(params.prompt, characters)}\n\n${nativeAudioPrompt(shot, characters, await getContentLanguage())}`
+        params.prompt = `${nativeVisualPrompt(params.prompt, characters)}\n\n${nativeAudioPrompt(shot, characters, await getContentLanguage(shot.episodeId))}`
         params.generateAudio = true
         params.referenceAudioUrls = undefined
       } else if (shot && params.workflowPreset !== 'lipsync_postpass' && params.audioDrivenMode !== 'lipsync_postpass') {
@@ -327,6 +376,7 @@ async function submitVideo(params: GenerateVideoParams): Promise<number> {
       if (direction) {
         params.prompt = [`Production direction:\n${direction}`, params.prompt].filter(Boolean).join('\n\n')
       }
+      if (camera && !params.prompt.includes(camera)) params.prompt = `${camera}\n\n${params.prompt}`
       if (facialContinuity) {
         params.prompt = [params.prompt,
           `Facial appearance for this shot: ${facialContinuity}\nPreserve each character's facial identity. Follow this shot's facial appearance when applying production lighting and when continuing from the opening frame.`,
@@ -395,7 +445,7 @@ async function submitVideo(params: GenerateVideoParams): Promise<number> {
       referenceLinkUrl: params.referenceLinkUrl,
       generateAudio: params.generateAudio === false ? 0 : 1,
       duration: params.duration,
-      aspectRatio: params.aspectRatio,
+      aspectRatio: params.aspectRatio || resolveDramaAspectRatio(dramaId, storyboardId),
       // 统一存为项目内部格式，各适配器再转换为官方大小写与枚举。
       resolution: normalizeStoredVideoResolution(params.resolution),
       seed: params.seed,
@@ -494,13 +544,18 @@ async function processTask(id: number, config: AIConfig) {
     if (type === 'image') {
       const adapter = getImageAdapter(config.provider)
       const resolvedReferenceImages = await normalizeReferenceImages(params.referenceImages)
+      const effectiveRefs = adapter.provider === 'comfyui' && resolvedReferenceImages.length
+        ? await Promise.all(
+            resolvedReferenceImages.map(ref => uploadMediaToComfyUI(config.baseUrl, config.apiKey, ref, 'image')),
+          )
+        : resolvedReferenceImages
       ;({ url, method, headers, body } = adapter.buildGenerateRequest(config, {
         id: record.id,
         model: record.model,
         prompt: record.prompt,
         size: params.size,
         frameType: params.frameType,
-        referenceImages: resolvedReferenceImages.length ? JSON.stringify(resolvedReferenceImages) : null,
+        referenceImages: effectiveRefs.length ? JSON.stringify(effectiveRefs) : null,
       }))
     } else {
       if (config.provider === 'vastai' && isVastAutoRent(config.baseUrl)) {
@@ -1464,9 +1519,9 @@ async function normalizeReferenceImages(refs: string[] | null | undefined): Prom
       const localPath = value.startsWith('/static/') ? value.slice(1) : value
       try {
         return await readImageAsCompressedDataUrl(localPath, {
-          maxWidth: 768,
-          maxHeight: 768,
-          quality: 68,
+          maxWidth: 1024,
+          maxHeight: 1024,
+          quality: 88,
         })
       } catch (err) {
         logTaskWarn('ImageTask', 'reference-read-failed', { path: localPath, error: (err as Error).message })

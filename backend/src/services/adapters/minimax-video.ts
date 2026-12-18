@@ -94,7 +94,7 @@ export class MiniMaxVideoAdapter implements VideoProviderAdapter {
     // 图生视频（有首帧）ratio 恒为 adaptive，省略；文生视频 ratio 必填
     if (!firstFrame) {
       const ratio = (record.aspectRatio || '').trim()
-      body.ratio = VALID_RATIOS.has(ratio) ? ratio : '16:9'
+      body.ratio = VALID_RATIOS.has(ratio) ? ratio : '9:16'
     }
 
     return {

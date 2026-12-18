@@ -72,7 +72,7 @@ export async function importChapter(input: {
 function readEpisode(episodeId: number) {
   const episode = db.select({
     id: schema.episodes.id, dramaId: schema.episodes.dramaId, title: schema.episodes.title,
-    content: schema.episodes.content, scriptContent: schema.episodes.scriptContent,
+    videoLanguage: schema.episodes.videoLanguage, content: schema.episodes.content, scriptContent: schema.episodes.scriptContent,
     description: schema.episodes.description, number: schema.episodes.episodeNumber,
   }).from(schema.episodes).where(and(eq(schema.episodes.id, episodeId), isNull(schema.episodes.deletedAt))).get()
   if (!episode) throw new WorkError('Episode not found.')
@@ -119,7 +119,7 @@ export function episodeContext(episodeId: number) {
     .where(and(eq(schema.storyboards.episodeId, episodeId), isNull(schema.storyboards.deletedAt)))
     .orderBy(schema.storyboardProps.storyboardId, schema.storyboardProps.propId).all()
   const links = linkedIds(episodeId)
-  const language = getContentLanguage()
+  const language = getContentLanguage(episodeId)
   const revision = fingerprint({ episode, project, characters, props, scenes, shots, shotCharacters, shotProps, links, language })
   return {
     revision, episode, project, language,
@@ -266,6 +266,7 @@ function writeEpisode(input: EpisodeWrite, tool: string, apply: (context: Episod
 
 export function saveScript(input: EpisodeWrite & { script: string; replace_existing?: boolean }) {
   return writeEpisode(input, 'save_script', ({ episode }, updatedAt) => {
+    if (!episode.videoLanguage && !episode.scriptContent?.trim()) throw new WorkError('Pilih bahasa video di AI Writer terlebih dahulu.')
     if (episode.scriptContent?.trim() && episode.scriptContent !== input.script && !input.replace_existing) {
       throw new WorkError('A rewrite already exists. Ask the user before setting replace_existing.')
     }

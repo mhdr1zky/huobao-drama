@@ -33,19 +33,47 @@
         <p v-if="geminiKeyError" role="alert">{{ geminiKeyError }}</p>
         <p v-else-if="geminiKeyNotice" class="dim" role="status">{{ geminiKeyNotice }}</p>
       </template>
-      <p v-else class="dim">{{ t('generateAiHelp') }}</p>
+      <template v-else>
+        <label v-if="dialogueShotCount" class="audio-master-sfx-toggle">
+          <input v-model="timelineMode" type="checkbox" :disabled="busy || generating" />
+          {{ t('timelineMode') }}
+        </label>
+        <p class="dim">{{ t(usingTimeline ? 'timelineHelp' : 'generateAiHelp') }}</p>
+        <div v-if="usingTimeline" class="audio-master-shot">
+          <div class="audio-master-range">
+            <button type="button" class="btn btn-sm" :disabled="busy || generating" @click="prepareTimeline()">
+              {{ t(timelineReady ? 'refreshTimeline' : 'buildTimeline') }}
+            </button>
+            <span role="status">{{ clips.filter(Boolean).length }} / {{ rows.length }}</span>
+            <button v-if="workingTurn !== null" type="button" class="btn btn-xs" @click="stopTimeline = true">{{ t('stopTimeline') }}</button>
+          </div>
+          <div class="turn-list">
+            <div v-for="(row, index) in rows" :key="index" class="audio-master-turn">
+              <strong>{{ t('turnNumber', { n: index + 1 }) }} · {{ t('shot', { number: row.number }) }}</strong>
+              <span v-if="row.time"> · {{ row.time }}</span>
+              <div>{{ row.line }}</div>
+              <div class="audio-master-range">
+                <audio v-if="row.clip" :src="`/${row.clip.audioUrl}?v=${row.clip.stamp}`" controls preload="none" />
+                <button type="button" class="btn btn-xs" :disabled="busy || generating" @click="prepareTimeline(index)">
+                  {{ t(workingTurn === index ? 'generatingShort' : row.clip ? 'redoTurn' : 'buildTurn') }}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </template>
       <label class="audio-master-sfx-toggle">
         <input v-model="includeSfx" type="checkbox" :disabled="generating" /> {{ t(provider === 'gemini' ? 'includeElevenSfx' : 'includeSfx') }}
       </label>
       <label class="audio-master-sfx-toggle">
         <input v-model="includeBgm" type="checkbox" /> {{ t('includeBgm') }}
       </label>
-      <label class="audio-master-sfx-toggle">
+      <label v-if="!usingTimeline" class="audio-master-sfx-toggle">
         <input v-model="autoExtract" type="checkbox" /> {{ t('autoExtract') }}
       </label>
       <button type="button" class="btn btn-sm btn-primary"
-        :disabled="busy || generating || geminiKeyBusy || (provider === 'gemini' && !geminiConfigured)" @click="generateAi">
-        {{ generating ? t('generatingShort') : t('generateAi') }}
+        :disabled="busy || generating || geminiKeyBusy || (usingTimeline && !timelineReady) || (provider === 'gemini' && !geminiConfigured)" @click="generateAi">
+        {{ t(generating ? 'generatingShort' : usingTimeline ? 'assembleTimeline' : 'generateAi') }}
       </button>
     </div>
     <Teleport to="body">
@@ -70,7 +98,7 @@
         {{ verifying ? t('verifying') : t('verifyTiming') }}
       </button>
       <span v-if="!hasWordTiming" class="dim">{{ t('verifyHelp') }}</span>
-      <button v-else class="btn btn-sm" type="button" :disabled="busy" @click="downloadTimeline">{{ t('downloadTimeline') }}</button>
+      <button v-if="timelineEntries.length" class="btn btn-sm" type="button" :disabled="busy" @click="downloadTimeline">{{ t('downloadTimeline') }}</button>
     </div>
     <details v-if="state?.revision && !state.stale" class="audio-master-shot">
       <summary>{{ t('previewShots') }}</summary>
@@ -132,61 +160,70 @@
 <script setup lang="ts">
 import ConfirmDialog from '~/components/ConfirmDialog.vue'
 import { startAiFeedback } from '~/composables/useAiFeedback'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
+import type { DialogueClip } from '~/composables/useApi'
 import { useI18n } from 'vue-i18n'
 import { ApiError, episodeAPI, settingsAPI, uploadAPI, type EpisodeAudioShot, type EpisodeAudioState, type EpisodeAudioTurn } from '~/composables/useApi'
 import { parseDialogueSpeaker } from '../../../shared/video-audio.mjs'
 
 const { t } = useI18n({ useScope: 'local', fallbackLocale: 'id', messages: {
   id: {
-    title: 'Audio Induk', locked: 'Terkunci', stale: 'Perlu ditinjau', needsStoryboard: 'Buat storyboard untuk menentukan batas audio tiap shot.',
+    timelineMode: 'Gunakan timeline dialog per giliran (disarankan jika transkripsi gagal)',
+    timelineHelp: 'Buat dan dengarkan klip sebelum mengunci Audio Induk. Klip baru atau yang dibuat ulang memakai kredit ElevenLabs. Waktu mengikuti durasi klip, tanpa transkripsi per kata.',
+    buildTimeline: 'Buat atau lanjutkan timeline dialog', refreshTimeline: 'Muat ulang timeline', stopTimeline: 'Berhenti setelah klip ini',
+    turnNumber: 'Giliran {n}', buildTurn: 'Buat klip', redoTurn: 'Buat ulang', assembleTimeline: 'Susun dan kunci Audio Induk',
+    title: 'Audio Induk', locked: 'Terkunci', stale: 'Perlu ditinjau', needsStoryboard: 'Buat papan cerita untuk menentukan batas audio tiap klip.',
     loading: 'Memuat Audio Induk…', retry: 'Muat ulang',
-    readyHelp: 'Dengarkan hasilnya, lalu lanjut ke Keyframe untuk meninjau gambar pembuka tiap shot.',
-    staleHelp: 'Storyboard atau audio per shot berubah. Periksa waktu dan kunci ulang sebelum merender.',
-    previewShots: 'Pratinjau audio per shot', chooseShot: 'Pilih shot', download: 'Unduh WAV',
+    readyHelp: 'Dengarkan hasilnya, lalu lanjut ke Gambar Pembuka untuk meninjau gambar pembuka tiap klip.',
+    staleHelp: 'Papan Cerita atau audio per klip berubah. Periksa waktu dan kunci ulang sebelum membuat video.',
+    previewShots: 'Pratinjau audio per klip', chooseShot: 'Pilih klip', download: 'Unduh WAV',
     verifyTiming: 'Verifikasi waktu per kata', verifying: 'Memeriksa rekaman…',
-    verifyHelp: 'Pakai kredit ElevenLabs untuk memeriksa WAV yang terkunci.',
+    verifyHelp: 'Opsional. Verifikasi waktu per kata memakai kredit ElevenLabs. Waktu per giliran sudah tersedia.',
     verified: 'Waktu per kata diperiksa dan disimpan pada Audio Induk.',
     downloadTimeline: 'Unduh jam-induk.json',
     edit: 'Sesuaikan waktu atau lepas kunci', uploadOwn: 'Pakai rekaman WAV sendiri', draftRecording: 'Rekaman baru, belum dikunci',
-    help: 'Dengarkan satu take episode, isi batas shot dan waktu dialog, lalu kunci. Potongannya akan dipakai sebagai audio shot untuk render H3.',
-    wav: 'WAV episode', import: 'Impor jam-induk.json', boundaries: 'Gunakan waktu dari awal WAV. Letakkan batas shot di jeda dialog.',
-    shot: 'Shot {number}', startsAt: 'Awal klip {time} detik', endsAt: 'Akhir klip {time} detik', clipEnd: 'Akhir klip (detik)',
+    help: 'Dengarkan rekaman lengkap episode, isi batas klip dan waktu dialog, lalu kunci. Potongannya akan dipakai sebagai audio klip untuk membuat video H3.',
+    wav: 'WAV episode', import: 'Impor jam-induk.json', boundaries: 'Gunakan waktu dari awal WAV. Letakkan batas klip di jeda dialog.',
+    shot: 'Klip {number}', startsAt: 'Awal klip {time} detik', endsAt: 'Akhir klip {time} detik', clipEnd: 'Akhir klip (detik)',
     startSec: 'Awal ucapan (detik)', endSec: 'Akhir ucapan (detik)', mark: 'Pakai posisi pemutar',
-    lock: 'Kunci dan pakai untuk render', release: 'Lepas kunci', invalidWav: 'Pilih file WAV episode.',
-    invalidImport: 'Impor gagal. Pastikan giliran dan nama tokoh di jam-induk.json mengikuti dialog storyboard.',
-    imported: 'Waktu dialog diimpor. Periksa waktu dan batas shot sebelum mengunci.',
+    lock: 'Kunci dan gunakan untuk video', release: 'Lepas kunci', invalidWav: 'Pilih berkas WAV episode.',
+    invalidImport: 'Impor gagal. Pastikan giliran dan nama tokoh di jam-induk.json mengikuti dialog papan cerita.',
+    imported: 'Waktu dialog diimpor. Periksa waktu dan batas klip sebelum mengunci.',
     incomplete: 'Isi semua batas klip dan awal serta akhir setiap ucapan.',
-    saved: 'Audio Induk terkunci. Potongan WAV sekarang tersedia di setiap shot.',
-    released: 'Kunci dilepas. Potongan WAV masih tersedia dan audio tiap shot bisa diedit kembali.', failed: 'Audio Induk tidak dapat dimuat.',
+    saved: 'Audio Induk terkunci. Potongan WAV sekarang tersedia di setiap klip.',
+    released: 'Kunci dilepas. Potongan WAV masih tersedia dan audio tiap klip bisa diedit kembali.', failed: 'Audio Induk tidak dapat dimuat.',
     deleteMaster: 'Hapus Audio Induk',
-    deleteConfirm: 'Audio Induk dan potongan WAV dari rekaman ini akan dihapus. Naskah dan dialog storyboard tetap tersimpan.',
+    deleteConfirm: 'Audio Induk dan potongan WAV dari rekaman ini akan dihapus. Naskah dan dialog papan cerita tetap tersimpan.',
     deleted: 'Audio Induk dihapus. Anda bisa membuat Audio Induk baru atau mengunggah WAV.',
     deleteCleanupFailed: 'Audio Induk sudah dilepas dari episode, tetapi sebagian file WAV gagal dihapus dari penyimpanan.',
     generateAi: 'Buat Audio Induk dengan AI', generatingShort: 'Membuat…', generatingTitle: 'Membuat Audio Induk dengan AI',
-    generateAiHelp: 'Jika dialog masih kosong, aplikasi mengekstraknya dari naskah. Dialog panjang dibagi di batas giliran, lalu digabung. Waktu kata, jeda, efek suara, dan BGM diselaraskan sebelum audio dikunci. Proses memakai kredit ElevenLabs.',
+    generateAiHelp: 'Jika dialog masih kosong, aplikasi mengekstraknya dari naskah. Dialog panjang dibagi di batas giliran, lalu digabung. Waktu kata, jeda, efek suara, dan musik latar diselaraskan sebelum audio dikunci. Proses memakai kredit ElevenLabs.',
     dialogueProvider: 'Penyedia dialog',
-    geminiHelp: 'Gemini membuat WAV per giliran dengan suara yang ditetapkan menurut urutan kemunculan tokoh. Aplikasi menyusun WAV per shot dan mengunci Audio Induk.',
-    geminiKeySaved: 'API key Google AI Studio tersimpan.',
-    geminiKeyRemoved: 'API key Google AI Studio dihapus.',
+    geminiHelp: 'Gemini membuat WAV per giliran dengan suara yang ditetapkan menurut urutan kemunculan tokoh. Aplikasi menyusun WAV per klip dan mengunci Audio Induk.',
+    geminiKeySaved: 'kunci API Google AI Studio tersimpan.',
+    geminiKeyRemoved: 'kunci API Google AI Studio dihapus.',
     geminiKeyRouteMissing: 'Backend belum memuat pengaturan Google AI Studio. Mulai ulang backend Huobao Drama, lalu coba lagi.',
     savingKey: 'Menyimpan…',
-    replaceGeminiKey: 'API key baru', saveKey: 'Simpan key', removeKey: 'Hapus key', getGeminiKey: 'Buat API key di Google AI Studio',
-    includeElevenSfx: 'Sertakan efek suara (memakai API key dan kredit ElevenLabs)',
-    includeSfx: 'Sertakan efek suara', includeBgm: 'Sertakan BGM (jika diunggah)',
-    autoExtract: 'Isi dialog otomatis dari naskah (bila semua shot masih kosong)',
-    genSub: '{n} shot berdialog', genSubPrepare: 'Menyiapkan dialog dari naskah, lalu membuat audio…',
-    generated: 'Audio Induk terkunci. Dengarkan hasilnya, lalu lanjut ke Keyframe.',
-    generatedExtracted: 'Dialog diekstrak dari naskah, lalu Audio Induk dikunci. Periksa dialog tiap shot bila perlu.',
+    replaceGeminiKey: 'kunci API baru', saveKey: 'Simpan kunci', removeKey: 'Hapus kunci', getGeminiKey: 'Buat kunci API di Google AI Studio',
+    includeElevenSfx: 'Sertakan efek suara (memakai kunci API dan kredit ElevenLabs)',
+    includeSfx: 'Sertakan efek suara', includeBgm: 'Sertakan musik latar (jika diunggah)',
+    autoExtract: 'Isi dialog otomatis dari naskah (bila semua klip masih kosong)',
+    genSub: '{n} klip berdialog', genSubPrepare: 'Menyiapkan dialog dari naskah, lalu membuat audio…',
+    generated: 'Audio Induk terkunci. Dengarkan hasilnya, lalu lanjut ke Gambar Pembuka.',
+    generatedExtracted: 'Dialog diekstrak dari naskah, lalu Audio Induk dikunci. Periksa dialog tiap klip bila perlu.',
   },
   en: {
+    timelineMode: 'Use a per-turn dialogue timeline (recommended if transcription fails)',
+    timelineHelp: 'Generate and review clips before locking the master. New and regenerated clips use ElevenLabs credits. Timing follows clip duration without word-level transcription.',
+    buildTimeline: 'Build or resume dialogue timeline', refreshTimeline: 'Refresh timeline', stopTimeline: 'Stop after this clip',
+    turnNumber: 'Turn {n}', buildTurn: 'Generate clip', redoTurn: 'Regenerate', assembleTimeline: 'Assemble and lock master audio',
     title: 'Master audio', locked: 'Locked', stale: 'Needs review', needsStoryboard: 'Create a storyboard to set the audio boundaries for each shot.',
     loading: 'Loading master audio…', retry: 'Reload',
     readyHelp: 'Listen, then continue to Keyframes to review the opening still for each shot.',
     staleHelp: 'The storyboard or shot audio changed. Review the timing and lock it again before rendering.',
     previewShots: 'Preview shot audio', chooseShot: 'Choose a shot', download: 'Download WAV',
     verifyTiming: 'Verify word timing', verifying: 'Checking recording…',
-    verifyHelp: 'Uses ElevenLabs credits to check the locked WAV.',
+    verifyHelp: 'Optional word timing verification uses ElevenLabs credits. Turn timing is already available.',
     verified: 'Word timing was checked and saved with the master audio.',
     downloadTimeline: 'Download jam-induk.json',
     edit: 'Adjust timing or release lock', uploadOwn: 'Use your own WAV recording', draftRecording: 'New recording, not yet locked',
@@ -252,6 +289,50 @@ const previewShotId = ref<number | null>(null)
 const previewShot = computed(() => state.value?.revision?.timeline.find(shot => shot.shotId === previewShotId.value))
 
 const dialogueShotCount = computed(() => state.value?.shots.filter(shot => shot.lines.length).length ?? 0)
+const timelineMode = ref(false)
+const usingTimeline = computed(() => provider.value === 'elevenlabs' && timelineMode.value && dialogueShotCount.value > 0)
+const clips = ref<DialogueClip[]>([])
+const workingTurn = ref<number | null>(null)
+const stopTimeline = ref(false)
+onUnmounted(() => { stopTimeline.value = true })
+const rows = computed(() => {
+  let index = 0
+  let cursor = 0
+  let known = true
+  return (state.value?.shots ?? []).flatMap(shot => {
+    const start = cursor
+    const turns = shot.lines.map(line => {
+      const clip = clips.value[index++]
+      if (!clip) known = false
+      const time = known ? `${((cursor + clip.startMs) / 1000).toFixed(2)}–${((cursor + clip.endMs) / 1000).toFixed(2)} s` : ''
+      if (clip) cursor += clip.durationMs
+      return { number: shot.number, line, clip, time }
+    })
+    cursor = Math.max(cursor, start + shot.durationMs)
+    return turns
+  })
+})
+const timelineReady = computed(() => rows.value.length > 0 && rows.value.every(row => row.clip))
+
+function prepareTimeline(single?: number) {
+  return perform(async () => {
+    const current = state.value
+    if (!current || current.revision) return
+    stopTimeline.value = false
+    try {
+      for (const index of single === undefined ? rows.value.keys() : [single]) {
+        if (stopTimeline.value) break
+        workingTurn.value = index
+        const replace = single !== undefined && !!clips.value[index]
+        clips.value[index] = await episodeAPI.prepareDialogueTurn(props.episodeId, current.version, index, replace)
+      }
+    } catch (cause) {
+      throw new Error(t('turnNumber', { n: (workingTurn.value ?? 0) + 1 }) + ' · ' + (cause instanceof Error ? cause.message : t('failed')))
+    } finally {
+      workingTurn.value = null
+    }
+  })
+}
 const timelineEntries = computed(() => state.value?.revision?.timeline.flatMap(shot => {
   const lines = shot.dialogue.split(/\r?\n/).map(line => line.trim()).filter(Boolean)
   return shot.turns.map((turn, index) => ({
@@ -328,6 +409,7 @@ async function generateAi() {
   try {
     const result = await episodeAPI.generateAudioMaster(props.episodeId, {
       provider: provider.value,
+      timeline: usingTimeline.value && state.value ? { version: state.value.version, clips: clips.value } : undefined,
       include_sfx: includeSfx.value,
       include_bgm: includeBgm.value,
       auto_extract: autoExtract.value,
@@ -345,6 +427,7 @@ async function generateAi() {
 }
 
 function apply(next: EpisodeAudioState) {
+  if (next.version !== state.value?.version) clips.value = []
   state.value = next
   previewShotId.value = null
   audioUrl.value = next.revision?.audioUrl ?? ''
@@ -498,6 +581,8 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 audio { display: block; max-width: 100%; margin: 8px 0; }
 .audio-master-shot { margin: 8px 0; padding: 8px; border: 1px solid var(--border); border-radius: 6px; }
 .audio-master-turn { margin: 6px 0; padding: 4px 0; border-top: 1px solid var(--border); }
+.turn-list { max-height: 360px; overflow: auto; font-size: 13px; overflow-wrap: anywhere; }
+.turn-list audio { height: 34px; margin: 0; }
 .audio-master-range { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 6px 0; }
 .audio-master-range input { width: 7rem; }
 .gemini-key input { width: min(16rem, 100%); }

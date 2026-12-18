@@ -89,9 +89,11 @@
 import { ref, computed, watch } from 'vue'
 import { Sparkles, X, Copy, Check } from 'lucide-vue-next'
 import { toast } from 'vue-sonner'
+import { writerBrief } from '../../../shared/writer-id.mjs'
 import { writeClipboardText } from '~/utils/clipboard'
 
 const props = defineProps({
+  videoLanguage: { type: String, default: 'Bahasa Indonesia' },
   open: { type: Boolean, default: false },
   audioMode: { type: String, default: 'separate' },
   defaultType: { type: String, default: 'rewrite' }, // 'rewrite' | 'characters' | 'scenes' | 'props' | 'all' | 'storyboards'
@@ -173,7 +175,9 @@ const fullPromptText = computed(() => {
 
   if (currentTab.value === 'rewrite') {
     return `[SISTEM]
-Anda adalah penulis skenario (screenwriter) profesional spesialis drama pendek. Tugas Anda adalah mengadaptasi dan menulis ulang teks novel/mentah berikut menjadi naskah drama (screenplay) terformat dalam BAHASA INDONESIA.
+Anda adalah penulis skenario (screenwriter) profesional spesialis drama pendek. Tugas Anda adalah mengadaptasi dan menulis ulang teks novel/mentah berikut menjadi naskah drama (screenplay) terformat dalam ${props.videoLanguage}.
+
+${props.videoLanguage === 'Bahasa Indonesia' ? writerBrief(props.audioMode) : ''}
 
 [ATURAN PENULISAN SKENARIO]
 1. Format Adegan WAJIB mengikuti struktur ini:
@@ -189,7 +193,7 @@ Anda adalah penulis skenario (screenwriter) profesional spesialis drama pendek. 
 4. Sesuaikan durasi dengan dialog, aksi, reaksi, dan jeda. Perjelas posisi awal tokoh, urutan gerak atau interaksi, serta keadaan akhir yang dibawa ke adegan berikutnya.
 5. Pertahankan rangkaian peristiwa sampai akhir, identitas pembicara, urutan dialog, hubungan, dan waktu pengungkapan informasi. Tambah detail yang sesuai dengan kejadian dan latar sumber.
 6. Hindari kata-kata vulgar, kekerasan ekstrem, atau istilah sensitif yang memicu sensor.
-7. Seluruh output teks (deskripsi dan dialog) WAJIB menggunakan BAHASA INDONESIA yang natural dan ekspresif.
+7. Seluruh output teks (deskripsi dan dialog) WAJIB menggunakan ${props.videoLanguage} yang natural dan ekspresif.
 8. Jaga kontinuitas keadaan fisik selama cerita berlangsung, termasuk ikatan, posisi tubuh, luka, kostum, dan siapa yang memegang properti penting. Pertahankan keadaan terakhir selama dialog dan jeda. Tulis tindakan penyebab perubahan tepat saat terjadi sesuai urutan cerita sumber.
 9. Tulis [SFX] pada baris tersendiri saat bunyi mulai, berubah, atau berhenti. Sebutkan sumber, pemicu, dan karakter bunyi. Pertahankan ambience ringan di bawah dialog dan hening yang disengaja. Simpan ucapan, narasi, dan musik di luar cue.
    Contoh: [SFX] Gerendel kuningan berdecit singkat saat gagang ditekan, lalu terdengar hujan tipis dari luar.
@@ -209,7 +213,7 @@ ${raw}
 Anda adalah asisten produksi drama. Analisis naskah skenario drama berikut, lalu ekstrak SEMUA karakter yang muncul atau berbicara dalam episode ini.
 
 [PERSYARATAN FIELD]
-Untuk setiap karakter, isi field berikut dalam BAHASA INDONESIA:
+Untuk setiap karakter, isi field berikut dalam ${props.videoLanguage}:
 - name: Nama lengkap karakter (konsisten, tanpa gelar berlebihan).
 - role: Peran karakter (misal: Protagonis, Antagonis, Sahabat, Ibu Kandung, Asisten).
 - appearance: Deskripsi fisik terperinci (perkiraan usia, bentuk wajah, postur tubuh, aura, pembawaan diri yang mencerminkan kepribadian).
@@ -239,7 +243,7 @@ ${script}
 Anda adalah penata artistik & asisten produksi visual. Analisis naskah skenario drama berikut, lalu ekstrak SEMUA lokasi/adegan (scenes) yang ada dalam episode ini.
 
 [PERSYARATAN FIELD]
-Untuk setiap adegan, isi field berikut dalam BAHASA INDONESIA:
+Untuk setiap adegan, isi field berikut dalam ${props.videoLanguage}:
 - location: Nama lokasi yang jelas dan spesifik (misal: "Kafe Sudut Jalan", "Kamar Tidur Utama", "Lorong Rumah Sakit").
 - time: Waktu/suasana kejadian (misal: "Pagi Cerah", "Malam Hujan", "Senja", "Siang Terik").
 - prompt: Deskripsi visual mendalam untuk AI image generator (tata letak ruang, perabotan, palet warna, tekstur, atmosfer visual, arsitektur).
@@ -316,18 +320,19 @@ ${charsList}
 [DAFTAR ADEGAN/LOKASI RESMI PROYEK]
 ${scenesList}
 
-${props.audioMode === 'native' ? 'Video dengan audio bawaan. Beri waktu untuk pengucapan bahasa Indonesia dan jeda. Jangan menambahkan ucapan pada shot hening.' : 'Audio terpisah. Pertahankan waktu Audio Induk jika tersedia. Jangan mengarang timestamp audio.'}
+${props.audioMode === 'native' ? 'Video dengan audio bawaan. Beri waktu untuk pengucapan ' + props.videoLanguage + ' dan jeda. Jangan menambahkan ucapan pada shot hening.' : 'Audio terpisah. Pertahankan waktu Audio Induk jika tersedia. Jangan mengarang timestamp audio.'}
 
 [ATURAN PEMECAHAN STORYBOARD - KETAT]
 1. Pecah naskah mengikuti perubahan aksi dan reaksi dalam satu lokasi per shot. Sediakan waktu yang cukup untuk ucapan dan jeda.
-2. Satu potongan kamera per shot. Untuk dialog tokoh, pilih Medium Close-up, Close-up atau Extreme Close-up. Pisahkan pergantian penutur. Gunakan Wide Shot hanya saat tidak ada dialog.
+2. Satu potongan kamera per shot. Pisahkan pergantian penutur. Jika pengguna meminta kamera khusus, samakan shot_type dan image_prompt lalu tambahkan baris "Kamera: ukuran shot dan arahan" di video_prompt. Arahan khusus mengalahkan aturan kamera bawaan berikut.
+   Utamakan Medium Close-up setinggi mata dari dada ke atas, wajah penutur sekitar 35–45% tinggi gambar. Jaga mata dan bibir tajam, kamera stabil, dan latar lembut. Gunakan Close-up untuk emosi dan reaksi. Saat penutur berganti, gunakan sudut balik yang menjaga arah pandang.
 3. Tentukan Sudut Kamera (angle): Eye-level, Low angle, High angle, Dutch angle.
 4. Tentukan Pergerakan Kamera (movement): Static, Slow zoom in, Pan left, Pan right, Tracking shot, Tilt up, Tilt down.
 5. Sebutkan karakter (characters) yang tampak dalam frame untuk setiap shot (cocokkan dengan nama karakter resmi).
-6. Deskripsi (description): Jelaskan dalam Bahasa Indonesia keadaan fisik saat shot dibuka, lalu aksi dan dialog sesuai urutan naskah. Nyatakan keadaan yang bertahan jika terlihat dan penting bagi cerita.
+6. Deskripsi (description): Jelaskan dalam ${props.videoLanguage} keadaan fisik saat shot dibuka, lalu aksi dan dialog sesuai urutan naskah. Nyatakan keadaan yang bertahan jika terlihat dan penting bagi cerita.
 7. Suasana (atmosphere): Deskripsikan mood visual dan pencahayaan (misal: "Tegang, remang dengan sorotan lampu jalan", "Hangat bernuansa emas matahari sore").
-8. Prompt Gambar (image_prompt): Tulis dalam bahasa Indonesia dan gambarkan keadaan pada frame pembuka.
-9. Prompt Video (video_prompt): Tulis dalam bahasa Indonesia. Nyatakan keadaan awal, urutan aksi, dan keadaan akhir. Pertahankan nama aset, ID, dan penanda teknis.
+8. Prompt Gambar (image_prompt): Tulis dalam ${props.videoLanguage} dan gambarkan keadaan pada frame pembuka.
+9. Prompt Video (video_prompt): Tulis dalam ${props.videoLanguage}. Nyatakan keadaan awal, urutan aksi, dan keadaan akhir. Pertahankan nama aset, ID, dan penanda teknis.
 10. Durasi (duration): Angka bulat detik yang memuat seluruh aksi, dialog, dan jeda shot.
 11. Hasil visual (result): Catat keadaan fisik yang penting pada frame akhir. Cek setiap sambungan dalam aksi yang berlanjut. Pertahankan keadaan terakhir saat karakter atau properti muncul kembali setelah potongan ke subjek lain. Jika tali baru dipotong di shot berikutnya, simpul tetap utuh sepanjang shot sekarang.
 12. Dialog (dialogue): Salin persis ucapan dari naskah tanpa arahan akting. Pertahankan (O.S.) dan label narator. Tulis satu giliran per baris dengan format Nama: "Ucapan". Isi string kosong untuk shot tanpa ucapan.
@@ -350,7 +355,7 @@ Keluarkan HANYA JSON murni (Strict JSON) tanpa teks pendahuluan, tanpa penjelasa
       "angle": "Eye-level",
       "movement": "Slow zoom in",
       "characters": ["Nama Karakter 1"],
-      "description": "Deskripsi aksi visual shot dalam Bahasa Indonesia",
+      "description": "Deskripsi aksi visual shot dalam ${props.videoLanguage}",
       "dialogue": "",
       "sound_effect": "0–4 dtk: hujan tipis di luar; 1 dtk: gerendel berdecit saat gagang ditekan",
       "bgm_prompt": "NO_MUSIC",
@@ -378,7 +383,7 @@ Anda adalah asisten produksi drama AI. Analisis naskah skenario drama berikut, l
 1. Karakter (characters): Ekstrak semua tokoh yang berdialog atau bertindak nyata (name, role, appearance, styling).
 2. Adegan (scenes): Ekstrak seluruh lokasi latar peristiwa (location, time, prompt visual ruangan/alam, lighting pencahayaan).
 3. Properti Kunci (props): Ekstrak hanya benda penting pemicu cerita (0-3 benda) dengan kriteria ketat (name, type, description fisik). Jika tidak ada, biarkan array props kosong [].
-4. Seluruh isi deskripsi ditulis dalam BAHASA INDONESIA.
+4. Seluruh isi deskripsi ditulis dalam ${props.videoLanguage}.
 
 [FORMAT OUTPUT]
 Keluarkan HANYA JSON murni (Strict JSON) tanpa teks pendahuluan atau penutup:

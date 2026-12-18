@@ -37,10 +37,10 @@ export async function ensureCharacterFinalPrompt(char: CharacterRow, episodeId: 
   if (char.finalPrompt && !force) return char.finalPrompt
   try {
     logTaskProgress('FinalPrompt', 'character-generate', { characterId: char.id, episodeId })
-    const lang = getContentLanguage()
+    const lang = getContentLanguage(episodeId)
     let msg = `为角色「${char.name}」(character_id=${char.id}) 生成三视图最终提示词，并调用 save_character_final_prompt 保存。`
     if (lang === 'id') {
-      msg = `Buat prompt final tiga sisi (character turnaround sheet: tampak depan/samping 90 derajat/belakang) untuk karakter "${char.name}" (character_id=${char.id}) dan panggil save_character_final_prompt untuk menyimpannya. Tulis deskripsi karakter dalam Bahasa Indonesia (JANGAN gunakan karakter Cina, jangan tambahkan kata gaya visual proyek).`
+      msg = `Buat prompt final potret karakter close-up / half-body (wajah hingga dada menghadap kamera langsung, bukan multi-panel full-body) untuk karakter "${char.name}" (character_id=${char.id}) dan panggil save_character_final_prompt untuk menyimpannya. Tulis deskripsi karakter dalam Bahasa Indonesia (JANGAN gunakan karakter Cina, jangan tambahkan kata gaya visual proyek).`
     } else if (lang === 'en') {
       msg = `Generate a character turnaround final prompt (front, 90-degree profile, and back views) for character "${char.name}" (character_id=${char.id}) and call save_character_final_prompt to save it. Write purely in English without Chinese characters, without style words.`
     }
@@ -58,7 +58,7 @@ export async function ensureSceneFinalPrompt(scene: SceneRow, episodeId: number,
   if (scene.finalPrompt && !force) return scene.finalPrompt
   try {
     logTaskProgress('FinalPrompt', 'scene-generate', { sceneId: scene.id, episodeId })
-    const lang = getContentLanguage()
+    const lang = getContentLanguage(episodeId)
     let msg = `为场景「${scene.location}」(scene_id=${scene.id}) 生成固定视角（前景/中景/后景）最终提示词，并调用 save_scene_final_prompt 保存。注意：这是无人物空镜——场景图中不能出现任何的人（含背影、剪影、倒影、照片里的人），即使场景描述提到人物活动也必须剔除，只保留场景本身。`
     if (lang === 'id') {
       msg = `Buat prompt final sudut pandang tetap (establishing shot) untuk adegan "${scene.location}" (scene_id=${scene.id}) dan panggil save_scene_final_prompt. Catatan PENTING: ini adalah shot lingkungan murni tanpa manusia. Tulis deskripsi adegan dalam Bahasa Indonesia (JANGAN gunakan karakter Cina, jangan tambahkan kata gaya visual proyek).`
@@ -79,7 +79,7 @@ export async function ensurePropFinalPrompt(prop: PropRow, episodeId: number, fo
   if (prop.finalPrompt && !force) return prop.finalPrompt
   try {
     logTaskProgress('FinalPrompt', 'prop-generate', { propId: prop.id, episodeId })
-    const lang = getContentLanguage()
+    const lang = getContentLanguage(episodeId)
     let msg = `为道具「${prop.name}」(prop_id=${prop.id}) 生成白底单品最终提示词，并调用 save_prop_final_prompt 保存。`
     if (lang === 'id') {
       msg = `Buat prompt final produk latar putih untuk properti "${prop.name}" (prop_id=${prop.id}) dan panggil save_prop_final_prompt. Tulis deskripsi fisik produk dalam Bahasa Indonesia (JANGAN gunakan karakter Cina, jangan tambahkan kata gaya visual proyek).`

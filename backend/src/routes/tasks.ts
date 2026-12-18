@@ -2,7 +2,7 @@ import { Hono } from 'hono'
 import { and, desc, eq } from 'drizzle-orm'
 import { db, schema } from '../db/index.js'
 import { success, created, badRequest } from '../utils/response.js'
-import { cancelVideoTask, findVideoRequest, generateImage, generateVideo, recoverVideoTask } from '../services/generation.js'
+import { cancelVideoTask, findVideoRequest, generateImage, generateVideo, recoverVideoTask, resolveDramaAspectRatio } from '../services/generation.js'
 import { safeTaskError } from '../services/video-download.js'
 import { getActiveConfig, getConfigById } from '../services/ai.js'
 import { resolveStoryboardVoiceReferences } from '../services/character-voice-references.js'
@@ -291,7 +291,7 @@ app.post('/', async (c) => {
         referenceLinkUrl: videoBody!.link_url,
         generateAudio: videoBody!.generate_audio,
         duration: videoBody!.duration,
-        aspectRatio: videoBody!.aspect_ratio,
+        aspectRatio: videoBody!.aspect_ratio || resolveDramaAspectRatio(body.drama_id ?? storyboardDramaId, body.storyboard_id),
         resolution: episodeResolution || videoBody!.resolution,
         seed: videoBody!.seed,
         promptExtend: videoBody!.prompt_extend,

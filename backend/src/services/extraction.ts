@@ -68,7 +68,7 @@ export function startExtraction(episodeId: number, dramaId: number, target: Extr
       textConfigId: opts.configId || undefined,
       language: (opts.language as any) || undefined,
     })
-    return agent.generate([{ role: 'user', content: getExtractMessage(target, opts.language) }], {
+    return agent.generate([{ role: 'user', content: getExtractMessage(target, requestContext.get('language')) }], {
       maxSteps: 20,
       requestContext,
       // 逐步打印 Agent 进展：调用了哪些工具、输出了什么

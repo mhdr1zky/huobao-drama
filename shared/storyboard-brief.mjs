@@ -38,7 +38,7 @@ export function boundReferences(shot, catalog) {
   })
 }
 
-export function storyboardBrief({ part, partCount, catalog = [], dramaTitle = '', episodeNumber = 1, episodeTitle = '', aspectRatio = '16:9', style = '', audioMode = 'separate', language = 'id', assetFile = '', previousFile = '', nextFile = '', includeVideoPrompts = true, includeDialogue = true, includeImagePrompts = false, includeAudioSpecs = false, includeEpisodeAnchor = true }) {
+export function storyboardBrief({ part, partCount, catalog = [], dramaTitle = '', episodeNumber = 1, episodeTitle = '', aspectRatio = '9:16', style = '', audioMode = 'separate', language = 'id', assetFile = '', previousFile = '', nextFile = '', includeVideoPrompts = true, includeDialogue = true, includeImagePrompts = false, includeAudioSpecs = false, includeEpisodeAnchor = true }) {
   if (!part) return null
   const characters = catalog.filter(a => a.kind === 'Character').map(a => a.item)
   const shots = part.shots.map(shot => {

@@ -15,12 +15,18 @@ export type ContentLanguage = typeof CONTENT_LANGUAGES[number]
 
 const CONTENT_LANGUAGE_KEY = 'content_language'
 
-function isContentLanguage(v: unknown): v is ContentLanguage {
+export function isContentLanguage(v: unknown): v is ContentLanguage {
   return typeof v === 'string' && (CONTENT_LANGUAGES as readonly string[]).includes(v)
 }
 
 /** 读取全局内容语言；未设置或值非法时回退 'en'（首次启动默认英文） */
-export function getContentLanguage(): ContentLanguage {
+export function getContentLanguage(episodeId?: number, fallback?: ContentLanguage): ContentLanguage {
+  if (episodeId) {
+    const row = db.select({ language: schema.episodes.videoLanguage }).from(schema.episodes)
+      .where(eq(schema.episodes.id, episodeId)).get()
+    if (isContentLanguage(row?.language)) return row.language
+  }
+  if (isContentLanguage(fallback)) return fallback
   const row = db.select().from(schema.appSettings)
     .where(eq(schema.appSettings.key, CONTENT_LANGUAGE_KEY))
     .get()

@@ -28,17 +28,26 @@ export default defineNuxtConfig({
   app: {
     head: {
       title: '火宝短剧',
-      meta: [{ name: 'viewport', content: 'width=device-width, initial-scale=1' }],
+      meta: [
+        { name: 'viewport', content: 'width=device-width, initial-scale=1, viewport-fit=cover' },
+        { name: 'theme-color', content: '#f7f8fa', media: '(prefers-color-scheme: light)' },
+        { name: 'theme-color', content: '#111214', media: '(prefers-color-scheme: dark)' },
+        { name: 'apple-mobile-web-app-capable', content: 'yes' },
+        { name: 'mobile-web-app-capable', content: 'yes' },
+        { name: 'apple-mobile-web-app-status-bar-style', content: 'default' },
+      ],
       link: [
         // v 参数用于 favicon 缓存穿透（浏览器对 favicon 缓存独立于 HTTP 缓存，换图必须 bump）
         { rel: 'icon', type: 'image/png', sizes: '32x32', href: '/favicon.png?v=20261002' },
         { rel: 'shortcut icon', type: 'image/png', href: '/favicon.png?v=20261002' },
+        { rel: 'apple-touch-icon', href: '/favicon.png?v=20261002' },
+        { rel: 'manifest', href: '/manifest.webmanifest' },
       ],
     },
   },
   vite: {
     server: {
-      allowedHosts: ['aivideo.local'],
+      allowedHosts: true,
       proxy: {
         '/api/v1/app-restart': {
           target: 'http://127.0.0.1:5679',

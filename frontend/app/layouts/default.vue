@@ -31,6 +31,15 @@
         :label="t('episode.topbar.renderWorkflow') + ' H3'"
         :options="h3WorkflowOptions" hide-default />
       <div class="header-right">
+        <button
+          type="button"
+          class="lan-trigger"
+          :title="t('lan.title')"
+          @click="showLanModal = true"
+        >
+          <Smartphone :size="15" :stroke-width="1.8" />
+          <span class="lan-trigger-label">{{ t('lan.button') }}</span>
+        </button>
         <a
           class="github-link"
           href="https://github.com/mhdr1zky/huobao-drama"
@@ -53,14 +62,33 @@
       <NuxtLink to="/settings" class="config-banner-link">{{ t('layout.banner.goSettings') }}</NuxtLink>
     </div>
 
-    <main class="content">
+    <main class="content" :class="{ 'has-mobile-nav': !isEpisodeStudio }">
       <slot />
     </main>
+
+    <!-- Dedicated mobile bottom navigation bar -->
+    <nav v-if="!isEpisodeStudio" class="mobile-bottom-nav" :aria-label="t('layout.nav.projects')">
+      <NuxtLink to="/" class="mobile-nav-tab" :class="{ active: route.path === '/' || route.path.startsWith('/drama/') }">
+        <LayoutGrid :size="19" :stroke-width="1.9" />
+        <span>{{ t('layout.nav.projects') }}</span>
+      </NuxtLink>
+      <button type="button" class="mobile-nav-tab" @click="showLanModal = true">
+        <Smartphone :size="19" :stroke-width="1.9" />
+        <span>{{ t('lan.button') }}</span>
+      </button>
+      <NuxtLink to="/settings" class="mobile-nav-tab" :class="{ active: route.path === '/settings' }">
+        <Settings :size="19" :stroke-width="1.9" />
+        <span>{{ t('layout.nav.settings') }}</span>
+      </NuxtLink>
+      <AppRestartButton class="mobile-nav-tab mobile-nav-restart" />
+    </nav>
+
+    <LanAccessModal :open="showLanModal" @close="showLanModal = false" />
   </div>
 </template>
 
 <script setup>
-import { LayoutGrid, Settings, TriangleAlert, Github } from 'lucide-vue-next'
+import { LayoutGrid, Settings, TriangleAlert, Github, Smartphone } from 'lucide-vue-next'
 import { useI18n } from 'vue-i18n'
 import { aiConfigAPI, agentModeAPI } from '~/composables/useApi'
 import brandLogo from '~/assets/brand-logo.png'
@@ -69,6 +97,8 @@ const { t } = useI18n()
 const route = useRoute()
 const { h3Workflow, h3WorkflowOptions } = useH3Workflow()
 const showBrandImage = ref(true)
+const showLanModal = ref(false)
+const isEpisodeStudio = computed(() => /^\/drama\/[^/]+\/episode\/[^/]+/.test(route.path))
 
 // 渲染时求值，语言切换即时生效（不能模块级常量固化）
 const SERVICE_TYPE_LABELS = computed(() => ({
@@ -247,11 +277,92 @@ watch(() => route.path, checkAiConfigs)
 /* Content */
 .content { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
 
+.lan-trigger {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 40px;
+  height: 38px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--surface-raised);
+  color: var(--text-1);
+  font: 600 12px var(--font-body);
+  cursor: pointer;
+  transition: all 0.18s var(--ease-out);
+}
+.lan-trigger:hover { background: var(--bg-hover); border-color: var(--border-strong); color: var(--text-0); }
+.lan-trigger-label { display: none; }
+
+.mobile-bottom-nav {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 40;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-items: stretch;
+  padding: 4px 8px calc(6px + env(safe-area-inset-bottom));
+  background: var(--header-bg);
+  border-top: 1px solid var(--border);
+  backdrop-filter: blur(20px) saturate(180%);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+}
+.mobile-nav-tab {
+  appearance: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-height: 48px;
+  padding: 4px 4px;
+  border: none;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text-2);
+  text-decoration: none;
+  font: 600 10.5px var(--font-body);
+  cursor: pointer;
+  transition: color 0.16s var(--ease-out), background 0.16s var(--ease-out);
+}
+.mobile-nav-tab.active {
+  color: var(--accent-text);
+  background: var(--accent-bg);
+}
+.mobile-nav-tab:disabled {
+  opacity: 0.42;
+}
+
+@media (max-width: 63.99rem) {
+  .header {
+    padding: calc(4px + env(safe-area-inset-top)) 10px 4px;
+  }
+  .header-nav,
+  .header-workflow,
+  .github-link {
+    display: none;
+  }
+  .header-right {
+    gap: 4px;
+  }
+  .content.has-mobile-nav {
+    padding-bottom: calc(60px + env(safe-area-inset-bottom));
+  }
+}
+
 @media (min-width: 64rem) {
   .header { display: flex; height: 60px; padding: 0 24px; gap: 24px; }
   .brand { gap: 11px; }
   .brand-sub { display: block; }
   .github-link { width: 32px; height: 32px; }
+  .lan-trigger { height: 32px; }
+  .lan-trigger-label { display: inline; }
+  .mobile-bottom-nav { display: none; }
   .nav-link { min-height: 32px; padding: 0 16px; white-space: nowrap; }
   .config-banner { padding: 8px 24px; }
   .config-banner-link { padding: 2px 10px; }

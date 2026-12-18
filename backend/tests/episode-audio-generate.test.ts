@@ -6,6 +6,19 @@ import { test } from 'node:test'
 import { Hono } from 'hono'
 import { eq } from 'drizzle-orm'
 import { splitDialogueTakes } from '../src/services/elevenlabs-dialogue.js'
+import { alignEpisodeDialogue } from '../src/services/episode-dialogue-alignment.js'
+
+test('a missing reply requires complete, non-overlapping timing evidence and 85% word agreement', () => {
+  const lines = ['A: Aku sudah tahu kamu akan datang besok.', 'B: Iya.']
+  const words = 'Aku sudah tahu kamu akan datang besok'.split(' ').map((text, i) =>
+    ({ type: 'word', text, start: i / 10, end: i / 10 + 0.09 }))
+  const first = { startMs: 0, endMs: 700, words: [] }
+  const second = { startMs: 800, endMs: 950, words: [] }
+  for (const timings of [undefined, [first], [first, { ...second, startMs: 600 }], [first, { ...second, endMs: 1100 }]]) {
+    assert.throws(() => alignEpisodeDialogue(lines, words, 1000, 'id', timings), /Giliran 2.*Iya/)
+  }
+  assert.throws(() => alignEpisodeDialogue(lines, words.slice(1), 1000, 'id', [first, second]), /85%/)
+})
 
 test('splits Text to Dialogue requests at turn boundaries and prevalidates an oversized turn', () => {
   const inputs = [1200, 900, 1100, 700].map((size, index) => ({
@@ -76,6 +89,8 @@ test('generates one take, measures the final WAV, and keeps a revision if verifi
   let scribeCalls = 0
   let mismatched = false
   let longShot = false
+  let omitEighth = false
+  const replies = ['Aku', 'sudah', 'tahu', 'kamu', 'akan', 'datang', 'besok']
   let rejectDialogue = true
   const geminiTurns: { text: string; voice: string; style: string }[] = []
   t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
@@ -91,6 +106,15 @@ test('generates one take, measures the final WAV, and keeps a revision if verifi
     if (url.includes('/text-to-dialogue/')) {
       ttsCalls++
       const inputs: { voice_id: string; text: string }[] = JSON.parse(init.body as string).inputs
+      if (!longShot && inputs.length === 1) return Response.json({ audio_base64: audio })
+      if (omitEighth) {
+        assert.equal(inputs.length, 8)
+        return Response.json({ audio_base64: audio, voice_segments: inputs.map((input, i) => ({
+          dialogue_input_index: i, voice_id: input.voice_id,
+          start_time_seconds: i === 7 ? 2.12 : i / 10,
+          end_time_seconds: i === 7 ? 2.6 : i / 10 + 0.09,
+        })) })
+      }
       assert.ok(inputs.reduce((size, input) => size + input.text.length, 0) <= 2000)
       assert.deepEqual(inputs.map(input => input.voice_id), longShot
         ? [ttsCalls === 1 ? 'voice-A' : 'voice-B'] : ['voice-A', 'voice-B'])
@@ -112,6 +136,9 @@ test('generates one take, measures the final WAV, and keeps a revision if verifi
     assert.equal(form.get('model_id'), 'scribe_v2')
     assert.equal(form.get('timestamps_granularity'), 'word')
     assert.ok(form.get('file') instanceof Blob)
+    if (omitEighth) return Response.json({ words: replies.map((text, i) => ({
+      type: 'word', text, start: i / 10, end: i / 10 + 0.09,
+    })) })
     if (longShot) return Response.json({ words: [
       { type: 'word', text: 'Halo', start: 0.25, end: 0.65 },
       { type: 'word', text: 'Selamat', start: 3.40, end: 3.60 },
@@ -180,11 +207,49 @@ test('generates one take, measures the final WAV, and keeps a revision if verifi
 
   const current = (await (await app.request(base)).json()).data
   assert.equal((await send('/release', { version: current.version })).status, 200)
+  const { version } = (await (await app.request(base)).json()).data
+  const prepare = async (turn: number, replace = false) => {
+    const response = await send('/dialogue-turn', { version, turn, replace })
+    const result = await response.json()
+    assert.equal(response.status, 200, JSON.stringify(result))
+    return result.data
+  }
+  ttsCalls = scribeCalls = 0
+  const clips = [await prepare(0), await prepare(1)]
+  assert.deepEqual(await prepare(0), clips[0])
+  assert.equal(ttsCalls, 2)
+  await prepare(1, true)
+  assert.equal(ttsCalls, 3)
+  const build = () => send('/generate', { include_sfx: false, timeline: { version, clips } })
+  assert.equal((await build()).status, 400)
+  clips[1] = await prepare(1)
+  const assembled = await build()
+  const master = await assembled.json()
+  assert.equal(assembled.status, 200, JSON.stringify(master))
+  assert.deepEqual(master.data.revision.timeline.map((shot: any) => shot.turns), [
+    [{ startMs: 0, endMs: 3000 }], [], [{ startMs: 4000, endMs: 7000 }],
+  ])
+  assert.equal(ttsCalls, 3)
+  assert.equal(scribeCalls, 0)
+  assert.equal((await send('/release', { version: master.data.version })).status, 200)
   scribeCalls = 0
   mismatched = true
   assert.equal((await send('/generate', { include_sfx: false })).status, 400)
   assert.equal(scribeCalls, 1)
   assert.equal((await (await app.request(base)).json()).data.revision, null)
+
+  omitEighth = true
+  db.update(schema.storyboards).set({ dialogue: replies.map(word => `A: ${word}`).join('\n') })
+    .where(eq(schema.storyboards.id, first.shotId)).run()
+  db.update(schema.storyboards).set({ dialogue: 'B: Iya.' }).where(eq(schema.storyboards.id, third.shotId)).run()
+  const recovered = await send('/generate', { include_sfx: false })
+  const result = await recovered.json()
+  assert.equal(recovered.status, 200, JSON.stringify(result))
+  assert.equal(result.data.revision.timeline[0].turns.length, 7)
+  assert.equal(result.data.revision.timeline[0].turns[6].words[0].text, 'besok')
+  assert.deepEqual(result.data.revision.timeline[2].turns, [{ startMs: 3120, endMs: 3600, words: [] }])
+  assert.equal((await send('/release', { version: result.data.version })).status, 200)
+  omitEighth = false
 
   longShot = true
   ttsCalls = 0

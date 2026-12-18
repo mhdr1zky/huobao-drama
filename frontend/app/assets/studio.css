@@ -251,7 +251,13 @@ body {
   letter-spacing: -0.01em;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  -webkit-tap-highlight-color: transparent;
   overflow: hidden;
+}
+
+.btn, a, button {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
 }
 
 h1, h2, h3, h4, h5 {
@@ -514,8 +520,23 @@ select.input { appearance: auto; cursor: pointer; padding-right: 14px; }
   .dialog-foot { padding: var(--sp-4) var(--sp-6); }
 }
 
+@media (max-width: 40rem) {
+  .overlay:not(.image-viewer-overlay) {
+    align-items: flex-end;
+    padding: 0;
+  }
+  .overlay:not(.image-viewer-overlay) > .dialog {
+    width: 100%;
+    max-width: 100%;
+    max-height: 92dvh;
+    border-radius: 20px 20px 0 0;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+}
+
 @media (pointer: coarse) {
   .input, .textarea, select.input { font-size: 16px; }
+  .app-menu-item { min-height: 42px; padding: 9px 12px; font-size: 14px; }
 }
 
 .page-enter { animation: fadeUp 0.24s var(--ease-out) both; }

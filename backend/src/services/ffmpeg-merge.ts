@@ -17,6 +17,7 @@ import { verifyRenderInputs } from './render-input-review.js'
 import { AUDIO_MASTER_BGM_NAME, getEpisodeAudioRevision, matchesLockedShot } from './episode-audio.js'
 import { isNoMusicCue } from '../../../shared/video-audio.mjs'
 import { episodeSubtitlesAss, shotSubtitleCues } from './episode-subtitles.js'
+import { getComfyVideoSize } from './comfyui-client.js'
 
 export interface MergeAudioOptions {
   useMixedAudio?: boolean
@@ -27,6 +28,8 @@ export interface MergeAudioOptions {
   reviewedRenderToken?: string
   includeSubtitles?: boolean
   frameRate?: 24 | 60
+  aspectRatio?: string
+  fitMode?: 'cover' | 'contain'
 }
 
 export interface BgmSegmentSpec {
@@ -267,7 +270,76 @@ export async function mergeEpisodeVideos(
   return mergeId
 }
 
-async function normalizeClipForConcat(clip: MergeClip, outputAbs: string, targetW: number, targetH: number, frameRate: number): Promise<number> {
+const CONCRETE_ASPECT_RATIOS = new Set(['9:16', '16:9', '1:1', '3:4', '4:3'])
+
+function roundEven(n: number): number {
+  return Math.max(2, Math.round(n / 2) * 2)
+}
+
+export function resolveMergeCanvas(
+  clipsInfo: { width?: number; height?: number }[],
+  options: { aspectRatio?: string | null; resolution?: string | null; frameRate?: number },
+): { width: number; height: number; enforceRatio: boolean } {
+  const rawRatio = (options.aspectRatio || '').trim()
+  if (!rawRatio || rawRatio === 'adaptive' || !CONCRETE_ASPECT_RATIOS.has(rawRatio)) {
+    const first = clipsInfo[0]
+    let targetW = first?.width && first.width > 0 ? roundEven(first.width) : 720
+    let targetH = first?.height && first.height > 0 ? roundEven(first.height) : 1280
+    if (options.frameRate === 60 && clipsInfo.length > 1) {
+      const scale = Math.max(1, ...clipsInfo.slice(1).map(info => Math.min((info.width ?? 0) / targetW, (info.height ?? 0) / targetH)))
+      targetW = roundEven(targetW * scale)
+      targetH = roundEven(targetH * scale)
+    }
+    return { width: targetW, height: targetH, enforceRatio: false }
+  }
+
+  let base: { width: number; height: number }
+  if (rawRatio === '3:4' || rawRatio === '4:3') {
+    const shortSide = options.resolution === '480p' ? 480 : options.resolution === '1080p' ? 1080 : 720
+    const longSide = roundEven(shortSide * 4 / 3)
+    base = rawRatio === '3:4' ? { width: shortSide, height: longSide } : { width: longSide, height: shortSide }
+  } else {
+    base = getComfyVideoSize(options.resolution ?? '720p', rawRatio)
+  }
+
+  const [rw, rh] = rawRatio.split(':').map(Number)
+  const targetAspect = rw / rh
+  let targetW = base.width
+  let targetH = base.height
+  for (const clip of clipsInfo) {
+    if (!clip.width || !clip.height) continue
+    const clipAspect = clip.width / clip.height
+    if (Math.abs(clipAspect / targetAspect - 1) <= 0.03 && (clip.width > targetW || clip.height > targetH)) {
+      targetW = roundEven(clip.width)
+      targetH = roundEven(clip.height)
+    }
+  }
+  return { width: targetW, height: targetH, enforceRatio: true }
+}
+
+export function buildNormalizeVideoFilter(
+  targetW: number,
+  targetH: number,
+  frameRate: number,
+  frames: number,
+  fitMode: 'cover' | 'contain',
+): string {
+  if (fitMode === 'cover') {
+    return `[0:v:0]setpts=PTS-STARTPTS,fps=${frameRate},scale=${targetW}:${targetH}:force_original_aspect_ratio=increase:force_divisible_by=2,` +
+      `crop=${targetW}:${targetH},setsar=1,tpad=stop_mode=clone:stop=1,trim=end_frame=${frames},format=yuv420p[v]`
+  }
+  return `[0:v:0]setpts=PTS-STARTPTS,fps=${frameRate},scale=${targetW}:${targetH}:force_original_aspect_ratio=decrease,` +
+    `pad=${targetW}:${targetH}:(ow-iw)/2:(oh-ih)/2,setsar=1,tpad=stop_mode=clone:stop=1,trim=end_frame=${frames},format=yuv420p[v]`
+}
+
+async function normalizeClipForConcat(
+  clip: MergeClip,
+  outputAbs: string,
+  targetW: number,
+  targetH: number,
+  frameRate: number,
+  fitMode: 'cover' | 'contain',
+): Promise<number> {
   const inputAbs = toAbsPath(clip.url)
   const info = await probeMedia(inputAbs)
   if (!info.hasVideo || !info.duration) throw new Error(`Video shot ${clip.shotNumber} tidak dapat dibaca.`)
@@ -284,8 +356,7 @@ async function normalizeClipForConcat(clip: MergeClip, outputAbs: string, target
   await new Promise<void>((resolve, reject) => {
     const cmd = ffmpeg().input(inputAbs)
     if (dialoguePath) cmd.input(dialoguePath)
-    const vf = `[0:v:0]setpts=PTS-STARTPTS,fps=${frameRate},scale=${targetW}:${targetH}:force_original_aspect_ratio=decrease,` +
-      `pad=${targetW}:${targetH}:(ow-iw)/2:(oh-ih)/2,setsar=1,tpad=stop_mode=clone:stop=1,trim=end_frame=${frames},format=yuv420p[v]`
+    const vf = buildNormalizeVideoFilter(targetW, targetH, frameRate, frames, fitMode)
     const audioOffset = (info.audioStartSec ?? 0) - (info.videoStartSec ?? 0)
     const audioSource = dialoguePath ? '[1:a:0]asetpts=PTS-STARTPTS,' : info.hasAudio
       ? `[0:a:0]asetpts=PTS-STARTPTS+(${audioOffset})/TB,` : 'anullsrc=r=48000:cl=stereo,'
@@ -364,16 +435,20 @@ async function doMerge(
   const outputPath = path.join(outputDir, outputFilename)
 
   try {
-    // 1. Determine target resolution from the first clip
-    const firstInfo = await probeMedia(toAbsPath(clips[0].url))
-    let targetW = firstInfo.width && firstInfo.width > 0 ? firstInfo.width : 720
-    let targetH = firstInfo.height && firstInfo.height > 0 ? firstInfo.height : 1280
-    if (audioOptions.frameRate === 60) {
-      const others = await Promise.all(clips.slice(1).map(clip => probeMedia(toAbsPath(clip.url))))
-      const scale = Math.max(1, ...others.map(info => Math.min((info.width ?? 0) / targetW, (info.height ?? 0) / targetH)))
-      targetW = Math.round(targetW * scale / 2) * 2
-      targetH = Math.round(targetH * scale / 2) * 2
-    }
+    // 1. Determine target canvas from drama aspect ratio + episode resolution + clip dimensions
+    const [episode] = await db.select().from(schema.episodes).where(eq(schema.episodes.id, episodeId))
+    const drama = episode
+      ? db.select().from(schema.dramas).where(eq(schema.dramas.id, episode.dramaId)).get()
+      : undefined
+    const clipInfos = await Promise.all(clips.map(clip => probeMedia(toAbsPath(clip.url))))
+    const canvas = resolveMergeCanvas(clipInfos, {
+      aspectRatio: audioOptions.aspectRatio ?? drama?.aspectRatio ?? '9:16',
+      resolution: episode?.resolution,
+      frameRate: audioOptions.frameRate,
+    })
+    const targetW = canvas.width
+    const targetH = canvas.height
+    const effectiveFitMode: 'cover' | 'contain' = audioOptions.fitMode ?? (canvas.enforceRatio ? 'cover' : 'contain')
 
     // 2. Normalize all clips so every clip has uniform video & 48kHz stereo audio
     const normFiles: string[] = []
@@ -381,7 +456,7 @@ async function doMerge(
     let cursor = 0
     for (let i = 0; i < clips.length; i++) {
       const normPath = path.join(tempDir, `norm_${i}.mkv`)
-      const dur = await normalizeClipForConcat(clips[i], normPath, targetW, targetH, audioOptions.frameRate ?? 24)
+      const dur = await normalizeClipForConcat(clips[i], normPath, targetW, targetH, audioOptions.frameRate ?? 24, effectiveFitMode)
       normFiles.push(normPath)
       clipTimings.push({ startSec: cursor, endSec: cursor + dur })
       cursor += dur
@@ -412,7 +487,6 @@ async function doMerge(
     })
 
     const totalDuration = await getVideoDurationExact(concatPath) || cursor
-    const [episode] = await db.select().from(schema.episodes).where(eq(schema.episodes.id, episodeId))
 
     const includeBgm = audioOptions.includeBgm ?? true
     const bgmSegments = includeBgm ? buildBgmSegmentsFromEpisode(episode, clipTimings, totalDuration) : []

@@ -24,6 +24,26 @@ function episode(content: string | null, scriptContent: string | null = null) {
   return { ep, context: { requestContext } }
 }
 
+test('Indonesian writer gives mode-specific direction and protects saved drafts', async () => {
+  const { context, ep } = episode('Rani pulang.', 'Draf lama')
+  context.requestContext.set('language', 'id')
+  const a = await scriptTools.readEpisodeScript.execute!({}, context)
+  assert.ok('instruction' in a && a.instruction?.includes('ElevenLabs'))
+  db.update(schema.episodes).set({ audioMode: 'native' }).where((await import('drizzle-orm')).eq(schema.episodes.id, ep.id)).run()
+  const b = await scriptTools.rewriteToScreenplay.execute!({ instructions: 'Pertahankan Rani.' }, context)
+  assert.ok('instruction' in b && b.instruction.includes('audio bawaan') && b.instruction.includes('Pertahankan Rani.'))
+  const heading = '## S01 | INT · Rumah | Malam\n'
+  for (const content of ['Ringkasan cerita',heading,heading + 'Rani: (pelan) Halo',heading + '[SFX]',heading + 'Aksi.\n## S03 | EXT · Jalan | Pagi\nHujan.']) {
+    assert.ok('error' in await scriptTools.saveScript.execute!({ content }, context))
+  }
+  const current = () => db.select().from(schema.episodes).all().find(row => row.id === ep.id)!
+  assert.equal(current().scriptContent, 'Draf lama')
+  const content = heading + '[SFX] Hujan.\nRani (O.S.): "Aku pulang."\n[BGM] Piano memudar.'
+  await scriptTools.saveScript.execute!({ content }, context)
+  assert.equal(current().scriptContent, content)
+  assert.equal(current().content, 'Rani pulang.')
+})
+
 test('rewrite helper returns the complete source once and keeps custom instructions', async () => {
   const source = '清晨，林禾推开图书馆的门。她把归还的书放在柜台上。\n陈明说：“请先登记。”'
   const { context } = episode(source, 'An earlier screenplay')

@@ -85,7 +85,11 @@ test('renders ordered shots in one T8 request and publishes the resulting per-sh
   assert.throws(() => planMultishot(ep.id, [right.id, left.id], 'keyframe'), /berurutan/)
   db.update(schema.storyboards).set({ shotType: 'Wide Shot' }).where(eq(schema.storyboards.id, left.id)).run()
   assert.match((await (await post('/preview', selection)).json()).message, /Shot 1.*Wide Shot/)
-  db.update(schema.storyboards).set({ shotType: left.shotType }).where(eq(schema.storyboards.id, left.id)).run()
+  db.update(schema.storyboards).set({ videoPrompt: 'Kamera: Wide Shot dari sudut rendah' }).where(eq(schema.storyboards.id, left.id)).run()
+  const custom = planMultishot(ep.id, shotIds, 'keyframe').prompt.split('[Shot 2]')[0]
+  assert.match(custom, /Wide Shot dari sudut rendah/)
+  assert.doesNotMatch(custom, /35–45%|Medium Close-up/i)
+  db.update(schema.storyboards).set({ shotType: left.shotType, videoPrompt: left.videoPrompt }).where(eq(schema.storyboards.id, left.id)).run()
   db.update(schema.storyboards).set({ videoPrompt: '[ACTION 0.300-0.750] Jiang menoleh.' })
     .where(eq(schema.storyboards.id, right.id)).run()
   assert.match((await (await post('/preview', selection)).json()).message, /Shot 2.*giliran dialog 1/)
@@ -102,6 +106,7 @@ test('renders ordered shots in one T8 request and publishes the resulting per-sh
   const preview = (await (await post('/preview', selection)).json()).data
   assert.equal(preview.frameCount, 175)
   assert.match(preview.prompt, /\[Shot 2\] At 00:03\.385 Cut to/)
+  assert.match(preview.prompt, /Focus on Sun Jiao\.[\s\S]*\[Shot 2\][\s\S]*Focus on Jiang Chen\./)
   assert.match(preview.prompt, /00:03\.646–00:06\.660 Jiang Chen/)
   assert.match(preview.prompt, /Word timing: Teknologi \[00:03\.800–00:04\.540\]/)
   const secondShot = preview.prompt.split('[Shot 2]')[1]

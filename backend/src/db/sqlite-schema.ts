@@ -15,7 +15,7 @@ export const sqliteSchemaStatements = [
     production_format TEXT,
     mood TEXT,
     style TEXT DEFAULT '3d',
-    aspect_ratio TEXT DEFAULT '16:9',
+    aspect_ratio TEXT DEFAULT '9:16',
     total_episodes INTEGER DEFAULT 1,
     total_duration INTEGER DEFAULT 0,
     status TEXT NOT NULL DEFAULT 'draft',
@@ -538,7 +538,7 @@ export function initSqliteSchema(sqlite: Database.Database) {
   // 剧集背景音乐 (BGM) 与全集独立配音音轨
   const episodeColumns = new Set((sqlite.prepare('PRAGMA table_info(episodes)').all() as { name: string }[]).map(c => c.name))
   if (!episodeColumns.has('audio_mode')) sqlite.exec("ALTER TABLE episodes ADD COLUMN audio_mode TEXT NOT NULL DEFAULT 'separate'")
-  for (const name of ['bgm_audio_url', 'bgm_audio_name', 'bgm_tracks', 'voice_audio_url', 'voice_audio_name']) {
+  for (const name of ['video_language', 'bgm_audio_url', 'bgm_audio_name', 'bgm_tracks', 'voice_audio_url', 'voice_audio_name']) {
     if (!episodeColumns.has(name)) sqlite.exec(`ALTER TABLE episodes ADD COLUMN ${name} TEXT`)
   }
   const insertSeed = sqlite.prepare(SEED_SQL)

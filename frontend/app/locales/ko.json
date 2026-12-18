@@ -1,4 +1,22 @@
 {
+  "lan": {
+    "button": "모바일 / LAN",
+    "title": "모바일에서 열기 (같은 Wi-Fi / LAN)",
+    "subtitle": "휴대폰 브라우저에서 모바일 화면으로 바로 사용할 수 있습니다.",
+    "scanQr": "휴대폰 카메라로 이 QR 코드를 스캔하세요",
+    "copyUrl": "URL 복사",
+    "copied": "URL이 복사되었습니다",
+    "openQrGuide": "QR 코드 및 모바일 연결 안내",
+    "activeBadge": "LAN 게이트웨이 활성",
+    "devBadge": "아래 IP 주소를 사용하세요",
+    "sameWifiHint": "휴대폰과 PC가 같은 Wi-Fi / LAN에 연결되어 있어야 합니다",
+    "noLanIp": "로컬 네트워크 IP를 찾을 수 없습니다. PC를 Wi-Fi 또는 LAN에 연결하세요.",
+    "step1": "휴대폰과 이 PC를 동일한 Wi-Fi 또는 핫스팟에 연결하세요.",
+    "step2": "위 QR 코드를 스캔하거나 휴대폰 브라우저에서 아래 IP 주소를 여세요.",
+    "step3": "브라우저의 '홈 화면에 추가'를 누르면 앱처럼 사용할 수 있습니다.",
+    "firewallTitle": "모바일에서 접속되지 않나요? Windows 방화벽 확인",
+    "firewallDesc": "접속 시간이 초과되면 PC의 관리자 PowerShell에서 다음 명령을 실행해 포트를 허용하세요:"
+  },
   "dialogueTiming": {
     "title": "대사 타이밍",
     "ready": "대사 타이밍 준비됨",
@@ -334,7 +352,7 @@
       "stylePlaceholder": "스타일 선택",
       "aspectRatio": "화면 비율",
       "aspectRatioPlaceholder": "화면 비율 선택",
-      "aspectRatioHint": "생성 후 고정되며, 영상 생성은 이 비율로 통일됩니다",
+      "aspectRatioHint": "모바일 세로형(숏폼 드라마) 9:16 기본값이며 프로젝트 설정이나 스튜디오에서 언제든 변경할 수 있습니다",
       "submit": "프로젝트 생성"
     },
     "deleteDialog": {
@@ -676,10 +694,12 @@
       "episodeN": "제 {n}화",
       "meta": "캐릭터 {roles} · 세그먼트 {shots}",
       "tasks": "작업",
+      "mobileControls": "모델 및 스튜디오 설정",
       "viewFilm": "완성 영상 보기",
       "continue": "제작 계속",
       "start": "제작 시작",
       "resolution": "해상도",
+      "aspectRatio": "비율",
       "renderWorkflow": "렌더링 프리셋",
       "prismSteps": "PRISM · 8단계",
       "piH3Steps": "pi-H3 · 2단계"
@@ -1003,6 +1023,7 @@
       "allDone": "모든 샷 영상이 생성되었습니다",
       "moderationHint": "실사 인물/민감 콘텐츠 심사에 걸렸을 수 있습니다. 상단 바에서 다른 영상 모델로 전환 후 다시 시도하세요",
       "resolutionSwitched": "이 에피소드의 영상 해상도가 {label}(으)로 변경되었습니다",
+      "aspectRatioSwitched": "프로젝트 화면 비율이 {label}(으)로 변경되었습니다",
       "noneToGenerate": "생성할 샷이 없습니다",
       "batchStarted": "{n}개의 영상 생성 작업을 시작했습니다",
       "retryFailed": "실패 재시도({n})",

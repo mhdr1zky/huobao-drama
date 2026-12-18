@@ -161,7 +161,7 @@ const props = defineProps({
   dramaTitle: { type: String, default: '' },
   episodeNumber: { type: [Number, String], default: 1 },
   episodeTitle: { type: String, default: '' },
-  dramaAspectRatio: { type: String, default: '16:9' },
+  dramaAspectRatio: { type: String, default: '9:16' },
   dramaStyleName: { type: String, default: '' },
   storyboards: { type: Array, default: () => [] },
   charactersList: { type: Array, default: () => [] },
@@ -252,7 +252,7 @@ const shotSpecs = computed(() => {
       previousShot,
       scene: selection.scene,
       references,
-      aspectRatio: props.dramaAspectRatio || '16:9',
+      aspectRatio: props.dramaAspectRatio || '9:16',
       keyframeFromCharacter: useCharacterAnchor,
     })
     return {
@@ -339,7 +339,7 @@ async function copyAiText() {
       dramaTitle: props.dramaTitle,
       episodeNumber: props.episodeNumber,
       episodeTitle: props.episodeTitle,
-      aspectRatio: props.dramaAspectRatio || '16:9',
+      aspectRatio: props.dramaAspectRatio || '9:16',
       styleName: props.dramaStyleName,
       assets: usedAssets.value.map(a => ({
         ...a,

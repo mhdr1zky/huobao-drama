@@ -1,3 +1,5 @@
+import { speakersFirst } from '../../../shared/camera-framing.mjs'
+
 export function characterFaceReference(character) {
   return character.face_image_url || character.faceImageUrl || ''
 }
@@ -6,7 +8,7 @@ function assetImage(asset) {
   return asset?.image_url || asset?.imageUrl || ''
 }
 
-export function planShotVideoReferences({ scene, characters, props }, { limit, openingFrame = '', reserveOpening = false }) {
+export function planShotVideoReferences({ scene, characters, props }, { limit, openingFrame = '', reserveOpening = false, dialogue = '' }) {
   const sceneRef = { url: assetImage(scene), label: scene?.location, role: 'scene' }
   const cast = characters.map(character => ({
     character,
@@ -31,7 +33,8 @@ export function planShotVideoReferences({ scene, characters, props }, { limit, o
   }
   add({ url: openingFrame, role: 'opening' })
   add(sceneRef)
-  for (const [index, { face }] of cast.entries()) add(face ? portraits[index] : legacy[index + 1])
+  const faces = cast.map(({ face }, index) => face ? portraits[index] : legacy[index + 1])
+  for (const character of speakersFirst(characters, dialogue)) add(faces[characters.indexOf(character)])
   for (const entry of legacy) add(entry)
 
   const references = [...slots.values()]

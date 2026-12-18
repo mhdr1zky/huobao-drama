@@ -477,3 +477,56 @@ test('a readiness timeout preserves a manually prepared pod and auto-rent still 
   await assert.rejects(getOrProvisionComfyUIPod('fixture-auto-timeout-key'), /belum siap setelah 1s/)
   assert.equal(destroyCalls, 2)
 })
+
+test('batch hold keeps pod alive between sequential clips until batch ends', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const apiKey = 'fixture-batch-hold-key'
+  const route = statusPath(createConfig(apiKey))
+  db.insert(schema.appSettings).values({
+    key: `vast_pod:${createHash('sha256').update(apiKey).digest('hex')}`,
+    value: JSON.stringify({ instanceId: instance.id, keepAlive: true }),
+    updatedAt: new Date().toISOString(),
+  }).run()
+
+  let destroyCalls = 0
+  t.mock.method(globalThis, 'fetch', async (url: string, init?: RequestInit) => {
+    if (url.endsWith('/api/v1/instances/')) return Response.json({ instances: [instance] })
+    if (url.startsWith(`${endpoint}/object_info/`) || url === `${endpoint}/system_stats`) return Response.json(objectInfo)
+    if (url === `${baseUrl}/instances/${instance.id}/` && init?.method === 'DELETE') {
+      destroyCalls++
+      return Response.json({ success: true })
+    }
+    assert.fail(`Unexpected request: ${url} (${init?.method})`)
+  })
+
+  assert.equal((await settings.request(`${route}/completion-action`, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'destroy' }),
+  })).status, 200)
+  assert.equal((await settings.request(route)).status, 200)
+
+  assert.equal((await settings.request(`${route}/batch/start`, { method: 'POST' })).status, 200)
+
+  // Clip 1 finishes, then 120s passes (e.g. background tab throttling) before Clip 2 starts.
+  const finishClip1 = retainVastPod(apiKey)
+  finishClip1(true)
+  t.mock.timers.tick(120_000)
+  await new Promise<void>(resolve => setImmediate(resolve))
+  assert.equal(destroyCalls, 0)
+
+  // Clip 2 runs and finishes while batch hold is still active.
+  const finishClip2 = retainVastPod(apiKey)
+  finishClip2(true)
+  t.mock.timers.tick(30_000)
+  await new Promise<void>(resolve => setImmediate(resolve))
+  assert.equal(destroyCalls, 0)
+
+  // Ending batch with completed=true schedules destroy after the 30s grace period.
+  assert.equal((await settings.request(`${route}/batch/end`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ completed: true }),
+  })).status, 200)
+  t.mock.timers.tick(29_999)
+  assert.equal(destroyCalls, 0)
+  t.mock.timers.tick(1)
+  await new Promise<void>(resolve => setImmediate(resolve))
+  assert.equal(destroyCalls, 1)
+})

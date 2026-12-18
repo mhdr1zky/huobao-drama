@@ -9,6 +9,8 @@ import { logTaskError, logTaskStart, logTaskSuccess } from '../utils/task-logger
 
 const app = new Hono()
 
+const ALLOWED_MERGE_RATIOS = new Set(['9:16', '16:9', '1:1', '3:4', '4:3', 'adaptive'])
+
 // POST /episodes/:id/merge — 拼接镜头视频(body.storyboard_ids 可选,只拼所选)
 app.post('/episodes/:id/merge', async (c) => {
   const episodeId = Number(c.req.param('id'))
@@ -23,6 +25,10 @@ app.post('/episodes/:id/merge', async (c) => {
       storyboardIds = body.storyboard_ids.map(Number).filter(Boolean)
     }
     if (body && typeof body === 'object') {
+      const requestedRatio = typeof body.aspect_ratio === 'string' && ALLOWED_MERGE_RATIOS.has(body.aspect_ratio.trim())
+        ? body.aspect_ratio.trim()
+        : undefined
+      const requestedFit = body.fit_mode === 'cover' || body.fit_mode === 'contain' ? body.fit_mode : undefined
       audioOptions = {
         includeSubtitles: body.include_subtitles === true,
         frameRate: body.frame_rate === 60 ? 60 : undefined,
@@ -32,6 +38,8 @@ app.post('/episodes/:id/merge', async (c) => {
         autoDucking: body.auto_ducking !== undefined ? Boolean(body.auto_ducking) : undefined,
         keepVideoAudio: body.keep_video_audio !== undefined ? Boolean(body.keep_video_audio) : undefined,
         reviewedRenderToken: typeof body.reviewed_render_token === 'string' ? body.reviewed_render_token : undefined,
+        aspectRatio: requestedRatio,
+        fitMode: requestedFit,
       }
     }
   } catch { /* 无 body 时拼接全部 */ }

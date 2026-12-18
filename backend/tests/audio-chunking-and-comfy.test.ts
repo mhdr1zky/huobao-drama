@@ -4,6 +4,17 @@ import { alignFrameCount17kPlus5, computeChunkSplitPoints, parseSilenceDetectOut
 import { buildComfyWorkflowGraph, cancelComfyVideo, ComfyRenderError, ComfyTrackingError, getComfyVideoSize, inspectComfyNodes, PI_H3_PRESET, pollComfyVideo, uploadMediaToComfyUI } from '../src/services/comfyui-client.js'
 import { VastAIVideoAdapter } from '../src/services/adapters/vastai-video.js'
 import { nativeAudioPrompt, supportsNativeAudio } from '../../shared/video-audio.mjs'
+import { cameraDirection } from '../../shared/camera-framing.mjs'
+
+test('local H3 retains speaker framing, opening reference and native speech at 480p', async () => {
+  const shot = { dialogue: 'Rani: Halo!', shotType: 'Medium Close-up' }
+  const prompt = [cameraDirection(shot), nativeAudioPrompt(shot, [], 'id')].join('\n')
+  const graph = await buildComfyWorkflowGraph('h3_audio_driven', {
+    nativeAudio: true, prompt, width: 864, height: 480, uploadedImages: ['rani.png'], openingImageIndex: 0,
+  })
+  assert.match(graph.ref_0.inputs.prompt, /Begin the video with <Picture 1>[\s\S]*35–45%.*Focus on Rani\..*eyes and lips sharp[\s\S]*Halo!/)
+  assert.equal(graph.img_0.inputs.image, 'rani.png')
+})
 
 test('PRISM native audio decodes sampler audio with dialogue, effects and music', async () => {
   assert.equal(supportsNativeAudio('vastai', 'MiniMax-H3-Multishot'), true)
@@ -65,7 +76,7 @@ test('buildComfyWorkflowGraph injects uploaded assets & parameters into h3_audio
   assert.deepEqual(h3.ref_0.inputs['ref_images.ref_image_2'], ['img_2', 0])
   assert.equal(h3.aud_0.class_type, 'LoadAudio')
   assert.equal(h3.aud_0.inputs.audio, 'chunk_0.wav')
-  assert.equal(h3.ref_0.inputs.prompt, 'r34l1sm test dialogue')
+  assert.equal(h3.ref_0.inputs.prompt, 'r34l1sm test dialogue\n\nsteady gaze, natural blinking, consistent eye direction. No subtitles, no captions, no on-screen text, no watermark.')
   assert.equal(h3.ref_0.inputs.length, 124)
   assert.equal(h3.noise.inputs.noise_seed, 999)
   assert.deepEqual(h3.aud_ctrl.inputs.av_latent, ['ref_0', 1])

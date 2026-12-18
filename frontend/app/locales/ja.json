@@ -1,4 +1,22 @@
 {
+  "lan": {
+    "button": "スマホ / LAN",
+    "title": "スマホで開く（同一 Wi-Fi / LAN）",
+    "subtitle": "スマホのブラウザからモバイル専用画面で使えます。",
+    "scanQr": "スマホのカメラでこの QR コードを読み取ってください",
+    "copyUrl": "URL をコピー",
+    "copied": "コピーしました",
+    "openQrGuide": "QR コードとスマホ接続ガイド",
+    "activeBadge": "LAN ゲートウェイ有効",
+    "devBadge": "下の IP URL を使用してください",
+    "sameWifiHint": "スマホと PC が同じ Wi-Fi / LAN に接続されていることを確認してください",
+    "noLanIp": "ローカル IP が見つかりません。PC を Wi-Fi または LAN に接続してください。",
+    "step1": "スマホとこの PC を同じ Wi-Fi またはテザリングに接続します。",
+    "step2": "上の QR コードを読み取るか、下の IP URL をスマホのブラウザで開きます。",
+    "step3": "ブラウザの「ホーム画面に追加」でアプリのように使えます。",
+    "firewallTitle": "スマホから開けない場合（Windows ファイアウォール）",
+    "firewallDesc": "接続がタイムアウトする場合は、PC の管理者 PowerShell で次のコマンドを実行してください:"
+  },
   "dialogueTiming": {
     "title": "台詞のタイミング",
     "ready": "台詞のタイミング設定済み",
@@ -334,7 +352,7 @@
       "stylePlaceholder": "スタイルを選択",
       "aspectRatio": "アスペクト比",
       "aspectRatioPlaceholder": "アスペクト比を選択",
-      "aspectRatioHint": "作成後に固定され、動画生成はこの比率で統一されます",
+      "aspectRatioHint": "スマホ縦長（ショートドラマ）向けの 9:16 が標準です。後からプロジェクト設定やスタジオで変更できます",
       "submit": "プロジェクトを作成"
     },
     "deleteDialog": {
@@ -676,10 +694,12 @@
       "episodeN": "第 {n} 話",
       "meta": "{roles} キャラクター · {shots} セグメント",
       "tasks": "タスク",
+      "mobileControls": "モデル・スタジオ設定",
       "viewFilm": "完成映像を見る",
       "continue": "制作を続ける",
       "start": "制作を開始",
       "resolution": "解像度",
+      "aspectRatio": "比率",
       "renderWorkflow": "レンダープリセット",
       "prismSteps": "PRISM · 8 ステップ",
       "piH3Steps": "pi-H3 · 2 ステップ"
@@ -1003,6 +1023,7 @@
       "allDone": "すべてのショット動画が生成済みです",
       "moderationHint": "実写人物/センシティブ内容の審査で拒否された可能性があります。上部バーで別の動画モデルに切り替えて再試行してください",
       "resolutionSwitched": "このエピソードの動画解像度を {label} に変更しました",
+      "aspectRatioSwitched": "プロジェクトのアスペクト比を {label} に変更しました",
       "noneToGenerate": "生成するショットがありません",
       "batchStarted": "{n} 件の動画生成タスクを開始しました",
       "retryFailed": "失敗を再試行({n})",

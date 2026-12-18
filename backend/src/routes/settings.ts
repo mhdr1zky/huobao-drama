@@ -8,10 +8,11 @@ import { getContentLanguage, setContentLanguage, getToursSeen, setToursSeen, get
 import { addElevenLabsApiKeys, getElevenLabsSettings, listElevenLabsVoices, MAX_ELEVENLABS_KEYS, removeElevenLabsApiKey, setElevenLabsPrimaryKey, withElevenLabsKeys } from '../services/elevenlabs.js'
 import { getGeminiTtsKey, setGeminiTtsKey } from '../services/gemini-tts.js'
 import { checkLocalNetwork } from '../utils/network-check.js'
+import { detectLanAccessInfo } from '../utils/lan-info.js'
 import {
   checkVastAccount, searchBestGPUOffers, searchVastGpuChoices, listInstances, rentInstance, destroyInstance,
   isVastAutoRent, getManagedVastPodStatus, prepareManagedVastPod, startManagedVastPod, stopManagedVastPod, destroyManagedVastPod,
-  hasActiveVastRender, setVastCompletionAction,
+  hasActiveVastRender, setVastCompletionAction, beginVastBatch, endVastBatch,
 } from '../services/vastai.js'
 import { checkRunPodAccount, listRunPodPods, listRunPodGpuTypes, stopRunPod, terminateRunPod } from '../services/runpod.js'
 import { PI_H3_PRESET } from '../services/comfyui-client.js'
@@ -113,6 +114,12 @@ app.get('/network-check', async (c) => {
   return success(c, result)
 })
 
+// GET /lan-access — Informasi akses LAN / HP di jaringan Wi-Fi yang sama
+app.get('/lan-access', async (c) => {
+  const info = await detectLanAccessInfo(c.req.header('host'))
+  return success(c, info)
+})
+
 app.get('/vastai/managed-capabilities', c => success(c, { piH3Rental: true }))
 
 app.get('/vastai/managed/:configId', async (c) => {
@@ -130,6 +137,26 @@ app.put('/vastai/managed/:configId/completion-action', async (c) => {
     const action = body?.action
     if (action !== 'default' && action !== 'stop' && action !== 'destroy') return badRequest(c, 'Aksi otomatis tidak valid.')
     return success(c, setVastCompletionAction(apiKey, action))
+  } catch (error) {
+    return badRequest(c, (error as Error).message)
+  }
+})
+
+app.post('/vastai/managed/:configId/batch/start', (c) => {
+  try {
+    const apiKey = vastConfigKey(c.req.param('configId'))
+    return success(c, beginVastBatch(apiKey))
+  } catch (error) {
+    return badRequest(c, (error as Error).message)
+  }
+})
+
+app.post('/vastai/managed/:configId/batch/end', async (c) => {
+  try {
+    const apiKey = vastConfigKey(c.req.param('configId'))
+    const body = await c.req.json().catch(() => null)
+    const completed = body?.completed !== false
+    return success(c, endVastBatch(apiKey, completed))
   } catch (error) {
     return badRequest(c, (error as Error).message)
   }

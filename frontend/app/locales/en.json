@@ -1,4 +1,22 @@
 {
+  "lan": {
+    "button": "Phone / LAN",
+    "title": "Open on Phone (Same Wi-Fi / LAN)",
+    "subtitle": "Use the mobile-friendly studio from your phone browser or add it to Home Screen.",
+    "scanQr": "Point your phone camera at this QR Code",
+    "copyUrl": "Copy URL",
+    "copied": "URL copied",
+    "openQrGuide": "Show QR & Phone Guide",
+    "activeBadge": "LAN gateway active",
+    "devBadge": "Use IP URL below",
+    "sameWifiHint": "Make sure your phone & PC are on the same Wi-Fi / LAN",
+    "noLanIp": "No local network IP detected. Connect this PC to Wi-Fi or LAN.",
+    "step1": "Connect your phone and this PC to the same Wi-Fi or hotspot.",
+    "step2": "Scan the QR Code above or open the IP URL in Chrome/Safari on your phone.",
+    "step3": "Use “Add to Home Screen” in your phone browser for an app-like view.",
+    "firewallTitle": "Phone cannot connect? Check Windows Firewall",
+    "firewallDesc": "If your phone times out, run this command in an Administrator PowerShell on this PC to allow the port:"
+  },
   "aiFeedback": {
     "running": "In progress · {action}",
     "success": "Completed · {action}",
@@ -525,7 +543,7 @@
       "stylePlaceholder": "Select a style",
       "aspectRatio": "Aspect ratio",
       "aspectRatioPlaceholder": "Select aspect ratio",
-      "aspectRatioHint": "Fixed after creation; all videos will use this ratio",
+      "aspectRatioHint": "Defaults to 9:16 mobile portrait (dracin); can be changed anytime in project or studio settings",
       "submit": "Create project"
     },
     "deleteDialog": {
@@ -940,10 +958,12 @@
       "episodeN": "Episode {n}",
       "meta": "{roles} characters · {shots} segments",
       "tasks": "Tasks",
+      "mobileControls": "Models & studio controls",
       "viewFilm": "View Film",
       "continue": "Continue",
       "start": "Start Production",
       "resolution": "Resolution",
+      "aspectRatio": "Ratio",
       "renderWorkflow": "Render preset",
       "prismSteps": "PRISM · 8 steps",
       "piH3Steps": "pi-H3 · 2 steps"
@@ -1270,6 +1290,7 @@
       "allDone": "All shot videos generated",
       "moderationHint": "Looks like a real-person/sensitive content moderation rejection — switch video model in the top bar and retry",
       "resolutionSwitched": "Episode video resolution switched to {label}",
+      "aspectRatioSwitched": "Project aspect ratio switched to {label}",
       "noneToGenerate": "No shots to generate",
       "batchStarted": "Started {n} video generation tasks",
       "retryFailed": "Retry failed ({n})",

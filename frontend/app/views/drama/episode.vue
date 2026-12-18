@@ -1,5 +1,18 @@
 <template>
-  <div class="studio" v-if="drama">
+  <div class="studio" v-if="drama && episode && !videoLanguage && !scriptContent.trim()">
+    <form class="language-choice" @submit.prevent="lockLanguage">
+      <small>AI Writer · {{ episode.title }}</small>
+      <h2>Pilih bahasa hasil video</h2>
+      <p>Naskah, dialog, dan narasi akan menggunakan bahasa ini. Setelah dikonfirmasi, bahasa terkunci untuk episode ini.</p>
+      <select class="btn" aria-label="Bahasa hasil video" v-model="pendingLanguage" required :disabled="lockingLanguage">
+        <option disabled value="">Pilih bahasa…</option>
+        <option v-for="(label, code) in videoLanguages" :key="code" :value="code">{{ label }}</option>
+      </select>
+      <button class="btn btn-primary" :disabled="!pendingLanguage || lockingLanguage">{{ lockingLanguage ? 'Menyimpan…' : 'Kunci bahasa dan lanjutkan' }}</button>
+      <button type="button" class="btn" @click="navigateTo('/drama/' + dramaId)">{{ t('episode.topbar.back') }}</button>
+    </form>
+  </div>
+  <div class="studio" :class="{ 'is-portrait': isPortraitDrama }" :style="{ '--drama-aspect': dramaCssAspectRatio }" v-else-if="drama && episode">
     <header class="studio-topbar">
       <div class="studio-topbar-main">
         <button class="back-btn topbar-back" @click="navigateTo(`/drama/${dramaId}`)">
@@ -10,6 +23,7 @@
         </button>
         <div class="studio-identity">
           <h1 class="studio-title">{{ drama.title }}</h1>
+          <small v-if="videoLanguage">🔒 {{ videoLanguages[videoLanguage] }}</small>
           <span class="studio-episode-chip">{{ t('episode.topbar.episodeN', { n: episodeNumber }) }}</span>
           <div class="studio-meta-row">
             <span class="studio-meta-pill is-stage">{{ currentSubStageLabel }}</span>
@@ -17,9 +31,25 @@
             <span class="studio-meta-inline">{{ t('episode.topbar.meta', { roles: chars.length, shots: sbs.length }) }}</span>
           </div>
         </div>
+        <div class="mobile-topbar-actions">
+          <button
+            type="button"
+            class="btn btn-icon"
+            :class="{ 'is-active': mobileStudioSettingsOpen }"
+            :aria-expanded="mobileStudioSettingsOpen"
+            :title="t('episode.topbar.mobileControls')"
+            @click="mobileStudioSettingsOpen = !mobileStudioSettingsOpen"
+          >
+            <SlidersHorizontal :size="15" />
+          </button>
+          <button type="button" class="btn btn-icon task-drawer-trigger" :title="t('episode.topbar.tasks')" @click="openTaskDrawer">
+            <ListTodo :size="15" />
+            <span v-if="genTaskActiveCount" class="task-drawer-badge">{{ genTaskActiveCount }}</span>
+          </button>
+        </div>
       </div>
 
-      <div class="studio-topbar-side">
+      <div class="studio-topbar-side" :class="{ 'is-open': mobileStudioSettingsOpen }">
         <div class="studio-model-picks">
           <ModelSelect
             v-if="!agentModeEnabled && textModelOptions.length"
@@ -72,10 +102,20 @@
             :options="resolutionOptions"
             hide-default
           />
+          <ModelSelect
+            v-model="dramaAspectRatioSelect"
+            :label="t('episode.topbar.aspectRatio')"
+            :options="aspectRatioMenuOptions"
+            hide-default
+          />
         </div>
         <div class="studio-actions">
           <button v-if="agentModeEnabled && epId" class="btn" @click="copyAgentEpisodePrompt('actionAudit')">
             {{ t('settings.agentMode.copyEpisode') }}
+          </button>
+          <button type="button" class="btn" :title="t('lan.title')" @click="showLanModal = true">
+            <Smartphone :size="13" />
+            <span>{{ t('lan.button') }}</span>
           </button>
           <LocaleSwitcher />
           <button class="btn btn-icon tour-help-btn" :title="t('tour.helpTitle')" @click="startTour('episode', episodeTourSteps(), t)">
@@ -199,6 +239,18 @@
 
     <!-- ========== MAIN CONTENT ========== -->
     <main class="main">
+      <nav v-if="mobileSubSteps.length" class="mobile-substep-strip" :aria-label="currentMainStageLabel">
+        <button
+          v-for="sub in mobileSubSteps"
+          :key="sub.key"
+          type="button"
+          :class="['mobile-substep-pill', { active: activeSubStepKey === sub.key }]"
+          @click="goSubStep(sub.key)"
+        >
+          <span>{{ sub.label }}</span>
+          <span v-if="sub.badge" class="mobile-substep-badge mono">{{ sub.badge }}</span>
+        </button>
+      </nav>
       <!-- ===== SCRIPT PANEL ===== -->
       <div v-if="panel === 'script'" class="content-panel">
         <ProjectProductionDirection v-if="drama" :drama="drama" @saved="drama = { ...drama, ...$event }" />
@@ -237,7 +289,7 @@
             </div>
             <div class="toolbar-right">
               <button v-if="scriptLen" class="btn btn-sm btn-primary" :disabled="rn || preparingAudio" @click="openAudio()">
-                <Volume2 :size="12" /> {{ t('episode.prod.audio') }} →
+                <Volume2 :size="12" /> {{ audioStageName }} →
               </button>
               <span v-if="scriptLen" class="char-count">{{ t('episode.script.charCount', { n: scriptLen }) }}</span>
               <button class="btn btn-sm" @click="openPromptModal('rewrite')" title="Salin prompt untuk AI Chat gratisan">
@@ -260,6 +312,11 @@
             </div>
           </div>
 
+          <div v-if="locale === 'id'" class="px-4 py-2 text-xs dim">
+            <strong>{{ audioMode === 'native' ? 'Video dengan audio bawaan' : 'Audio Induk / ElevenLabs' }}</strong>
+            · {{ audioMode === 'native' ? 'Penulis mengatur giliran bicara, jeda dan reaksi.' : 'Penulis memisahkan ucapan dari arahan akting. Durasi mengikuti rekaman.' }}
+            <p v-if="sbs.length">Tulis ulang hanya memperbarui naskah. Periksa kembali dialog dan durasi pada papan cerita yang sudah ada.</p>
+          </div>
           <div v-if="!scriptContent && !rn" class="step-empty">
             <div class="empty-visual">
               <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round">
@@ -668,7 +725,7 @@
                     </button>
                     <button class="btn btn-sm btn-ghost" @click="openStoryboardImportModal">
                       <Film :size="12" />
-                      Impor Storyboard
+                      Impor papan cerita
                     </button>
                     <button class="btn btn-sm btn-ghost" :disabled="!sbs.length" @click="showPdfExportModal = true" title="Ekspor Storyboard ke PDF untuk AI Video / Google Flow">
                       <Printer :size="12" />
@@ -1032,6 +1089,7 @@
                         @commit="v => updateField(selectedSb, 'video_prompt', v)"
                       />
                       <p class="voice-reference-hint">{{ t(audioMode === 'native' ? 'audioIntegration.nativeHelp' : 'characterVoice.referenceHint') }}</p>
+                      <p class="voice-reference-hint">{{ locale === 'id' ? 'Kamera otomatis. Untuk mengatur sendiri, tambahkan satu baris seperti “Kamera: Wide Shot dari sudut rendah”.' : 'Automatic framing. To override it, add a line such as “Camera: Wide Shot, low angle”.' }}</p>
                     </section>
                     <!-- Audio & Lip-Sync Cue Section -->
                     <section v-if="audioMode === 'native'" class="video-inspector-section">
@@ -1042,7 +1100,7 @@
                       <div class="video-inspector-prompt-head">
                         <div class="flex items-center gap-1">
                           <Mic :size="12" class="text-primary" />
-                          <span class="video-inspector-label">Trek Audio Dialog & Lip-Sync</span>
+                          <span class="video-inspector-label">Audio dialog dan gerak bibir</span>
                         </div>
                         <span v-if="selectedSb?.audio_url || selectedSb?.audioUrl" class="tag is-success mono">Ready</span>
                         <span v-else class="tag mono">Belum Ada</span>
@@ -1062,14 +1120,14 @@
                           :key="JSON.stringify([selectedSb.id, selectedSb.audio_url || selectedSb.audioUrl, selectedSb.dialogue])"
                           :shot-id="selectedSb.id" :player="shotDialoguePlayer" />
                         <div class="audio-status-callout">
-                          ✨ Trek audio ini otomatis diumpankan ke AI video untuk sinkronisasi Lip-Sync bibir saat generate.
+                          ✨ AI menggunakan audio ini untuk menyelaraskan gerak bibir saat membuat video.
                         </div>
                         <div class="flex flex-wrap gap-1 mt-2">
                           <button v-if="hasVid(selectedSb)" class="btn btn-xs btn-primary" :disabled="muxingShotId === selectedSb.id" @click="muxShotAudioAction(selectedSb)">
                             {{ muxingShotId === selectedSb.id ? 'Menggabungkan...' : 'Mux Audio ke Video' }}
                           </button>
                           <button v-if="hasVid(selectedSb)" class="btn btn-xs btn-secondary" :disabled="lipsyncingShotId === selectedSb.id" @click="lipsyncShotAction(selectedSb)">
-                            {{ lipsyncingShotId === selectedSb.id ? 'Memproses...' : 'Lip-Sync (ComfyUI)' }}
+                            {{ lipsyncingShotId === selectedSb.id ? 'Memproses...' : 'Selaraskan gerak bibir (ComfyUI)' }}
                           </button>
                         </div>
                       </div>
@@ -1177,8 +1235,8 @@
 
               <details v-if="audioMode === 'native' || audioMasterStatus === 'unlocked'" :open="audioMode === 'native'" class="ac-card">
                 <summary>
-                  {{ audioMode === 'native' ? t('audioIntegration.timeline') : 'Kelola audio per shot secara manual' }}
-                  <small v-if="sceneTimeline.length"> · {{ totalDuration }} s · {{ sceneTimeline.filter(row => row.crowded).length }} {{ t('audioIntegration.crowded') }}</small>
+                  {{ audioMode === 'native' ? t('audioIntegration.timeline') : 'Kelola audio tiap klip secara manual' }}
+                  <small v-if="sceneTimeline.length"> · {{ totalDuration }} dtk · {{ sceneTimeline.filter(row => row.crowded).length }} {{ t('audioIntegration.crowded') }}</small>
                   <small v-if="audioMode !== 'native' && dialogueShots.length" class="dim"> · {{ totalDialogReady }}/{{ dialogueShots.length }} audio dialog siap</small>
                 </summary>
                 <div class="audio-bar-actions">
@@ -1189,31 +1247,31 @@
                   <!-- Ekstrak Dialog dari AI Chat -->
                   <button class="btn btn-sm btn-secondary" :disabled="!sbs.length" @click="copyExtractDialoguePrompt" title="Salin prompt untuk mengekstrak dialog dari AI Chat lain (ChatGPT, Gemini, dll.)">
                     <FileText :size="12" />
-                    Prompt Ekstrak Dialog
+                    Salin petunjuk ekstraksi dialog
                   </button>
                   <!-- Import hasil ekstrak dari AI -->
-                  <button class="btn btn-sm btn-secondary" :disabled="!sbs.length" @click="showImportDialogueModal = true" title="Import hasil ekstrak dialog dari AI Chat">
+                  <button class="btn btn-sm btn-secondary" :disabled="!sbs.length" @click="showImportDialogueModal = true" title="Impor dialog dari percakapan AI">
                     <FileInput :size="12" />
-                    Import Hasil AI
+                    Impor hasil AI
                   </button>
                   <button v-if="audioMode !== 'native'" class="btn btn-sm btn-primary" :disabled="audioBusy || !sbs.length" @click="showAudioBatchModal = true" title="Unggah Banyak Audio Dialog ElevenLabs Sekaligus">
                     <FolderUp :size="12" />
-                    Unggah Batch Dialog
+                    Unggah beberapa dialog
                   </button>
-                  <button v-if="audioMode !== 'native'" class="btn btn-sm btn-ghost" @click="copyAllAudioDialogue" title="Salin Prompt Final Voiceover Lengkap">
+                  <button v-if="audioMode !== 'native'" class="btn btn-sm btn-ghost" @click="copyAllAudioDialogue" title="Salin seluruh arahan sulih suara">
                     <Copy :size="12" />
-                    Prompt Final VO
+                    Arahan sulih suara
                   </button>
                   <!-- Reset semua audio produksi -->
                   <button v-if="audioMode !== 'native'" class="btn btn-sm btn-ghost text-danger" :disabled="!sbs.length" @click="resetAllAudio" title="Hapus semua audio yang sudah diunggah (reset produksi audio)">
                     <RotateCcw :size="12" />
-                    Reset Audio
+                    Atur ulang audio
                   </button>
                 </div>
 
                 <div class="ac-col-body">
                   <div v-if="!sbs.length" class="as-empty-note">
-                    Belum ada storyboard. Buat atau impor storyboard di tab Produksi Video.
+                    Belum ada papan cerita. Buat atau impor papan cerita di Produksi Video.
                   </div>
 
                   <div
@@ -1226,17 +1284,17 @@
                     @drop="handleDropShotAudio(sb, $event)"
                   >
                     <div class="as-shot-top">
-                      <span class="as-shot-num font-mono">Shot #{{ idx + 1 }}</span>
-                      <span v-if="sceneTimeline[idx]" class="font-mono">{{ sceneTimeline[idx].start }}–{{ sceneTimeline[idx].end }} s</span>
+                      <span class="as-shot-num font-mono">Klip #{{ idx + 1 }}</span>
+                      <span v-if="sceneTimeline[idx]" class="font-mono">{{ sceneTimeline[idx].start }}–{{ sceneTimeline[idx].end }} dtk</span>
                       <span v-if="sceneTimeline[idx]?.crowded" class="text-warning">{{ t('audioIntegration.suggested', { seconds: sceneTimeline[idx].suggested }) }}</span>
-                      <strong class="as-shot-title truncate">{{ sb.title || `Shot ${idx + 1}` }}</strong>
+                      <strong class="as-shot-title truncate">{{ sb.title || `Klip ${idx + 1}` }}</strong>
 
                       <span v-if="audioMode !== 'native' && !getShotAudioInfo(sb).isSilent" class="as-file-hint font-mono" title="Beri nama file ElevenLabs dengan nama ini agar otomatis cocok">
                         File: {{ String(idx + 1).padStart(2, '0') }}.mp3
                       </span>
 
                       <!-- Status Badge -->
-                      <span v-if="audioMode === 'native' && getShotAudioInfo(sb).hasDialogue" class="as-status-chip ready">Suara saat render video</span>
+                      <span v-if="audioMode === 'native' && getShotAudioInfo(sb).hasDialogue" class="as-status-chip ready">Suara dibuat bersama video</span>
                       <span v-else-if="audioMode !== 'native' && (sb.audio_url || sb.audioUrl)" class="as-status-chip ready">✓ Audio Siap</span>
                       <span v-else-if="getShotAudioInfo(sb).isSilent" class="as-status-chip silent">🔇 Visual / Hening</span>
                       <span v-else class="as-status-chip pending">Menunggu Audio</span>
@@ -1269,7 +1327,7 @@
 
                     <!-- Indikator Drag Over -->
                     <div v-if="dragOverSbId === sb.id" class="as-card-dropzone-active">
-                      <span>⬇️ Lepaskan file audio di sini untuk Shot #{{ idx + 1 }}</span>
+                      <span>⬇️ Lepaskan file audio di sini untuk klip #{{ idx + 1 }}</span>
                     </div>
 
                     <div v-if="audioMode !== 'native' && getShotAudioInfo(sb).hasDialogue" class="as-audio-upload-action">
@@ -1294,7 +1352,7 @@
                     <!-- Jika Belum Ada Audio -->
                     <div v-else-if="audioMode !== 'native'" class="as-audio-upload-action">
                       <label class="btn btn-xs cursor-pointer" :class="getShotAudioInfo(sb).isSilent ? 'btn-ghost' : 'btn-primary'">
-                        <Upload :size="11" /> {{ getShotAudioInfo(sb).isSilent ? 'Opsional: Unggah Suara/Narasi' : 'Unggah / Drop Audio Dialog' }}
+                        <Upload :size="11" /> {{ getShotAudioInfo(sb).isSilent ? 'Opsional: Unggah Suara/Narasi' : 'Unggah atau seret audio dialog' }}
                         <input type="file" accept="audio/*" class="sr-only" @change="uploadShotAudio(sb, $event)" />
                       </label>
                       <button v-if="getShotAudioInfo(sb).hasDialogue" class="btn btn-xs btn-primary" @click="copyShotPromptFinal(sb, idx)">
@@ -1324,7 +1382,7 @@
                     <Copy :size="11" /> Salin cue
                   </button>
                 </div>
-                <p v-if="audioMode === 'native'" class="ac-card-desc">Video dirender dengan cue musik per shot.</p>
+                <p v-if="audioMode === 'native'" class="ac-card-desc">Musik dibuat bersama video sesuai arahan tiap klip.</p>
                 <template v-else>
                   <p class="ac-card-desc">Unggah musik instrumental untuk dicampur saat ekspor.</p>
                   <div v-if="episodeHasBgm" class="ac-voice-player-wrap mt-2">
@@ -1376,7 +1434,7 @@
               <div class="modal-box-head">
                 <span class="modal-box-title">
                   <FileInput :size="15" class="text-primary" />
-                  Import Hasil Ekstrak Dialog dari AI Chat
+                  Impor dialog dari percakapan AI
                 </span>
                 <button class="btn btn-xs btn-ghost" @click="showImportDialogueModal = false">✕</button>
               </div>
@@ -1385,10 +1443,10 @@
               <div class="aidialog-step">
                 <div class="aidialog-step-num">1</div>
                 <div class="aidialog-step-body">
-                  <strong>Salin Prompt Ekstrak Dialog</strong>
+                  <strong>Salin Salin petunjuk ekstraksi dialog</strong>
                   <div class="aidialog-step-sub">Tempel ke ChatGPT / Gemini / Claude bersama PDF/naskah dramamu</div>
                   <button class="btn btn-xs btn-secondary mt-1" @click="copyExtractDialoguePrompt">
-                    <Copy :size="11" /> Salin Prompt Ekstrak Dialog
+                    <Copy :size="11" /> Salin Salin petunjuk ekstraksi dialog
                   </button>
                 </div>
               </div>
@@ -1418,7 +1476,7 @@
                 <div class="aidialog-preview-title">📋 Preview ({{ importDialogueParsed.filter(x => x.dialogue).length }} shot ada dialog, {{ importDialogueParsed.filter(x => !x.dialogue).length }} kosong)</div>
                 <div class="aidialog-preview-list">
                   <div v-for="item in importDialogueParsed" :key="item.shot" class="aidialog-preview-row" :class="{ 'has-dialog': item.dialogue }">
-                    <span class="aidialog-shot-num">Shot #{{ item.shot }}</span>
+                    <span class="aidialog-shot-num">Klip #{{ item.shot }}</span>
                     <span class="aidialog-preview-text">{{ item.dialogue || '(hening/visual)' }}</span>
                   </div>
                 </div>
@@ -1544,6 +1602,13 @@
                   <label v-if="audioMasterStatus === 'locked'" class="flex items-center gap-1 text-xs">
                     <input v-model="mergeAudioOpts.include_subtitles" type="checkbox" />
                     {{ t('videoWorkspace.exportSubtitles') }}
+                  </label>
+                  <span class="tag mono">{{ exportTargetLabel }}</span>
+                  <label class="flex items-center gap-1 text-xs">
+                    <select v-model="mergeAudioOpts.fit_mode" class="input" aria-label="Mode bingkai ekspor">
+                      <option value="cover">Penuh Layar (Crop {{ dramaAspectRatio === 'adaptive' ? 'Asli' : dramaAspectRatio }})</option>
+                      <option value="contain">Muat Utuh (Letterbox)</option>
+                    </select>
                   </label>
                   <label class="flex items-center gap-1 text-xs">
                     {{ t('videoWorkspace.exportFrameRate') }}
@@ -1962,7 +2027,7 @@
       </div>
 
       <div v-if="previewShot" class="overlay image-viewer-overlay" @click.self="previewShot = null">
-        <div class="dialog image-viewer-dialog merge-viewer-dialog">
+        <div :class="['dialog', 'image-viewer-dialog', 'merge-viewer-dialog', { 'is-portrait': isPortraitDrama }]">
           <div class="image-viewer-head">
             <div class="image-viewer-title">{{ t('episode.export.shotPreview', { n: shotNumberOf(previewShot) }) }}</div>
             <span v-if="previewShot.duration" class="dim" style="font-size:11px">{{ previewShot.duration }}s</span>
@@ -1988,7 +2053,7 @@
       </div>
 
       <div v-if="activeMerge" class="overlay image-viewer-overlay" @click.self="activeMerge = null">
-        <div class="dialog image-viewer-dialog merge-viewer-dialog">
+        <div :class="['dialog', 'image-viewer-dialog', 'merge-viewer-dialog', { 'is-portrait': isPortraitDrama }]">
           <div class="image-viewer-head">
             <div class="image-viewer-title">{{ t('episode.viewer.filmPreview') }}</div>
             <span class="dim" style="font-size:11px">{{ formatHistoryTime(activeMerge.created_at) }}<template v-if="activeMerge.duration"> · {{ activeMerge.duration }}s</template></span>
@@ -2116,6 +2181,7 @@
         :image-ratio="dramaAspectRatio"
         :open="showPromptModal"
         :default-type="promptModalType"
+        :video-language="videoLanguages[outputLanguage]"
         :raw-content="localRaw"
         :script-content="localScript"
         :characters="chars"
@@ -2148,7 +2214,7 @@
         :drama-style-name="drama?.style_preset || drama?.style || 'Cinematic'"
         :video-model-name="effectiveVideoModelLabel"
         :audio-mode="audioMode"
-        :content-language="locale"
+        :content-language="outputLanguage"
         :storyboards="sbs"
         :scenes-list="scenes"
         :props-list="propItems"
@@ -2223,6 +2289,58 @@
       />
     </main>
     </div>
+
+    <!-- Dedicated Mobile Studio Bottom Stage Navigation -->
+    <nav class="mobile-studio-nav" :aria-label="t('episode.stage.workbench')">
+      <button
+        type="button"
+        :class="['mobile-studio-tab', { active: panel === 'script', done: mainStageDone('script') }]"
+        @click="goMainStage('script')"
+      >
+        <FileText :size="18" />
+        <span>{{ t('episode.stage.script') }}</span>
+        <i v-if="mainStageDone('script')" class="mobile-tab-dot" />
+      </button>
+      <button
+        type="button"
+        :class="['mobile-studio-tab', { active: panel === 'production' && prodTab === 'audio', done: mainStageDone('audio') }]"
+        @click="goSubStep('prod:audio')"
+      >
+        <Volume2 :size="18" />
+        <span>{{ audioStageName }}</span>
+        <i v-if="mainStageDone('audio')" class="mobile-tab-dot" />
+      </button>
+      <button
+        type="button"
+        :class="['mobile-studio-tab', { active: activeMainStage === 'assets' || activeMainStage === 'keyframes', done: mainStageDone('assets') && mainStageDone('keyframes') }]"
+        @click="goMainStage(prodTab === 'keyframes' ? 'keyframes' : 'assets')"
+      >
+        <FolderKanban :size="18" />
+        <span>{{ t('episode.stage.production') }}</span>
+        <i v-if="mainStageDone('assets') && mainStageDone('keyframes')" class="mobile-tab-dot" />
+      </button>
+      <button
+        type="button"
+        :class="['mobile-studio-tab', { active: activeMainStage === 'videos', done: mainStageDone('videos') }]"
+        :aria-label="t('episode.stage.videos')"
+        @click="goMainStage('videos')"
+      >
+        <Clapperboard :size="18" />
+        <span>{{ t('common.serviceType.video') }}</span>
+        <i v-if="mainStageDone('videos')" class="mobile-tab-dot" />
+      </button>
+      <button
+        type="button"
+        :class="['mobile-studio-tab', { active: panel === 'export', done: mainStageDone('export') }]"
+        @click="goMainStage('export')"
+      >
+        <Download :size="18" />
+        <span>{{ t('episode.stage.export') }}</span>
+        <i v-if="mainStageDone('export')" class="mobile-tab-dot" />
+      </button>
+    </nav>
+
+    <LanAccessModal :open="showLanModal" @close="showLanModal = false" />
   </div>
 </template>
 
@@ -2234,7 +2352,7 @@ import {
   Users, FileText, FolderKanban, Clapperboard, Download, Loader2,
   Plus, X, ListTodo, CircleHelp, Sparkles, Film, Printer, Anchor, Volume2,
   Copy, Mic, Music, Upload, Trash2, Check, UploadCloud, FolderUp, Layers,
-  FileInput, RotateCcw, ChevronDown, Image as ImageIcon,
+  FileInput, RotateCcw, ChevronDown, Image as ImageIcon, SlidersHorizontal, Smartphone,
 } from 'lucide-vue-next'
 import { ApiError, api, dramaAPI, episodeAPI, storyboardAPI, characterAPI, sceneAPI, propAPI, taskAPI, mergeAPI, aiConfigAPI, uploadAPI, settingsAPI, blenderAPI, agentModeAPI } from '~/composables/useApi'
 import { startTour, autoTour } from '~/composables/useTour'
@@ -2266,8 +2384,11 @@ import ShotPostprocess from '~/components/ShotPostprocess.vue'
 import ShotLipSyncReview from '~/components/ShotLipSyncReview.vue'
 import AudioImportModal from '~/components/AudioImportModal.vue'
 import AudioVoiceSettings from '~/components/AudioVoiceSettings.vue'
+import LanAccessModal from '~/components/LanAccessModal.vue'
+import { writerBrief } from '../../../../shared/writer-id.mjs'
 import { nativeTimeline } from '../../../../shared/native-scene.mjs'
 import { isNoMusicCue, nativeAudioPrompt, parseDialogueSpeaker, supportsNativeAudio } from '../../../../shared/video-audio.mjs'
+import { keyframeCamera, speakersFirst } from '../../../../shared/camera-framing.mjs'
 import { isNarratorCharacter, matchShotAssetMentions, selectShotReferences } from '../../../../shared/shot-reference-selection.mjs'
 
 definePageMeta({ layout: 'studio' })
@@ -2402,6 +2523,22 @@ const { running: rn, runningType: rt, run: runAgent } = useAgent()
 const localRaw = ref(''), localScript = ref('')
 const rawContent = computed(() => episode.value?.content || '')
 const scriptContent = computed(() => episode.value?.script_content || episode.value?.scriptContent || '')
+const videoLanguages = { id: 'Bahasa Indonesia', en: 'Inggris', ja: 'Jepang', ko: 'Korea', zh: 'Mandarin' }
+const pendingLanguage = ref('')
+const lockingLanguage = ref(false)
+const videoLanguage = computed(() => episode.value?.video_language || episode.value?.videoLanguage)
+const outputLanguage = computed(() => videoLanguage.value || locale.value)
+async function lockLanguage() {
+  const ep = episode.value
+  const lang = pendingLanguage.value
+  if (!ep || !lang || lockingLanguage.value) return
+  lockingLanguage.value = true
+  try {
+    await episodeAPI.update(ep.id, { video_language: lang })
+    if (episode.value?.id === ep.id) episode.value.video_language = lang
+  } catch (error) { toastError(error) }
+  finally { lockingLanguage.value = false }
+}
 const epId = computed(() => episode.value?.id || 0)
 const agentModeEnabled = useState('agent-mode-enabled', () => false)
 async function loadEpisodeAgentMode() {
@@ -2410,8 +2547,9 @@ async function loadEpisodeAgentMode() {
 }
 async function copyAgentEpisodePrompt(action, options = {}) {
   try {
-    const task = t(`settings.agentMode.${action}`, options)
-    await writeClipboardText(t('settings.agentMode.episodePrompt', { project: dramaId, episode: epId.value, action: task }))
+    const task = action === 'actionRewrite' && outputLanguage.value === 'id'
+      ? writerBrief(audioMode.value) : t(`settings.agentMode.${action}`, options, { locale: outputLanguage.value })
+    await writeClipboardText(t('settings.agentMode.episodePrompt', { project: dramaId, episode: epId.value, action: videoLanguage.value ? task + '\nBahasa hasil video, dialog, dan narasi wajib ' + videoLanguages[videoLanguage.value] + '.' : task }, { locale: outputLanguage.value }))
     toast.success(t(action === 'actionImages' ? 'settings.agentMode.imageCopied' : 'settings.agentMode.copied'))
   } catch (error) { toastError(error) }
 }
@@ -2575,6 +2713,8 @@ const sidebarCollapsed = ref((() => {
 })())
 const mobilePipelineOpen = ref(false)
 const mobilePipelineToggle = ref(null)
+const mobileStudioSettingsOpen = ref(false)
+const showLanModal = ref(false)
 
 function selectPipelineStep(key) {
   goSubStep(key)
@@ -3199,8 +3339,64 @@ async function changeEpisodeResolution(val) {
     toastError(e)
   }
 }
-// 画面比例在创建项目时固定，视频生成统一使用
-const dramaAspectRatio = computed(() => drama.value?.aspect_ratio || drama.value?.aspectRatio || '16:9')
+// 画面比例在项目级配置，默认 9:16（竖屏短剧/Dracin），可在顶栏切换
+const dramaAspectRatio = computed(() => drama.value?.aspect_ratio || drama.value?.aspectRatio || '9:16')
+const isPortraitDrama = computed(() => ['9:16', '3:4'].includes(dramaAspectRatio.value))
+const dramaCssAspectRatio = computed(() => {
+  const ratio = dramaAspectRatio.value
+  if (ratio === '9:16') return '9 / 16'
+  if (ratio === '16:9') return '16 / 9'
+  if (ratio === '1:1') return '1 / 1'
+  if (ratio === '3:4') return '3 / 4'
+  if (ratio === '4:3') return '4 / 3'
+  return '9 / 16'
+})
+const aspectRatioMenuOptions = computed(() => ([
+  { key: '9:16', model: t('index.ratio.portrait') },
+  { key: '16:9', model: t('index.ratio.landscape') },
+  { key: '1:1', model: t('index.ratio.square') },
+  { key: 'adaptive', model: t('index.ratio.adaptive') },
+]))
+const dramaAspectRatioSelect = computed({
+  get: () => {
+    const r = dramaAspectRatio.value
+    return aspectRatioMenuOptions.value.some(o => o.key === r) ? r : '9:16'
+  },
+  set: (val) => { void changeDramaAspectRatio(val) },
+})
+async function changeDramaAspectRatio(val) {
+  if (!drama.value || val === dramaAspectRatio.value) return
+  const prev = drama.value.aspect_ratio
+  const prevCamel = drama.value.aspectRatio
+  drama.value.aspect_ratio = val
+  drama.value.aspectRatio = val
+  const label = aspectRatioMenuOptions.value.find(o => o.key === val)?.model || val
+  try {
+    await dramaAPI.update(drama.value.id, { aspect_ratio: val })
+    toast.success(t('episode.vid.aspectRatioSwitched', { label }))
+  } catch (e) {
+    drama.value.aspect_ratio = prev
+    drama.value.aspectRatio = prevCamel
+    toastError(e)
+  }
+}
+const exportTargetLabel = computed(() => {
+  const ratio = dramaAspectRatio.value
+  const res = episodeResolution.value
+  if (ratio === '9:16') {
+    const dims = res === '480p' ? '480×854' : res === '1080p' ? '1080×1920' : '720×1280'
+    return `9:16 · ${dims}`
+  }
+  if (ratio === '16:9') {
+    const dims = res === '480p' ? '854×480' : res === '1080p' ? '1920×1080' : '1280×720'
+    return `16:9 · ${dims}`
+  }
+  if (ratio === '1:1') {
+    const side = res === '480p' ? 480 : res === '1080p' ? 1080 : 720
+    return `1:1 · ${side}×${side}`
+  }
+  return `${ratio} · ${res}`
+})
 
 // 生成可选模型列表：配置中的模型数组（首位为配置默认）；API 可能返回数组或 JSON 字符串
 function configModels(cfg) {
@@ -3346,6 +3542,8 @@ async function executeBatchVideoTargets(targets, vastOptions = {}) {
   batchVideoSubmitting.value = true
   let { vastInstanceId, vastOfferId } = vastOptions
   let activeShot
+  let vastBatchHeld = false
+  let vastBatchCompleted = false
   try {
     await waitForBatchBackend(() => loadGenTasks({ strict: true }))
     if (isVastProvider) {
@@ -3354,6 +3552,10 @@ async function executeBatchVideoTargets(targets, vastOptions = {}) {
         toast.info(t('episode.vid.batchWaitForActive'))
         return
       }
+    }
+    if (vastConfigId) {
+      await waitForBatchBackend(() => settingsAPI.beginVastBatch(vastConfigId))
+      vastBatchHeld = true
     }
     for (const sb of targets) {
       if (episodeViewClosed) return
@@ -3400,6 +3602,7 @@ async function executeBatchVideoTargets(targets, vastOptions = {}) {
         }
       }
     }
+    vastBatchCompleted = !episodeViewClosed
     if (!episodeViewClosed) toast.success(t('episode.vid.batchCompleted', { n: targets.length }))
   } catch (error) {
     if (episodeViewClosed) return
@@ -3413,6 +3616,9 @@ async function executeBatchVideoTargets(targets, vastOptions = {}) {
     void $renderNotifications?.show({ title, body }, `episode-${epId.value}-batch`)
   } finally {
     try {
+      if (vastBatchHeld && vastConfigId) {
+        await settingsAPI.endVastBatch(vastConfigId, vastBatchCompleted && !episodeViewClosed).catch(() => {})
+      }
       if (!episodeViewClosed) await refresh()
     } finally {
       batchVideoSubmitting.value = false
@@ -3761,7 +3967,7 @@ const prodTabDefs = computed(() => [
 
 const mainStageDefs = computed(() => ([
   { id: 'script', label: t('episode.stage.script'), desc: t('episode.stage.scriptDesc'), icon: FileText },
-  { id: 'audio', label: audioStageName.value, desc: audioMode.value === 'native' ? t('audioIntegration.native') : 'Dialog, suara karakter & Lip-Sync', icon: Volume2 },
+  { id: 'audio', label: audioStageName.value, desc: audioMode.value === 'native' ? t('audioIntegration.native') : 'Dialog, suara tokoh, dan gerak bibir', icon: Volume2 },
   { id: 'assets', label: t('episode.prod.assets'), desc: t('episode.stage.assetsDesc'), icon: FolderKanban },
   { id: 'keyframes', label: t('keyframes.title'), desc: t('keyframes.checkHelp'), icon: ImageIcon },
   { id: 'videos', label: t('episode.stage.videos'), desc: t('episode.stage.videosDesc'), icon: Clapperboard },
@@ -3905,6 +4111,22 @@ const currentMainStageLabel = computed(() => {
 })
 
 const currentSubStageLabel = computed(() => currentStageLabel.value)
+const mobileSubSteps = computed(() => {
+  if (panel.value === 'script') {
+    return [
+      { key: 'script:raw', label: t('episode.script.raw') },
+      { key: 'script:rewrite', label: t('episode.script.rewrite') },
+    ]
+  }
+  if (panel.value === 'production') {
+    return prodTabDefs.value.map(item => ({
+      key: `prod:${item.id}`,
+      label: item.label,
+      badge: item.badge,
+    }))
+  }
+  return []
+})
 
 const totalDuration = computed(() => sbs.value.reduce((s, sb) => s + (sb.duration || 10), 0))
 const selectedSb = ref(null)
@@ -4156,20 +4378,26 @@ async function doRewrite() {
   }
   if (agentModeEnabled.value) return copyAgentEpisodePrompt('actionRewrite')
   const rewriteMessages = {
-    id: 'Adaptasikan seluruh sumber menjadi naskah drama bahasa Indonesia yang alami. Gunakan ## S01 | INT · Lokasi | Waktu, satu giliran Nama: "Ucapan" per baris, aksi terpisah serta [SFX] dan [BGM] sesuai adegan. Simpan dengan save_script.',
+    id: writerBrief(audioMode.value) + '\nBaca sumber satu kali. Periksa format dan simpan seluruh naskah dengan save_script.',
     en: 'Please read the original novel/script, rewrite it into a formatted screenplay in English, and save it with save_script.',
     ja: '原作を読み込み、日本語のフォーマット済み脚本に書き直してsave_scriptで保存してください。',
     ko: '원작을 읽고 한국어 포맷 대본으로 각색한 뒤 save_script로 저장하세요.',
     zh: '请读取剧本并改写为中文格式化剧本，然后保存',
   }
-  const currentLang = locale.value || 'id'
+  const currentLang = outputLanguage.value || 'id'
   const msg = rewriteMessages[currentLang] || rewriteMessages.en
   runAgent('script_rewriter', msg, dramaId, epId.value, onScriptReady, chatModelOverride(), chatConfigId())
 }
 const preparingAudio = ref(false)
 async function onScriptReady() {
   await refresh()
-  if (panel.value === 'script' && scriptContent.value) await openAudio(false)
+  if (panel.value === 'script' && scriptContent.value) {
+    if (outputLanguage.value === 'id' && sbs.value.length) {
+      toast.warning('Naskah tersimpan. Papan cerita lama tetap tersimpan. Cocokkan dialog sebelum render.')
+      return
+    }
+    await openAudio(false)
+  }
 }
 
 async function openAudio(saveChanges = true) {
@@ -4355,16 +4583,16 @@ function doBreakdown() {
   if (agentModeEnabled.value) return copyAgentEpisodePrompt('actionStoryboard')
   const charList = chars.value.length
     ? chars.value.map(c => `${c.name}(ID:${c.id})`).join('、')
-    : (locale.value === 'id' ? '（Belum ada karakter di episode ini）' : locale.value === 'en' ? '(No characters in this episode yet)' : '（当前集还没有角色）')
+    : (outputLanguage.value === 'id' ? '（Belum ada karakter di episode ini）' : outputLanguage.value === 'en' ? '(No characters in this episode yet)' : '（当前集还没有角色）')
   const sceneList = scenes.value.length
-    ? scenes.value.map(s => `${s.location} · ${s.time || (locale.value === 'id' ? 'Waktu belum diatur' : locale.value === 'en' ? 'Time unset' : '未设时间')}(ID:${s.id})`).join('、')
-    : (locale.value === 'id' ? '（Belum ada adegan di episode ini）' : locale.value === 'en' ? '(No scenes in this episode yet)' : '（当前集还没有场景）')
+    ? scenes.value.map(s => `${s.location} · ${s.time || (outputLanguage.value === 'id' ? 'Waktu belum diatur' : outputLanguage.value === 'en' ? 'Time unset' : '未设时间')}(ID:${s.id})`).join('、')
+    : (outputLanguage.value === 'id' ? '（Belum ada adegan di episode ini）' : outputLanguage.value === 'en' ? '(No scenes in this episode yet)' : '（当前集还没有场景）')
   const propList = propItems.value.length
     ? propItems.value.map(p => `${p.name}(ID:${p.id})`).join('、')
-    : (locale.value === 'id' ? '（Belum ada properti di episode ini）' : locale.value === 'en' ? '(No props in this episode yet)' : '（当前集还没有道具）')
+    : (outputLanguage.value === 'id' ? '（Belum ada properti di episode ini）' : outputLanguage.value === 'en' ? '(No props in this episode yet)' : '（当前集还没有道具）')
 
   let promptMsg = ''
-  if (locale.value === 'id') {
+  if (outputLanguage.value === 'id') {
     promptMsg = `Silakan baca naskah episode saat ini dan pecah menjadi baris storyboard, satu baris untuk SATU potongan kamera, serta buatkan video_prompt sekaligus untuk setiap baris.
 Model video saat ini: ${effectiveVideoModelLabel.value}. Sesuaikan video_prompt dengan karakteristik visual model tersebut.
 
@@ -4378,7 +4606,8 @@ ${audioMode.value === 'native' ? 'Video dengan audio bawaan. Sisakan waktu untuk
 Aturan format dan pengikatan (SANGAT PENTING):
 - Satu baris = satu potongan kamera. Jangan menggabungkan beberapa potongan, sudut, atau sub-shot dalam satu baris dan jangan memakai penanda 【Shot N】 di description. Pergantian penutur, reaksi, atau sudut baru menjadi baris baru.
 - Isi shot_type, angle, movement, duration, description, result, dialogue, image_prompt, dan video_prompt dengan lengkap.
-- Setiap baris yang memuat dialog tokoh wajib memakai tepat satu shot_type: Medium Close-up, Close-up, atau Extreme Close-up. Medium Shot, Wide Shot, Two Shot, campuran ukuran, dan label tak dikenal tidak sah untuk dialog. Shot lebar hanya untuk suasana/aksi tanpa dialog.
+- Samakan kamera gambar pembuka dan video. Untuk penutur yang terlihat, utamakan Medium Close-up setinggi mata dari dada ke atas, wajah 35–45% tinggi gambar, mata dan bibir tajam, latar lembut, kamera stabil. Gunakan Close-up untuk emosi atau reaksi dan sudut balik saat penutur berganti. Untuk berjalan tanpa dialog gunakan Medium Shot.
+- Untuk dialog, pilih satu shot_type dari Medium Close-up, Close-up, atau Extreme Close-up kecuali pengguna meminta kamera khusus. Jika diminta, ikuti arahan itu di shot_type dan image_prompt serta tambahkan baris "Kamera: ukuran shot dan arahan" di video_prompt.
 - Simpan dialog di dialogue dengan format Nama: "ucapan", satu penutur per baris, nama persis dari daftar karakter, dan urutan kalimat sesuai naskah. Pertahankan penanda (O.S.) dan Narration:; jangan menampilkan mulut penutur di luar frame.
 - Tulis kondisi pembuka dan urutan aksi yang terlihat di description. Letakkan menoleh, menunduk, tersenyum, atau meraih properti di jeda, bukan di tengah suku kata. Catat posisi kiri/kanan layar, arah hadap, latar, dan kondisi akhir di result untuk baris berikutnya.
 - Arahkan pandangan ke lawan bicara atau objek, bukan ke lensa. Untuk dua tokoh duduk bersebelahan, gunakan satu shot frontal dengan kepala saling menoleh dan pertahankan arah layar saat potong.
@@ -4386,7 +4615,7 @@ Aturan format dan pengikatan (SANGAT PENTING):
 - Setiap baris sedapat mungkin mencocokkan scene_id dari daftar adegan di atas.
 - Ikat prop_ids jika ada properti kunci yang muncul.
 - Hanya shot lingkungan kosong murni yang boleh tanpa karakter.`
-  } else if (locale.value === 'en') {
+  } else if (outputLanguage.value === 'en') {
     promptMsg = `Please break down the script of this episode into storyboard rows — one row per SINGLE camera cut — and generate video_prompt for each row simultaneously.
 Video model: ${effectiveVideoModelLabel.value}. Adjust video_prompt to this model's visual characteristics.
 
@@ -4397,7 +4626,8 @@ Existing props: ${propList}
 Binding & formatting requirements (MANDATORY):
 - One row = one camera cut. Never combine several cuts, angles, or sub-shots in one row, and never use 【Shot N】 markers in description. A speaker change, a reaction, or a new angle becomes a new row.
 - Fill shot_type, angle, movement, duration, description, result, dialogue, image_prompt, and video_prompt completely.
-- Any row with character dialogue must use exactly one shot_type: Medium Close-up, Close-up, or Extreme Close-up. Medium Shot, Wide Shot, Two Shot, mixed sizes, and unknown labels are invalid for dialogue. Wide shots are only for atmosphere/action without dialogue.
+- Match the opening and video framing. Prefer a steady eye-level Medium Close-up for visible speakers, chest up, face 35–45% of frame height, sharp eyes and lips, soft background. Use Close-up for emotion and reactions, reverse angles on speaker changes and Medium Shot for silent walking.
+- Use one Medium Close-up, Close-up, or Extreme Close-up for dialogue unless the user requests another framing. For an explicit request match shot_type and image_prompt and add a separate "Camera: shot size and direction" line in video_prompt.
 - Keep dialogue in the dialogue field as Name: "line", one speaker per row, exact character names, and source wording order. Preserve (O.S.) and Narration: markers; never show the off-screen speaker's mouth moving.
 - Write the opening condition and ordered visible action in description. Put turning, lowering the head, smiling, or reaching for a prop in pauses, not in the middle of a syllable. Record screen-left/right position, facing direction, background, and the closing condition in result for the next row.
 - Direct eyelines to the conversation partner or object, never into the lens. For two characters seated side by side, use a single frontal shot with heads turned toward each other and preserve screen direction across the cut.
@@ -4416,7 +4646,8 @@ Binding & formatting requirements (MANDATORY):
 绑定与格式要求（必须遵守）：
 - 一行只对应一个镜头，不得在一行内合并多个镜头、角度或子镜头，description 中不得使用【Shot N】子镜头标记。说话人切换、反应或新角度都必须另起一行。
 - 完整填写 shot_type、angle、movement、duration、description、result、dialogue、image_prompt、video_prompt。
-- 任何含角色对话的行只能使用一个明确的 shot_type：Medium Close-up、Close-up 或 Extreme Close-up。Medium Shot、Wide Shot、Two Shot、混合景别和无法识别的标签都不能用于对话。宽景只用于没有对话的氛围或动作镜头。
+- 首帧和视频保持一致。出镜说话者优先使用平视、稳定的胸部以上中近景，脸部占画面高度的35–45%，眼睛和嘴唇清晰，背景柔和。情绪与反应用特写，换人说话时用反打，无对白行走用中景。
+- 对话默认选用 Medium Close-up、Close-up 或 Extreme Close-up。用户指定镜头时优先遵循要求，保持 shot_type 和 image_prompt 一致，并在 video_prompt 中单独写一行“镜头：景别与运镜要求”。
 - 对话写入 dialogue，格式为 角色名：台词，一行一个说话人，角色名必须来自上方列表，台词顺序与剧本一致。保留 (O.S.) 与 Narration: 标记；不要让画外说话人的嘴部动作出现在画面中。
 - description 写开场状态和可见动作顺序。转头、低头、微笑、伸手拿道具等动作放在停顿处，不要切在音节中间。在 result 中记录画面左右位置、朝向、背景和结束状态，供下一行衔接。
 - 视线看向对话对象或相关物体，不看镜头。两人并排坐时使用单一正面镜头，头部转向对方，并在切换镜头时保持画面方向。
@@ -4447,12 +4678,12 @@ async function genVideoPrompt(sb) {
   const propNames = getStoryboardProps(sb).map(p => p.name).join('、') || '无'
   videoPromptGeneratingIds.value.push(sb.id)
   let genMsg = ''
-  if (locale.value === 'id') {
+  if (outputLanguage.value === 'id') {
     genMsg = `Silakan buatkan video_prompt untuk storyboard #${idx}(ID:${sb.id}). Model video: ${label}.
 Info storyboard: durasi ${sb.duration || 10}s; adegan: ${getSceneName(sb) || 'Belum diikat'}; karakter: ${charNames}; properti: ${propNames}.
 
 Panggil read_storyboard_context. Tulis video_prompt dalam bahasa Indonesia untuk satu potongan kamera. Urutkan aksi dari awal hingga akhir sesuai durasi, pertahankan ucapan, (O.S.) dan waktu dialog yang tersedia. Gunakan @NamaKarakter / @NamaAdegan / @NamaProperti persis sesuai daftar. Simpan dengan update_storyboard.`
-  } else if (locale.value === 'en') {
+  } else if (outputLanguage.value === 'en') {
     genMsg = `Please generate video_prompt for storyboard #${idx}(ID:${sb.id}). Video model: ${label}.
 Storyboard info: duration ${sb.duration || 10}s; scene: ${getSceneName(sb) || 'None'}; characters: ${charNames}; props: ${propNames}.
 
@@ -4850,7 +5081,7 @@ const keyframeReferences = computed(() => {
     add(positionStillPath.value, 'Still patokan posisi: jaga jarak, sisi layar, arah hadap, dan letak properti.')
   }
   add(scene?.image_url || scene?.imageUrl, `Lokasi: ${scene?.location}`)
-  for (const character of characters) {
+  for (const character of speakersFirst(characters, selectedSb.value.dialogue)) {
     const face = characterFaceReference(character)
     add(face, `Identitas wajah: ${character.name}`)
     add(character.image_url || character.imageUrl, `${face ? 'Kostum dan proporsi' : 'Wajah dan kostum'}: ${character.name}`)
@@ -4896,7 +5127,7 @@ async function generateShotKeyframe(shotId, prompt, references, aspectRatio) {
   const scale = Math.max(width, height) || 16
   const size = width > 0 && height > 0
     ? `${Math.max(1, Math.round(width * 1920 / scale))}x${Math.max(1, Math.round(height * 1920 / scale))}`
-    : '1920x1080'
+    : '1080x1920'
   const task = await taskAPI.generate({
     type: 'image',
     storyboard_id: shotId,
@@ -4929,18 +5160,19 @@ const keyframePrompt = computed(() => {
   const delay = firstTurn ? (firstTurn.startMs - timeline.startMs) / 1000 : 0
   const { face, visual } = shotContinuity.value
   const useOwnOpening = keyframeFromCharacter.value || visual.customOpening
+  const source = useOwnOpening ? (description || imagePrompt || videoPrompt) : (imagePrompt || description || videoPrompt)
   return [
     `Buat satu gambar sinematik rasio ${dramaAspectRatio.value} sebagai frame pembuka adegan berikut.`,
     ...refs,
     keyframeLocation.value,
-    [shot.shot_type || shot.shotType, shot.angle, shot.atmosphere].filter(Boolean).join(' · '),
+    keyframeCamera(shot, source),
     delay > 0 && `Ucapan pertama mulai ${delay.toFixed(2)} detik setelah awal shot. Pada gambar pembuka, tampilkan pose dan ekspresi sebelum tokoh berbicara.`,
     !useOwnOpening && previousKeyframeShot.value && [
       'Kontinuitas: gambar pembuka ini terjadi tepat setelah shot sebelumnya.',
       previousKeyframeShot.value.description && `Konteks shot sebelumnya: ${previousKeyframeShot.value.description}`,
       'Pertahankan keadaan akhir tokoh dan properti. Jika denah Blender tersedia, gunakan denah tersebut sebagai acuan posisi dan kamera untuk shot ini. Gambar hanya momen pembuka; tunda perubahan yang terjadi sesudahnya.',
     ].filter(Boolean).join(' '),
-    useOwnOpening ? (description || imagePrompt || videoPrompt) : (imagePrompt || description || videoPrompt),
+    source,
     face.trim() && `Kondisi wajah untuk shot ini: ${face.trim()}. Sesuaikan pantulan cahaya, warna kulit dan riasan dengan kondisi ini.`,
     visual.start.trim() && `Kondisi visual pada frame pertama: ${visual.start.trim()}. Tampilkan kondisi ini sebelum aksi atau perubahan yang terjadi selama shot.`,
     'Gunakan komposisi pada awal aksi. Pertahankan identitas, pakaian, tata ruang dan properti sesuai acuan. Tunjukkan pose, arah pandang, posisi tokoh dan ruang untuk gerakan kamera berikutnya. Keluarkan satu gambar utuh.',
@@ -4978,6 +5210,7 @@ function planVideoReferences(sb, isComfy) {
   const provider = selectedVideoConfig.value?.provider
   const reserveNumberedAnchor = !manualFrame && (provider === 'volcengine' || provider === 'aliyun')
   return planShotVideoReferences(getShotReferenceSelection(sb), {
+    dialogue: sb.dialogue,
     limit: isComfy ? 9 : refImageLimit.value,
     openingFrame: isComfy ? manualFrame : '',
     reserveOpening: isComfy ? (!manualFrame || usesDrivenAudio(sb, isComfy)) : reserveNumberedAnchor,
@@ -5511,6 +5744,7 @@ async function pollVideoGeneration(generationId, storyboardId, sequential = fals
 const mergeAudioOpts = reactive({
   include_subtitles: false,
   frame_rate: 24,
+  fit_mode: 'cover',
   use_mixed_audio: true,
   include_bgm: true,
   auto_ducking: true,
@@ -5575,6 +5809,7 @@ async function doMerge(ids) {
   const episodeId = epId.value
   const audioOptions = {
     ...mergeAudioOpts,
+    aspect_ratio: dramaAspectRatio.value,
     ...(audioMode.value === 'native' ? { use_mixed_audio: false, include_bgm: false } : {}),
     include_subtitles: audioMasterStatus.value === 'locked' && mergeAudioOpts.include_subtitles,
   }
@@ -5639,7 +5874,7 @@ function episodeTourSteps() {
     EPISODE_TOUR[4],
   ]
 }
-onMounted(() => setTimeout(() => autoTour('episode', episodeTourSteps(), t), 900))
+onMounted(() => setTimeout(() => { if (videoLanguage.value || scriptContent.value.trim()) autoTour('episode', episodeTourSteps(), t) }, 900))
 
 // ===== MEJA KERJA PRODUKSI AUDIO MANDIRI =====
 const workbenchVoiceSpecs = computed(() => chars.value.map(c => ({
@@ -5796,7 +6031,7 @@ Cocokkan dialog dari naskah ke nomor shot yang sesuai. Tiap shot berlangsung beb
 ATURAN OUTPUT WAJIB:
 1. Output HARUS berupa JSON array saja — mulai langsung dengan '[', tidak ada teks sebelum atau sesudahnya
 2. Format: { "shot": <nomor>, "dialogue": "<dialog>" }
-3. Salin ucapan bahasa Indonesia sesuai naskah tanpa menambah kata atau arahan akting. Pertahankan (O.S.) dan label narator. Format dialog: NamaKarakter: "kalimat yang diucapkan" (pisahkan antar karakter dengan \\n)
+3. Salin ucapan sesuai bahasa naskah tanpa menambah kata atau arahan akting. Pertahankan (O.S.) dan label narator. Format dialog: NamaKarakter: "kalimat yang diucapkan" (pisahkan antar karakter dengan \\n)
 4. Shot murni visual tanpa ucapan → "dialogue": ""
 5. Total elemen harus = ${sbs.value.length} (satu per shot)
 
@@ -5810,7 +6045,7 @@ CONTOH FORMAT:
 OUTPUT JSON:
 `
 
-  await copyText(prompt, 'Prompt Ekstrak Dialog dari Naskah')
+  await copyText(prompt, 'Salin petunjuk ekstraksi dialog dari Naskah')
 }
 
 // ====== IMPORT HASIL EKSTRAK DIALOG DARI AI ======
@@ -6292,6 +6527,10 @@ function dataURLtoFile(dataurl, filename) {
 </script>
 
 <style scoped>
+.language-choice { margin: auto; width: min(420px, 90vw); display: grid; gap: 16px; padding: 24px; }
+.language-choice p { line-height: 1.55; opacity: .8; }
+.language-choice select { width: 100%; height: 42px; }
+.language-choice option { color: #151515; background: white; }
 .character-face-controls { display:flex; align-items:center; flex-wrap:wrap; gap:6px; }
 .character-face-preview { padding:0; border:0; background:none; cursor:pointer; }
 .character-face-preview img { display:block; width:36px; height:36px; object-fit:cover; border-radius:4px; }
@@ -8270,7 +8509,17 @@ function dataURLtoFile(dataurl, filename) {
 .video-task-side .video-player-head { flex-wrap: wrap; }
 .video-task-side .video-player-head-info { margin-inline-end: auto; }
 .video-task-side .video-player-stage { max-height: min(46vh, 430px); }
-.video-task-side .video-player-stage.is-empty { aspect-ratio: auto; min-height: 112px; background: var(--surface-soft); }
+.studio.is-portrait .video-task-side .video-player-stage {
+  aspect-ratio: var(--drama-aspect, 9 / 16);
+  width: auto;
+  height: min(440px, 50vh);
+  max-height: 440px;
+  max-width: 100%;
+  margin-inline: auto;
+  border-radius: 12px;
+}
+.video-task-side .video-player-stage.is-empty,
+.studio.is-portrait .video-task-side .video-player-stage.is-empty { width: 100%; height: auto; aspect-ratio: auto; min-height: 112px; background: var(--surface-soft); }
 .video-task-side .video-player-history { padding: 0 0 10px; }
 .video-disclosure .video-player-history-head { display: list-item; }
 .video-disclosure .video-player-history-count { margin-inline-start: 6px; }
@@ -8325,6 +8574,10 @@ function dataURLtoFile(dataurl, filename) {
   background: var(--media-surface);
   cursor: pointer;
   transition: border-color 0.16s var(--ease-out), box-shadow 0.16s var(--ease-out);
+}
+.studio.is-portrait .video-history-item {
+  width: 54px;
+  aspect-ratio: var(--drama-aspect, 9 / 16);
 }
 .video-history-item:hover { border-color: var(--border-strong); }
 .video-history-item video {
@@ -8616,6 +8869,10 @@ button.video-task-metric.on { box-shadow: 0 0 0 2px var(--accent); }
   border-radius: var(--radius-sm);
   background: var(--bg-2);
 }
+.studio.is-portrait .video-task-preview {
+  width: 38px;
+  aspect-ratio: var(--drama-aspect, 9 / 16);
+}
 .video-task-preview video,
 .video-task-preview img {
   width: 100%;
@@ -8753,6 +9010,7 @@ button.video-task-metric.on { box-shadow: 0 0 0 2px var(--accent); }
 
 /* Prod grid */
 .prod-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 190px), 1fr)); gap: 12px; }
+.studio.is-portrait .prod-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 158px), 1fr)); }
 .prod-card {
   display: flex; flex-direction: column; overflow: hidden;
   transition: transform 0.18s var(--ease-out), box-shadow 0.18s var(--ease-out), border-color 0.18s var(--ease-out);
@@ -8761,7 +9019,7 @@ button.video-task-metric.on { box-shadow: 0 0 0 2px var(--accent); }
   border: 1px solid var(--surface-outline);
 }
 .prod-card:hover { transform: translateY(-2px); box-shadow: var(--shadow-lift); }
-.prod-cover { position: relative; aspect-ratio: 16/9; background: var(--bg-2); overflow: hidden; }
+.prod-cover { position: relative; aspect-ratio: var(--drama-aspect, 16/9); background: var(--bg-2); overflow: hidden; }
 .prod-cover img { width: 100%; height: 100%; object-fit: cover; }
 .prod-video { width: 100%; height: 100%; object-fit: cover; background: #000; display: block; }
 .prod-cover-empty { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; color: var(--text-3); }
@@ -9219,16 +9477,18 @@ button.video-task-metric.on { box-shadow: 0 0 0 2px var(--accent); }
   background: var(--surface-raised);
   border: 1px solid var(--border);
 }
+.studio.is-portrait .merge-card { width: 172px; }
 .merge-card video {
   width: 100%;
-  aspect-ratio: 16 / 9;
+  aspect-ratio: var(--drama-aspect, 16 / 9);
+  object-fit: cover;
   border-radius: 6px;
   background: var(--media-surface);
   display: block;
 }
 .merge-card-pending {
   width: 100%;
-  aspect-ratio: 16 / 9;
+  aspect-ratio: var(--drama-aspect, 16 / 9);
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -9288,6 +9548,7 @@ button.video-task-metric.on { box-shadow: 0 0 0 2px var(--accent); }
 }
 .merge-card.playable:hover .merge-card-play { opacity: 1; }
 .merge-viewer-dialog { width: min(1080px, calc(100vw - 56px)); }
+.merge-viewer-dialog.is-portrait { width: min(430px, calc(100vw - 40px)); }
 .merge-viewer-body {
   display: flex;
   align-items: center;
@@ -9301,6 +9562,13 @@ button.video-task-metric.on { box-shadow: 0 0 0 2px var(--accent); }
   border-radius: var(--radius);
   background: #000;
   display: block;
+}
+.merge-viewer-dialog.is-portrait .merge-viewer-video {
+  aspect-ratio: 9 / 16;
+  width: auto;
+  max-width: 100%;
+  max-height: calc(100vh - 180px);
+  margin: 0 auto;
 }
 .export-merge-empty {
   padding: 14px;
@@ -9318,6 +9586,9 @@ button.video-task-metric.on { box-shadow: 0 0 0 2px var(--accent); }
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
   gap: 12px;
+}
+.studio.is-portrait .export-grid {
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
 }
 .exp-card { display: flex; flex-direction: column; align-items: stretch; gap: 6px; padding: 8px; border-radius: var(--radius); background: var(--surface-raised); border: 1px solid var(--border); }
 .exp-card:hover { border-color: var(--border-strong); box-shadow: var(--shadow-card); }
@@ -9341,7 +9612,7 @@ button.video-task-metric.on { box-shadow: 0 0 0 2px var(--accent); }
 .exp-thumb {
   position: relative;
   width: 100%;
-  aspect-ratio: 16 / 9;
+  aspect-ratio: var(--drama-aspect, 16 / 9);
   overflow: hidden;
   border: 1px solid var(--surface-outline);
   border-radius: 6px;
@@ -9492,6 +9763,151 @@ button.video-task-metric.on { box-shadow: 0 0 0 2px var(--accent); }
   .exp-play { opacity: 1; transform: translate(-50%, -50%) scale(1); }
 }
 
+.mobile-topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+.mobile-topbar-actions .btn.is-active {
+  background: var(--accent-bg);
+  color: var(--accent-text);
+}
+.mobile-substep-strip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  overflow-x: auto;
+  flex-shrink: 0;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-soft);
+  scrollbar-width: none;
+}
+.mobile-substep-strip::-webkit-scrollbar { display: none; }
+.mobile-substep-pill {
+  appearance: none;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--surface-raised);
+  color: var(--text-2);
+  font: 600 12px var(--font-body);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.mobile-substep-pill.active {
+  border-color: var(--accent);
+  background: var(--accent-bg);
+  color: var(--accent-text);
+}
+.mobile-substep-badge {
+  font-size: 10px;
+  opacity: 0.8;
+}
+.mobile-studio-nav {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 40;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  padding: 4px 8px calc(6px + env(safe-area-inset-bottom));
+  background: var(--header-bg);
+  border-top: 1px solid var(--border);
+  backdrop-filter: blur(20px) saturate(180%);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+}
+.mobile-studio-tab {
+  position: relative;
+  appearance: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-height: 48px;
+  padding: 4px;
+  border: none;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text-2);
+  font: 600 10.5px var(--font-body);
+  cursor: pointer;
+}
+.mobile-studio-tab span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mobile-studio-tab.active {
+  color: var(--accent-text);
+  background: var(--accent-bg);
+}
+.mobile-tab-dot {
+  position: absolute;
+  top: 6px;
+  right: calc(50% - 16px);
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--success);
+}
+
+@media (max-width: 67.99rem) {
+  .studio {
+    padding: calc(6px + env(safe-area-inset-top)) 8px calc(74px + env(safe-area-inset-bottom));
+  }
+  .studio-topbar-side {
+    display: none;
+    padding: 8px 0 4px;
+    border-top: 1px solid var(--border);
+  }
+  .studio-topbar-side.is-open {
+    display: flex;
+  }
+  .sidebar {
+    display: none;
+  }
+}
+
+@media (max-width: 47.99rem) {
+  .video-task-workbench .video-task-list {
+    max-height: none;
+  }
+  .video-task-table {
+    display: flex;
+    flex-direction: row;
+    overflow-x: auto;
+    gap: 8px;
+    padding: 8px;
+    scrollbar-width: thin;
+  }
+  .video-task-row {
+    flex: 0 0 auto;
+    width: 138px;
+    grid-template-columns: 38px minmax(0, 1fr);
+    gap: 8px;
+    padding: 8px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+  }
+  .step-toolbar,
+  .export-section-head,
+  .video-player-head {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+}
+
 @media (min-width: 36rem) {
   .field-grid-2, .field-grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .frame-row { flex-direction: row; align-items: center; }
@@ -9517,6 +9933,9 @@ button.video-task-metric.on { box-shadow: 0 0 0 2px var(--accent); }
 }
 
 @media (min-width: 68rem) {
+  .mobile-topbar-actions,
+  .mobile-substep-strip,
+  .mobile-studio-nav { display: none; }
   .studio { overflow: hidden; }
   .studio-topbar-main { align-items: center; }
   .studio-topbar .topbar-back { min-height: 26px; }

@@ -220,12 +220,12 @@ const sortOptions = computed(() => ([
 const activeMenuId = ref(null)
 const dramaToDelete = ref(null)
 const deletingDrama = ref(false)
-const form = ref({ title: '', style: '', aspect_ratio: '16:9', production_format: '', genre: '', mood: '' })
+const form = ref({ title: '', style: '', aspect_ratio: '9:16', production_format: '', genre: '', mood: '' })
 const stylePresets = ref([])
 // 常量数组 label 渲染时求值（语言切换即时生效），value 为逻辑值
 const aspectRatioOptions = computed(() => ([
-  { label: t('index.ratio.landscape'), value: '16:9' },
   { label: t('index.ratio.portrait'), value: '9:16' },
+  { label: t('index.ratio.landscape'), value: '16:9' },
   { label: t('index.ratio.square'), value: '1:1' },
   { label: t('index.ratio.adaptive'), value: 'adaptive' },
 ]))
@@ -544,6 +544,9 @@ onMounted(() => setTimeout(() => autoTour('index', INDEX_TOUR, t), 600))
 .cover-more:hover { color: var(--text-0); }
 .project-card:hover .cover-more,
 .more-wrap:focus-within .cover-more { opacity: 1; }
+@media (hover: none), (pointer: coarse) {
+  .cover-more { opacity: 1; }
+}
 
 /* 卡身 */
 .project-body { padding: 12px 14px 13px; }

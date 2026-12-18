@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { openAsBlob } from 'node:fs'
 import fs from 'node:fs/promises'
 import os from 'node:os'
@@ -12,6 +12,7 @@ import { callSoundEffects, callTextToDialogue, getElevenLabsSettings, transcribe
 import { GEMINI_VOICES, getGeminiTtsKey, synthesizeGeminiTurn } from './gemini-tts.js'
 import { isNoMusicCue, isSilentSoundEffect, sanitizeSoundEffect } from '../../../shared/video-audio.mjs'
 import { planShotAudio } from './shot-audio.js'
+import { dialogueTimings } from './shot-lip-sync.js'
 import { parseDialogueLine, splitDialogueTakes } from './elevenlabs-dialogue.js'
 import { extractEpisodeDialogue } from './episode-dialogue-extract.js'
 import { buildBgmSegmentsFromEpisode, buildEpisodeAudioMixFilter } from './ffmpeg-merge.js'
@@ -104,34 +105,80 @@ function planGeminiDialogue(shots: ReturnType<typeof episodeAudioState>['shots']
   })]))
 }
 
-async function generateGeminiShot(
-  shotId: number, lines: GeminiLine[],
-  temp: string, apiKey: string, minimumMs: number,
+async function inspectTurn(file: string) {
+  const durationMs = await probeDurationMs(file)
+  const silences = await detectSilences(file, 0.08)
+  const leading = silences[0]
+  const trailing = silences.at(-1)
+  const startMs = leading?.start === 0 ? Math.round(leading.end * 1000) : 0
+  const endMs = trailing && trailing.end * 1000 >= durationMs - 1 ? Math.round(trailing.start * 1000) : durationMs
+  if (startMs >= endMs) throw new Error('Klip dialog hening atau terlalu pendek.')
+  return { durationMs, startMs, endMs }
+}
+
+function turnAsset(episodeId: number, shotId: number, index: number, payload: Awaited<ReturnType<typeof planShotAudio>>['payload']) {
+  const request = { ...payload, inputs: [payload.inputs[index]] }
+  const hash = createHash('sha256').update(JSON.stringify(request)).digest('base64url').slice(0, 24)
+  const url = `static/audio/dialogue/${episodeId}/${shotId}-${index}-${hash}.wav`
+  return { request, url, file: resolveMediaAbsPath(url) }
+}
+
+export async function prepareDialogueTurn(episodeId: number, version: string, turn: number, replace: boolean) {
+  requireIdle(episodeId)
+  const state = episodeAudioState(episodeId)
+  if (state.version !== version || state.revision) throw new HTTPException(409, { message: 'Muat ulang Audio Induk sebelum membuat dialog.' })
+  const entry = state.shots.flatMap(shot => shot.lines.map((_, index) => ({ shot, index })))[turn]
+  if (!entry) throw new Error('Giliran tidak ditemukan di storyboard.')
+  const { shot, index } = entry
+  active.add(episodeId)
+  try {
+    const { payload } = await planShotAudio(shot.id, { allowMultipleTakes: true })
+    if (episodeAudioState(episodeId).version !== version) throw new Error('Storyboard berubah. Muat ulang Audio Induk.')
+    const { request, url, file } = turnAsset(episodeId, shot.id, index, payload)
+    splitDialogueTakes(request.inputs)
+    const saved = await fs.stat(file).catch(() => null)
+    if (saved && !replace) return { ...await inspectTurn(file), audioUrl: url, stamp: saved.mtimeMs }
+    await fs.mkdir(path.dirname(file), { recursive: true })
+    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'dialog-turn-'))
+    const wav = path.join(path.dirname(file), randomUUID() + '.wav')
+    try {
+      const { audio } = await withElevenLabsKeys(key => callTextToDialogue(request, key), `Giliran ${turn + 1}`)
+      const mp3 = path.join(tmp, 'turn.mp3')
+      await fs.writeFile(mp3, audio)
+      await new Promise<void>((resolve, reject) => {
+        ffmpeg(mp3).noVideo().audioCodec('pcm_s16le').audioFrequency(48000).audioChannels(2)
+          .output(wav).on('end', () => resolve()).on('error', reject).run()
+      })
+      const timing = await inspectTurn(wav)
+      await fs.rename(wav, file)
+      return { ...timing, audioUrl: url, stamp: (await fs.stat(file)).mtimeMs }
+    } finally {
+      await fs.unlink(wav).catch(() => {})
+      await fs.rm(tmp, { recursive: true, force: true })
+    }
+  } finally {
+    active.delete(episodeId)
+  }
+}
+
+async function assembleDialogueShot(
+  shotId: number, files: string[], temp: string, minimumMs: number,
 ) {
   const clips: Segment[] = []
   const turns: NonNullable<Segment['turns']> = []
   let cursor = 0
-  for (const [index, line] of lines.entries()) {
-    const file = path.join(temp, `gemini-${shotId}-${index}.wav`)
-    await fs.writeFile(file, await synthesizeGeminiTurn(apiKey, line.voice, line.text, line.style))
-    const durationMs = await probeDurationMs(file)
-    if (durationMs < 1) throw new Error('Google AI Studio mengembalikan klip yang terlalu pendek.')
-    const silences = await detectSilences(file, 0.08)
-    const leading = silences[0]
-    const trailing = silences[silences.length - 1]
-    const start = leading?.start === 0 ? Math.round(leading.end * 1000) : 0
-    const end = trailing && trailing.end * 1000 >= durationMs - 1 ? Math.round(trailing.start * 1000) : durationMs
-    if (start >= end) throw new Error('Google AI Studio mengembalikan klip dialog hening.')
+  for (const file of files) {
+    const { durationMs, startMs: start, endMs: end } = await inspectTurn(file)
     clips.push({ shotId, file, durationMs })
     turns.push({ startMs: cursor + start, endMs: cursor + end })
     cursor += durationMs
   }
   if (cursor < minimumMs) {
-    const file = path.join(temp, `gemini-${shotId}-padding.wav`)
+    const file = path.join(temp, `dialogue-${shotId}-padding.wav`)
     await writeSilenceWav(file, minimumMs - cursor)
     clips.push({ shotId, file, durationMs: minimumMs - cursor })
   }
-  const file = path.join(temp, `gemini-${shotId}.wav`)
+  const file = path.join(temp, `dialogue-${shotId}.wav`)
   await concatSegmentsToWav(clips, file)
   return { file, turns, durationMs: Math.max(cursor, minimumMs) }
 }
@@ -236,11 +283,13 @@ async function generateDialogueTake(
   for (const shot of shots) plans.push(await planShotAudio(shot.id, { allowMultipleTakes: true }))
   const batches = splitDialogueTakes(plans.flatMap(plan => plan.payload.inputs))
   const parts = []
+  const timings: TimedTurn[] = []
+  let offset = 0
   for (const [index, inputs] of batches.entries()) {
     if (episodeAudioState(episodeId).version !== version) {
       throw new HTTPException(409, { message: 'Storyboard berubah. Muat ulang sebelum membuat Audio Induk.' })
     }
-    const { audio } = await withElevenLabsKeys(
+    const { audio, voiceSegments } = await withElevenLabsKeys(
       key => callTextToDialogue({ ...plans[0].payload, inputs }, key),
       `Pembuatan dialog (bagian ${index + 1}/${batches.length})`,
     )
@@ -251,19 +300,28 @@ async function generateDialogueTake(
       ffmpeg(mp3).noVideo().audioCodec('pcm_s16le').audioFrequency(48000).audioChannels(2)
         .output(wav).on('end', () => resolve()).on('error', reject).run()
     })
-    if (batches.length === 1) return wav
+    const durationMs = await probeDurationMs(wav)
+    for (const time of dialogueTimings(voiceSegments, inputs, durationMs / 1000) ?? []) {
+      timings.push({
+        startMs: offset + Math.round(time.startSec * 1000),
+        endMs: offset + Math.round(time.endSec * 1000),
+        words: [],
+      })
+    }
+    if (batches.length === 1) return { file: wav, timings, durationMs }
     const pad = index < batches.length - 1 ? 150 : 0
-    parts.push({ shotId: 0, file: wav, durationMs: await probeDurationMs(wav) + pad })
+    parts.push({ shotId: 0, file: wav, durationMs: durationMs + pad })
+    offset += durationMs + pad
   }
   const joined = path.join(folder, 'take.wav')
   await concatSegmentsToWav(parts, joined)
-  return joined
+  return { file: joined, timings, durationMs: await probeDurationMs(joined) }
 }
 
-async function measureDialogue(file: string, lines: string[], durationMs: number, language: string, stage: string) {
+async function measureDialogue(file: string, lines: string[], durationMs: number, language: string, stage: string, fallback?: TimedTurn[]) {
   const blob = await openAsBlob(file, { type: 'audio/wav' })
   const words = await withElevenLabsKeys(key => transcribeDialogue(blob, 'dialog.wav', key, language), stage)
-  return alignEpisodeDialogue(lines, words, durationMs, language)
+  return alignEpisodeDialogue(lines, words, durationMs, language, fallback)
 }
 
 function mapShotTurns(shots: Array<{ lines: string[] }>, turns: TimedTurn[]) {
@@ -291,7 +349,7 @@ export async function verifyEpisodeAudioMaster(episodeId: number, version: strin
   active.add(episodeId)
   try {
     const file = resolveMediaAbsPath(revision.audioUrl)
-    const { turns } = await measureDialogue(file, lines, revision.durationMs, await getContentLanguage(), 'Transkripsi untuk verifikasi waktu')
+    const { turns } = await measureDialogue(file, lines, revision.durationMs, await getContentLanguage(episodeId), 'Transkripsi untuk verifikasi waktu')
     const byShot = mapShotTurns(shots, turns)
     return await lockEpisodeAudio(episodeId, {
       version, audioUrl: revision.audioUrl, audioName: revision.audioName,
@@ -304,9 +362,12 @@ export async function verifyEpisodeAudioMaster(episodeId: number, version: strin
 
 export async function generateEpisodeAudioMaster(
   episodeId: number,
-  options: { provider?: 'elevenlabs' | 'gemini'; includeSfx?: boolean; includeBgm?: boolean; autoExtract?: boolean } = {},
+  options: { provider?: 'elevenlabs' | 'gemini'; includeSfx?: boolean; includeBgm?: boolean; autoExtract?: boolean
+    timeline?: { version: string; clips: { audioUrl: string; stamp: number }[] } } = {},
 ) {
   const useGemini = options.provider === 'gemini'
+  const timeline = options.timeline
+  const separateTurns = useGemini || !!timeline
   const includeSfx = options.includeSfx ?? true
   const includeBgm = options.includeBgm ?? true
   const autoExtract = options.autoExtract ?? true
@@ -336,7 +397,7 @@ export async function generateEpisodeAudioMaster(
   try {
     // Jika seluruh shot belum punya dialog, isi dulu dari naskah agar Audio Induk
     // tidak berisi SFX/senyap saja. Sebagian dialog yang sudah ada tidak ditimpa.
-    if (autoExtract && shots.every(shot => !(shot.dialogue ?? '').trim())) {
+    if (!timeline && autoExtract && shots.every(shot => !(shot.dialogue ?? '').trim())) {
       const extraction = await extractEpisodeDialogue(episodeId)
       if (extraction.filled) {
         shots = db.select().from(storyboards).where(and(eq(storyboards.episodeId, episodeId), isNull(storyboards.deletedAt)))
@@ -355,18 +416,40 @@ export async function generateEpisodeAudioMaster(
   let tmpDir: string | undefined
   let masterAbs: string | undefined
   try {
+    if (timeline && (useGemini || initial.version !== timeline.version || !lines.length || timeline.clips.length !== lines.length)) {
+      throw new HTTPException(409, { message: 'Timeline dialog tidak sesuai. Muat ulang dan buat timeline kembali.' })
+    }
     const suite = await checkFfmpegSuite()
     if (!suite.ffmpeg || !suite.ffprobe) throw new Error('Audio Induk memerlukan FFmpeg dan FFprobe.')
     const temp = tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'audio-induk-'))
-    const language = await getContentLanguage()
+    const language = await getContentLanguage(episodeId)
     const spokenShots = initial.shots.filter(shot => shot.lines.length)
     const geminiPlan = useGemini ? planGeminiDialogue(spokenShots) : undefined
-    const sources = new Map<number, { startMs: number; endMs: number }>()
+    const sources = new Map<number, { startMs: number; endMs: number; turns: TimedTurn[] }>()
     let takeWav = ''
-    if (!useGemini && spokenShots.length) {
-      takeWav = await generateDialogueTake(episodeId, initial.version, spokenShots, temp)
-      const duration = await probeDurationMs(takeWav)
-      const { turns, events } = await measureDialogue(takeWav, lines, duration, language, 'Transkripsi dialog awal')
+    const prepared = new Map<number, string[]>()
+    if (timeline) {
+      let turn = 0
+      for (const shot of spokenShots) {
+        const { payload } = await planShotAudio(shot.id, { allowMultipleTakes: true })
+        const files: string[] = []
+        for (const index of shot.lines.keys()) {
+          const asset = turnAsset(episodeId, shot.id, index, payload)
+          const clip = timeline.clips[turn++]
+          const saved = await fs.stat(asset.file).catch(() => null)
+          if (!saved || clip.audioUrl !== asset.url || saved.mtimeMs !== clip.stamp) {
+            throw new Error(`Klip giliran ${turn} berubah atau hilang. Muat ulang timeline dialog.`)
+          }
+          files.push(asset.file)
+        }
+        prepared.set(shot.id, files)
+      }
+    }
+    if (!separateTurns && spokenShots.length) {
+      const take = await generateDialogueTake(episodeId, initial.version, spokenShots, temp)
+      takeWav = take.file
+      const duration = take.durationMs
+      const { turns, events } = await measureDialogue(takeWav, lines, duration, language, 'Transkripsi dialog awal', take.timings)
       const silences = await detectSilences(takeWav, 0.04)
       const speech = mapShotTurns(spokenShots, turns)
       let startMs = 0
@@ -376,7 +459,7 @@ export async function generateEpisodeAudioMaster(
         if (endMs === undefined) {
           throw new Error(`Tidak ditemukan jeda hening antara shot ${shot.number} dan ${spokenShots[index + 1].number}. Buat take dengan jeda yang lebih jelas.`)
         }
-        sources.set(shot.id, { startMs, endMs })
+        sources.set(shot.id, { startMs, endMs, turns: speech[index] })
         startMs = endMs
       }
     }
@@ -388,14 +471,20 @@ export async function generateEpisodeAudioMaster(
       const source = sources.get(shot.id)
       let dialogueFile: string | null = null
       let durationMs = Number(shot.duration) > 0 ? Math.round(Number(shot.duration) * 1000) : SILENT_DEFAULT_MS
-      let geminiTurns: Segment['turns']
+      let clipTurns: Segment['turns']
       const geminiLines = geminiPlan?.get(shot.id)
-      if (geminiLines?.length) {
-        const rendered = await generateGeminiShot(shot.id, geminiLines, temp, geminiKey, durationMs)
+      const files = prepared.get(shot.id) ?? []
+      for (const [index, line] of (geminiLines ?? []).entries()) {
+        const file = path.join(temp, `gemini-${shot.id}-${index}.wav`)
+        await fs.writeFile(file, await synthesizeGeminiTurn(geminiKey, line.voice, line.text, line.style))
+        files.push(file)
+      }
+      if (files.length) {
+        const rendered = await assembleDialogueShot(shot.id, files, temp, durationMs)
           .catch(error => { throw new Error(`Shot ${shot.storyboardNumber ?? shot.id}: ${(error as Error).message}`) })
         dialogueFile = rendered.file
         durationMs = rendered.durationMs
-        geminiTurns = rendered.turns
+        clipTurns = rendered.turns
       } else if (source) {
         dialogueFile = path.join(temp, `shot-${shot.id}-dlg.wav`)
         await cutWav(takeWav, dialogueFile, source.startMs, source.endMs)
@@ -428,7 +517,7 @@ export async function generateEpisodeAudioMaster(
       }
       const file = path.join(temp, `shot-${shot.id}.wav`)
       await mixShotSegment({ dialogue: dialogueFile, sfx: effects, output: file })
-      segments.push({ shotId: shot.id, durationMs, file, turns: geminiTurns })
+      segments.push({ shotId: shot.id, durationMs, file, turns: clipTurns })
     }
 
     // Rangkai dialog + SFX dulu, lalu campur BGM (bila ada) sebelum dikunci.
@@ -436,8 +525,17 @@ export async function generateEpisodeAudioMaster(
     await concatSegmentsToWav(segments, rawMasterAbs)
     const rawMs = await probeDurationMs(rawMasterAbs)
     const clipTimings: { startSec: number; endSec: number }[] = []
+    const masterTurns: TimedTurn[] = []
     let cursorSec = 0
     for (const segment of segments) {
+      // Inserting silent shots shifts the original dialogue and its word timestamps together.
+      const source = sources.get(segment.shotId)
+      if (source) {
+        const offset = Math.round(cursorSec * 1000) - source.startMs
+        const shift = <T extends { startMs: number; endMs: number }>(item: T) =>
+          ({ ...item, startMs: item.startMs + offset, endMs: item.endMs + offset })
+        for (const turn of source.turns) masterTurns.push({ ...shift(turn), words: turn.words.map(shift) })
+      }
       const durationSec = segment.durationMs / 1000
       clipTimings.push({ startSec: cursorSec, endSec: cursorSec + durationSec })
       cursorSec += durationSec
@@ -459,8 +557,8 @@ export async function generateEpisodeAudioMaster(
     const masterMs = await probeDurationMs(masterAbs)
 
     // Measure the dialogue/SFX master before BGM so music lyrics cannot shift word alignment.
-    const finalTurns = !useGemini && lines.length
-      ? (await measureDialogue(rawMasterAbs, lines, masterMs, language, 'Transkripsi Audio Induk akhir')).turns
+    const finalTurns = !separateTurns && lines.length
+      ? (await measureDialogue(rawMasterAbs, lines, masterMs, language, 'Transkripsi Audio Induk akhir', masterTurns)).turns
       : []
     const byShot = mapShotTurns(initial.shots, finalTurns)
     let cursor = 0
@@ -468,7 +566,7 @@ export async function generateEpisodeAudioMaster(
       const startMs = cursor
       const endMs = index === segments.length - 1 ? masterMs : cursor + segment.durationMs
       cursor = endMs
-      const turns = useGemini ? (segment.turns ?? []).map(turn => ({
+      const turns = separateTurns ? (segment.turns ?? []).map(turn => ({
         startMs: startMs + turn.startMs, endMs: startMs + turn.endMs,
       })) : byShot[index]
       return { shotId: segment.shotId, startMs, endMs, turns }

@@ -40,7 +40,7 @@ test('keeps short audio from ending a shot early and uses the locked timeline fo
   }
   const time = new Date().toISOString()
   const dates = { createdAt: time, updatedAt: time }
-  const drama = db.insert(schema.dramas).values({ ...dates, title: 'Episode export' }).returning().get()
+  const drama = db.insert(schema.dramas).values({ ...dates, title: 'Episode export', aspectRatio: 'adaptive' }).returning().get()
   const episode = db.insert(schema.episodes).values({ ...dates, dramaId: drama.id, title: 'Episode 1', episodeNumber: 1 }).returning().get()
   const firstVideo = 'static/first.mp4'
   const secondVideo = 'static/second.mp4'

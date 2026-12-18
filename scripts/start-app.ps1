@@ -297,7 +297,12 @@ function Start-AppLan {
     param($Configuration)
     $service = $Configuration.Lan
     $state = Get-AppServiceState $service
-    if ($state.ForeignProcessIds.Count) { throw "Port 80 dipakai proses lain (PID $($state.ForeignProcessIds -join ', '))." }
+    if ($state.ForeignProcessIds.Count) {
+        $service.Port = 8080
+        $service.Arguments = @("$($Configuration.Services[1].Port)", '8080')
+        $state = Get-AppServiceState $service
+        if ($state.ForeignProcessIds.Count) { throw "Port 80 dan 8080 dipakai proses lain (PID $($state.ForeignProcessIds -join ', '))." }
+    }
     if ($state.Ready) { return }
     foreach ($dependency in @('@homebridge/ciao', 'httpxy')) {
         if (-not (Test-Path -LiteralPath (Join-Path $Configuration.Root "node_modules/$dependency/package.json"))) {
@@ -311,10 +316,15 @@ function Start-AppLan {
             Select-Object -ExpandProperty InterfaceAlias)
     }
     $previousInterfaces = $env:HUOBAO_LAN_INTERFACES
+    $previousLanPort = $env:HUOBAO_LAN_PORT
     try {
         $env:HUOBAO_LAN_INTERFACES = ConvertTo-Json -InputObject $interfaces -Compress
+        $env:HUOBAO_LAN_PORT = [string]$service.Port
         $process = Start-AppService $Configuration $service
-    } finally { $env:HUOBAO_LAN_INTERFACES = $previousInterfaces }
+    } finally {
+        $env:HUOBAO_LAN_INTERFACES = $previousInterfaces
+        $env:HUOBAO_LAN_PORT = $previousLanPort
+    }
     $deadline = [DateTime]::UtcNow.AddSeconds(8)
     while ([DateTime]::UtcNow -lt $deadline -and -not $process.HasExited) {
         if ((Get-AppServiceState $service).Ready) { return }
@@ -387,7 +397,10 @@ try {
         Report-AppProgress -Key finish -Detail 'Menyiapkan akses jaringan lokal...'
         try {
             Start-AppLan $configuration
-            $readyDetail = 'Akses LAN aktif di http://aivideo.local.'
+            $lanSuffix = if ($configuration.Lan.Port -eq 80) { '' } else { ":$($configuration.Lan.Port)" }
+            $lanIp = & $configuration.Node -e "const os=require('os');for(const [k,v] of Object.entries(os.networkInterfaces())){if(/vethernet|wsl|docker|vmware|virtualbox|hyper-v|loopback/i.test(k))continue;for(const a of v||[]){if(a.family==='IPv4'&&!a.internal&&/^(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/.test(a.address)){console.log(a.address);process.exit(0);}}}" 2>$null
+            $ipHint = if ($lanIp) { "http://$($lanIp.Trim())$lanSuffix atau " } else { '' }
+            $readyDetail = "Akses HP/LAN aktif di ${ipHint}http://aivideo.local$lanSuffix."
         } catch {
             $readyDetail = "Aplikasi siap di PC ini. Akses LAN gagal: $($_.Exception.Message)"
             Write-Warning $readyDetail

@@ -31,7 +31,7 @@ function context(id: number) {
 
 export async function planShotAudio(id: number, options: { allowMultipleTakes?: boolean } = {}) {
   let { shot, characters } = context(id)
-  const language = await getContentLanguage()
+  const language = await getContentLanguage(shot.episodeId)
   // Validate every dialogue line before fetching voices or saving assignments.
   const validation = buildShotDialogPayload(shot.dialogue || '', characters.map(character => ({
     ...character, voiceId: character.voiceId || `auto-${character.id}`,

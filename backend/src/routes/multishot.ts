@@ -4,7 +4,7 @@ import { and, desc, eq, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { db, schema } from '../db/index.js'
 import { PI_H3_PRESET } from '../services/comfyui-client.js'
-import { findVideoRequest, generateVideo } from '../services/generation.js'
+import { findVideoRequest, generateVideo, resolveDramaAspectRatio } from '../services/generation.js'
 import { approveMultishot, planMultishot, reviewMultishotCuts, suggestDialogueMultishot, verifyMultishotMedia } from '../services/multishot.js'
 import { queueSceneAnchor } from '../services/scene-anchor.js'
 import { safeTaskError } from '../services/video-download.js'
@@ -60,7 +60,7 @@ app.post('/render', async c => {
     if (version !== plan.version) return c.json({ code: 409, message: 'Acuan atau Audio Induk berubah. Buat ulang pratinjau.' }, 409)
     const id = await generateVideo({ storyboardId: shotIds[0], prompt: plan.prompt, multishot: plan,
       workflowPreset: PI_H3_PRESET, configId: configId ?? plan.configId ?? undefined, resolution: plan.resolution ?? undefined,
-      aspectRatio, seed: randomInt(2 ** 32), vastInstanceId, vastOfferId, requestId, forceNew })
+      aspectRatio: aspectRatio || resolveDramaAspectRatio(plan.dramaId), seed: randomInt(2 ** 32), vastInstanceId, vastOfferId, requestId, forceNew })
     return success(c, { id })
   } catch (error) { return badRequest(c, (error as Error).message) }
 })
